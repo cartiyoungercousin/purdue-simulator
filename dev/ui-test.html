@@ -93,7 +93,7 @@
     if (e.code === 'KeyF' && !ui.isMenuOpen()) settings.set('showFps', !settings.get('showFps'));
     if (GID[e.code] && !ui.isMenuOpen()) pickGadget(GID[e.code]);
     if (e.code === 'KeyR' && !ui.isMenuOpen()) ui.toast('Returned to the Bell Tower');
-    if (e.code === 'KeyP' && !ui.isMenuOpen()) { photo = !photo; ui.setHudVisible(!photo); }
+    if (e.code === 'KeyP' && !ui.isMenuOpen()) { photo = !photo; ui.setHudVisible(!photo); ui.setPhotoHints(photo); }
     if (e.code === 'KeyV' && !ui.isMenuOpen()) settings.set('camera', settings.get('camera') === 'first' ? 'third' : 'first');
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -114,7 +114,7 @@
     if (player.gadget === 'jetpack' && keys.has('Space') && player.fuel > 0) { player.vy += 18 * dt; player.fuel = Math.max(0, player.fuel - 0.12 * dt); }
     else player.fuel = Math.min(1, player.fuel + (player.alt <= 0 ? 0.25 * dt : 0));
     player.vy -= 9.8 * dt; player.alt = Math.max(0, player.alt + player.vy * dt); if (player.alt === 0) player.vy = 0;
-    if (player.gadget === 'jetpack') ui.setGadget({ active: 'jetpack', fuel: player.fuel, flying: player.alt > 0.5 });
+    if (player.gadget !== 'walk') ui.setGadget({ active: player.gadget, fuel: player.fuel, flying: player.alt > 0.5, gliding: player.gadget === 'glider' && player.alt > 0.5, grounded: player.alt <= 0 });
     const now = new Date();
     window.__hour = (window.__hour ?? (now.getHours() + now.getMinutes() / 60));
     if (settings.get('timeMode') === 'fixed') window.__hour = settings.get('fixedHour'); else window.__hour = (window.__hour + dt * (settings.get('timeSpeed') || 1) / 3600) % 24;

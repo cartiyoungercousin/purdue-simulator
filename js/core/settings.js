@@ -20,6 +20,7 @@ export const DEFAULTS = {
   showMinimap: true,
   showLabels: true,
   showFps: false,
+  showControls: true,         // in-game controls card (H toggles)
   volume: 0.6,                // sound effects
   music: 0.35,                // background music
   character: {                // customisation

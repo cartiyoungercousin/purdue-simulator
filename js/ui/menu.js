@@ -6,6 +6,7 @@ import { buildSettingsPanel, buildControlsPanel } from './panels.js';
 import { buildCharacterPanel } from './character.js';
 import { Flaps, setFlapReducedMotion } from './flaps.js';
 import { buildDestinationsBoard } from './destinations.js';
+import { landingKeyStrip } from './guides.js';
 
 const COLS = { time: 5, dest: 20, plat: 2, stat: 11 };
 const ROWS = [
@@ -118,7 +119,8 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
       h('div', { class: 'pu-rows pu-rows-info' }, wxRow, trRow)),
     h('div', { class: 'pu-board-foot' },
       (rail = h('div', { class: 'pu-rail', 'aria-hidden': 'true' }, railFill, railLoco)),
-      h('div', { class: 'pu-foot-line' }, footTxt, footKeys)));
+      h('div', { class: 'pu-foot-line' }, footTxt, footKeys),
+      landingKeyStrip()));
 
   // ---------------------------------------------------------------- ticket stub
   const tkTime = h('b');

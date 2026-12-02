@@ -141,7 +141,7 @@ async function boot() {
   const bt = ctx.data.landmarks.bellTower || { x: 0, z: 0 };
   player.spawn(bt.x + 4, bt.z + 34, 0.12);
   env.player = new THREE.Vector3().copy(player.pos); // LOD/shadow focus (player in game, shot target in menu)
-  player.onGadgetChange = (id) => { audio.select(); ui.setGadget?.({ active: id, fuel: player.fuel, flying: !player.grounded }); };
+  player.onGadgetChange = (id) => { audio.select(); ui.setGadget?.({ active: id, fuel: player.fuel, flying: !player.grounded, gliding: player.gliding, grounded: player.grounded }); };
 
   // gadgets (jetpack / glider / skateboard models) — optional module
   try {
@@ -238,7 +238,7 @@ ui.onPlay(() => {
   player.enabled = true;
   renderer.domElement.focus();
   if (!matchMedia('(pointer: coarse)').matches) lockPointer();
-  if (!boot.welcomed) { boot.welcomed = true; ui.toast('Welcome to Purdue. Find all 12 golden Boilermaker Specials!', 5); }
+  if (!boot.welcomed) { boot.welcomed = true; ui.toast('Welcome to Purdue! Find all 12 golden Boilermaker Specials. Controls are on the right (H to hide).', 6); }
 });
 function pause() {
   if (!playing) return;
@@ -281,8 +281,9 @@ function togglePhoto() {
   photo = !photo;
   player.setPhoto(photo, camera);
   ui.setHudVisible?.(!photo);
+  ui.setPhotoHints?.(photo);
   document.getElementById('osm-credit').style.opacity = photo ? '0' : '';
-  ui.toast?.(photo ? 'Photo mode: WASD + Space/Q to fly, scroll to zoom, Enter to save a picture, P to exit' : 'Photo mode off', photo ? 5 : 1.5);
+  if (!photo) ui.toast?.('Photo mode off', 1.5);
 }
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement !== renderer.domElement && playing && !ui.isMapOpen?.() && !matchMedia('(pointer: coarse)').matches) pause();
@@ -405,7 +406,7 @@ function frame() {
     }
     const sp3 = Math.hypot(player.speed, player.vel.y);
     audio.setGadgetSound?.(player.thrust, Math.max(0, Math.min(1, (sp3 - 9) / 18)) * (player.grounded ? 0.4 : 1), player.gadget === 'board' && player.grounded ? Math.min(1, player.speed / 12) : 0);
-    if (player.gadget === 'jetpack') ui.setGadget?.({ active: 'jetpack', fuel: player.fuel, flying: !player.grounded });
+    if (player.gadget !== 'walk') ui.setGadget?.({ active: player.gadget, fuel: player.fuel, flying: !player.grounded, gliding: player.gliding, grounded: player.grounded });
   } else audio.setGadgetSound?.(0, 0, 0);
   audio.update?.(dt, env);
   // fountains: water noise by distance

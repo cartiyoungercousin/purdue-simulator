@@ -93,7 +93,8 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
       section('Interface',
         add(toggle('Minimap', 'Bottom-left site plan', () => g('showMinimap'), st('showMinimap'))),
         add(toggle('Building labels', 'Names fade in as you approach', () => g('showLabels'), st('showLabels'))),
-        add(toggle('FPS counter', 'Also toggled with F', () => g('showFps'), st('showFps')))),
+        add(toggle('FPS counter', 'Also toggled with F', () => g('showFps'), st('showFps'))),
+        add(toggle('Show controls card', 'On-screen key guide · also H', () => g('showControls') ?? true, st('showControls')))),
       section('Audio',
         add(slider('Sound effects', { min: 0, max: 1, step: 0.01, get: () => g('volume') ?? 0.6, set: st('volume'), fmt: (v) => `${Math.round(v * 100)}%` })),
         add(slider('Music', { min: 0, max: 1, step: 0.01, get: () => g('music') ?? 0.35, set: st('music'), fmt: (v) => `${Math.round(v * 100)}%` })))),
@@ -135,7 +136,7 @@ const KB_ROWS = [
   [['Esc', 1.25, 'MENU']],
   [['`'], ['1', 1, 'WALK'], ['2', 1, 'JET'], ['3', 1, 'GLIDE'], ['4', 1, 'BOARD'], ['5'], ['6'], ['7']],
   [['Tab', 1.5], ['Q'], ['W', 1, 'FWD'], ['E', 1, 'USE'], ['R', 1, 'SPAWN'], ['T', 1, 'TIME'], ['Y'], ['U'], ['I'], ['O', 1, 'SKY'], ['P', 1, 'PHOTO']],
-  [['Caps', 1.75], ['A', 1, 'LEFT'], ['S', 1, 'BACK'], ['D', 1, 'RIGHT'], ['F', 1, 'FPS'], ['G'], ['H'], ['J', 1, 'TRAVEL'], ['K'], ['L']],
+  [['Caps', 1.75], ['A', 1, 'LEFT'], ['S', 1, 'BACK'], ['D', 1, 'RIGHT'], ['F', 1, 'FPS'], ['G'], ['H', 1, 'KEYS'], ['J', 1, 'TRAVEL'], ['K'], ['L']],
   [['Shift', 2.25, 'SPRINT'], ['Z'], ['X'], ['C', 1, 'FOLLOW'], ['V', 1, 'VIEW'], ['B'], ['N'], ['M', 1, 'MAP']],
   [['Ctrl', 1.5], ['Alt', 1.25], ['Space', 6.25, 'JUMP · THRUST']],
 ];
@@ -155,6 +156,7 @@ const LEGEND = [
   [['E'], 'Interact', 'E'],
   [['T'], 'Cycle time of day', 'T', '+1 h in fixed mode'],
   [['F'], 'Toggle FPS counter', 'F'],
+  [['H'], 'Controls card', 'H', 'Show / hide the on-screen key guide'],
   [['Esc'], 'Menu · back', 'Esc'],
 ];
 

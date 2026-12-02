@@ -16,6 +16,8 @@ A walkable, 1:1 3D simulator of Purdue University's West Lafayette campus that r
 
 ## Controls
 
+Controls are shown on screen: a controls card (press H to hide it), hints for the gadget you're using, and a key strip on the landing page.
+
 | Key | Action |
 |---|---|
 | W A S D | Walk |
@@ -27,6 +29,7 @@ A walkable, 1:1 3D simulator of Purdue University's West Lafayette campus that r
 | P | Photo mode (Enter saves a picture) |
 | R | Return to spawn (Bell Tower) |
 | J | Destinations board (fast travel to 13 landmarks, plus a "Sky View" glider drop) |
+| H | Show/hide the on-screen controls card |
 | O | Conditions: weather (incl. thunderstorm), time of day presets, live clock, time-lapse 60×/600× |
 | Mouse | Look around (click to capture the mouse) |
 | V | Switch between first and third person |

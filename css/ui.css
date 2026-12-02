@@ -836,6 +836,91 @@ button.pu-dest-row:hover .c-stat .fl, button.pu-dest-row:focus-visible .c-stat .
   .pu-dest-row .c-stat, .pu-dest-cols .c-stat { display: none; }
 }
 
+/* ==========================================================================
+   KEY GUIDES — controls card (H), hint strip, landing key strip
+   ========================================================================== */
+.pu-kh { display: inline-flex; align-items: center; gap: 0.35em; white-space: nowrap; }
+.pu-kh em { font-style: normal; color: var(--dim); }
+.pu-kh > span { color: var(--paper); }
+.pu-kh-sep { font-style: normal; color: rgba(207, 185, 145, 0.55); }
+.pu-kh kbd, .pu-keys-list kbd, .pu-keys-head kbd, .pu-keys-pill kbd {
+  font-family: var(--mono); font-weight: 700; font-size: 0.88em; letter-spacing: 0.04em;
+  display: inline-block; min-width: 1.9em; padding: 0.16em 0.42em; text-align: center; line-height: 1.25;
+  color: #ecdcb4; background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(207, 185, 145, 0.5); border-bottom-width: 2px; border-radius: 3px;
+}
+
+/* controls card */
+.pu-keys { position: absolute; right: var(--hm); bottom: calc(var(--hm) + 12px); display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; }
+.pu-keys-card {
+  pointer-events: auto; width: clamp(200px, calc(var(--u) * 17), 420px);
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 0.75) calc(var(--u) * 0.65);
+  border-radius: 5px; border: 1px solid rgba(207, 185, 145, 0.24);
+  background: linear-gradient(180deg, rgba(22, 22, 20, 0.66), rgba(12, 12, 11, 0.56));
+  backdrop-filter: blur(10px) saturate(1.15); -webkit-backdrop-filter: blur(10px) saturate(1.15);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transform-origin: 100% 100%;
+  animation: pu-keys-in 0.45s var(--ease) both;
+}
+@keyframes pu-keys-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+.pu-keys-head { display: flex; align-items: center; gap: 0.6em; width: 100%; padding: 0 0 calc(var(--u) * 0.4); margin-bottom: calc(var(--u) * 0.45); border-bottom: 1px solid rgba(207, 185, 145, 0.22); font-size: calc(var(--u) * 0.55); letter-spacing: 0.3em; color: var(--gold); text-align: left; }
+.pu-keys-title { font-weight: 700; }
+.pu-keys-min { margin-left: auto; font-size: calc(var(--u) * 1.1); line-height: 0.6; color: var(--dim); transition: color 0.2s; }
+.pu-keys-head:hover .pu-keys-min { color: var(--rush); }
+.pu-keys-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: calc(var(--u) * 0.34) calc(var(--u) * 0.7); }
+.pu-keys-list li { display: flex; align-items: center; gap: 0.55em; min-width: 0; font-size: calc(var(--u) * 0.56); color: var(--paper); white-space: nowrap; }
+.pu-keys-list li span { overflow: hidden; text-overflow: ellipsis; }
+.pu-keys-pill {
+  pointer-events: auto; display: none; align-items: center; gap: 0.55em;
+  padding: 0.38em 0.8em 0.38em 0.42em; border-radius: 99px;
+  border: 1px solid rgba(207, 185, 145, 0.3);
+  background: linear-gradient(180deg, rgba(22, 22, 20, 0.66), rgba(12, 12, 11, 0.56));
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  font-size: calc(var(--u) * 0.56); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold);
+  transition: border-color 0.2s;
+}
+.pu-keys-pill:hover { border-color: var(--gold); }
+.pu-keys.is-collapsed .pu-keys-card { display: none; }
+.pu-keys.is-collapsed .pu-keys-pill { display: inline-flex; animation: pu-keys-in 0.35s var(--ease) both; }
+.pu-keys.is-pulse .pu-keys-card, .pu-keys.is-pulse .pu-keys-pill { animation: pu-keys-pulse 1s ease-in-out 3; }
+@keyframes pu-keys-pulse { 50% { border-color: var(--rush); box-shadow: 0 0 0 3px rgba(218, 170, 0, 0.45), 0 0 26px rgba(218, 170, 0, 0.45); } }
+
+/* contextual hint strip (outside the HUD layer so it survives photo mode) */
+.pu-hints {
+  position: absolute; left: 50%; z-index: 1;
+  bottom: calc(var(--u) * 1.4 + var(--u) * 4.3 + var(--u) * 0.6);
+  transform: translate(-50%, 6px); opacity: 0; pointer-events: none;
+  transition: opacity 0.35s var(--ease), transform 0.45s var(--ease);
+}
+.pu-hints.is-on { opacity: 1; transform: translate(-50%, 0); }
+.pu-hints[data-mode="photo"] { bottom: calc(var(--u) * 2); }
+.pu-root.is-menu .pu-hints, .pu-root.is-map .pu-hints, .pu-root.is-ovl .pu-hints { opacity: 0; }
+.pu-root.is-hud-hidden .pu-hints:not([data-mode="photo"]) { opacity: 0; }
+.pu-hints-inner {
+  display: flex; align-items: center; gap: 0.6em; white-space: nowrap;
+  padding: 0.42em 0.95em; border-radius: 99px;
+  border: 1px solid rgba(207, 185, 145, 0.26);
+  background: linear-gradient(180deg, rgba(22, 22, 20, 0.66), rgba(12, 12, 11, 0.56));
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+  font-size: calc(var(--u) * 0.58); letter-spacing: 0.04em;
+}
+.pu-root.has-hints .pu-air { margin-bottom: calc(var(--u) * 2.4); }
+.pu-label { transition: opacity 0.45s var(--ease), transform 0.6s var(--ease), bottom 0.4s var(--ease); }
+.pu-root.has-hints .pu-hud.has-air .pu-label { bottom: calc(var(--u) * 12); }
+
+/* landing key strip (board footer) */
+.pu-keystrip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 0.55em; margin-top: calc(var(--u) * 0.5); padding-top: calc(var(--u) * 0.45); border-top: 1px dashed rgba(207, 185, 145, 0.18); font-size: calc(var(--u) * 0.55); letter-spacing: 0.06em; color: var(--mute); }
+.pu-keystrip .pu-kh > span { color: var(--mute); }
+
+@media (max-width: 700px) {
+  .pu-keys { bottom: calc(var(--hm) + 58px); }
+  .pu-keys-card { width: 180px; }
+  .pu-hints { bottom: calc(var(--u) * 1.4 + 94px); left: auto; right: calc(var(--u) * 1.4); transform: none; }
+  .pu-hints.is-on { transform: none; }
+  .pu-hints-inner { white-space: normal; flex-wrap: wrap; max-width: 70vw; border-radius: 6px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pu-root *, .pu-root *::before, .pu-root *::after { animation-duration: 0.001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
 }

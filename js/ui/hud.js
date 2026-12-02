@@ -196,7 +196,7 @@ export function createHUD(minimapEl) {
     const alt = Number.isFinite(altitude) ? altitude : 0;
     const spd = Number.isFinite(speed) ? speed : 0;
     const want = airOn ? (alt > 0.8 || spd > 6.5) : (alt > 1.5 || spd > 8);
-    if (want !== airOn) { airOn = want; air.classList.toggle('is-on', want); }
+    if (want !== airOn) { airOn = want; air.classList.toggle('is-on', want); el.classList.toggle('has-air', want); }
     if (!airOn) return;
     const a = String(Math.round(alt));
     if (a !== lastAlt) { lastAlt = a; altT.textContent = a; }

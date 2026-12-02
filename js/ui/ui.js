@@ -8,6 +8,7 @@ import { buildCampusModel, prerenderCampus } from './campusMap.js';
 import { buildDestinationsBoard } from './destinations.js';
 import { buildConditions } from './conditions.js';
 import { CLOSE_ICON } from './icons.js';
+import { createControlsCard, createHintStrip } from './guides.js';
 
 /** In-game notice-board overlay shell (destinations, conditions). */
 function overlayShell({ cls, plat, title, sub, body, onClose }) {
@@ -55,7 +56,10 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
   condShell.el.addEventListener('change', (e) => { if (e.target.matches('input[type=radio], input[type=checkbox]')) sfx('toggle'); });
   condShell.el.addEventListener('click', (e) => { if (e.target.closest('.pu-chip')) sfx('toggle'); });
 
-  root.append(hud.el, fullMap.el, destShell.el, condShell.el, menu.el);
+  const keysCard = createControlsCard({ onToggle: () => settings.set('showControls', !(settings.get('showControls') ?? true)) });
+  hud.el.append(keysCard.el);
+  const hints = createHintStrip();
+  root.append(hud.el, hints.el, fullMap.el, destShell.el, condShell.el, menu.el);
 
   // ---------------------------------------------------------------- map data
   let model = null, pre = null, buildTimer = 0, campusData = null;
@@ -88,6 +92,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
     hud.setLabelsVisible(settings.get('showLabels') !== false);
     hud.setFpsVisible(!!settings.get('showFps'));
     hud.setCrosshair(firstPerson);
+    keysCard.setShown(settings.get('showControls') ?? true);
   };
   settings.onChange?.((k, v) => {
     if (k === 'camera') firstPerson = v === 'first';
@@ -101,6 +106,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
   let menuOpen = true;
   let collectibles = [];
   let lastHour = NaN;
+  let firstPlay = true;
   const player = { x: 0, z: 0, heading: 0 };
   root.classList.add('is-menu');
 
@@ -163,10 +169,11 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
     const KEYS = { KeyM: 'map', KeyJ: 'dest', KeyO: 'cond' };
     window.addEventListener('keydown', (e) => {
       const name = KEYS[e.code];
-      if (!name || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((!name && e.code !== 'KeyH') || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target, tag = (t && t.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || t?.isContentEditable) return;
       if (menuOpen) return;
+      if (e.code === 'KeyH') { settings.set('showControls', !(settings.get('showControls') ?? true)); sfx('toggle'); return; }
       toggle(name);
     });
   }
@@ -200,6 +207,11 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       root.classList.remove('is-menu');
       menu.hide();
       requestAnimationFrame(() => minimap.resize());
+      if (firstPlay) {
+        firstPlay = false;
+        hints.intro(20000);
+        setTimeout(() => { if (settings.get('showControls') ?? true) keysCard.pulse(); }, 700);
+      }
     },
     isMenuOpen: () => menuOpen,
     setCollectibles(found, total) {
@@ -244,7 +256,8 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       menu.setDestinations(list);
       destBoard.setList(list);
     },
-    setGadget: (g) => hud.setGadget(g || {}),
+    setGadget: (g) => { hud.setGadget(g || {}); hints.setGadget(g || {}); },
+    setPhotoHints: (v) => hints.setPhoto(v),
     setHudVisible(v) { root.classList.toggle('is-hud-hidden', !v); },
     setCameraMode(mode) { firstPerson = mode === 'first'; hud.setCrosshair(firstPerson); },
     // extras
