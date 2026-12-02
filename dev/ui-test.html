@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI test bench — Purdue Simulator</title>
+<link rel="stylesheet" href="../css/ui.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #game { position: fixed; inset: 0; background:
+    radial-gradient(ellipse at 30% 80%, #3b5a2c 0%, transparent 60%),
+    radial-gradient(ellipse at 70% 30%, #6b86a8 0%, transparent 55%),
+    linear-gradient(180deg, #8fb0d0 0%, #c9d9e6 45%, #4d6b3a 46%, #2c4021 100%); }
+  #game::after { content: 'fake 3D view'; position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); font: 600 13px monospace; color: rgba(0,0,0,.35); letter-spacing: .3em; text-transform: uppercase; }
+  #bench { position: fixed; right: 8px; bottom: 8px; z-index: 50; display: none; flex-wrap: wrap; gap: 4px; max-width: 520px; justify-content: flex-end; font: 11px monospace; }
+  #bench.on { display: flex; }
+  #bench button { font: inherit; background: #222; color: #eee; border: 1px solid #555; padding: 4px 8px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="ui"></div>
+<div id="bench">
+  <button data-a="toast">toast</button>
+  <button data-a="label">label</button>
+  <button data-a="label2">label 2</button>
+  <button data-a="nolabel">label off</button>
+  <button data-a="prompt">prompt</button>
+  <button data-a="noprompt">prompt off</button>
+  <button data-a="find">find train</button>
+  <button data-a="map">map (M)</button>
+  <button data-a="menu">menu (Esc)</button>
+</div>
+<script type="module">
+  // Dev bench: loads only the UI. Query params:
+  //   ?fast=1 (instant load)  ?hud=1 (jump into HUD)  ?panel=settings|controls|character  ?map=1  ?bench=0
+  import { settings } from '../js/core/settings.js';
+  import { createUI } from '../js/ui/ui.js';
+
+  const q = new URLSearchParams(location.search);
+  const ui = createUI({ settings, data: null });
+  window.ui = ui;
+  const bench = document.getElementById('bench');
+  if (q.get('bench') !== '0') bench.classList.add('on');
+
+  ui.setInfo({ weatherText: 'Light snow', tempText: '-1°C / 30°F' });
+  const total = 12;
+  let found = 3;
+  ui.setCollectibles(found, total);
+  const trains = Array.from({ length: total }, (_, i) => ({ x: Math.cos(i * 1.7) * 120 * (1 + i % 3), z: Math.sin(i * 1.7) * 110 * (1 + i % 3), found: i < found }));
+  ui.markCollectibles(trains);
+
+  fetch('../data/campus.json').then((r) => r.json()).then((d) => ui.setData(d)).catch((e) => console.warn('campus.json not loaded', e));
+
+  // fake loading
+  const steps = ['Surveying site…', 'Laying roads & footpaths…', 'Raising 1,441 buildings…', 'Planting 9,618 trees…', 'Hanging the carillon…', 'Polishing old gold…'];
+  let p = 0;
+  const fast = q.get('fast') === '1' || q.get('hud') === '1' || q.get('panel') || q.get('map');
+  const tick = () => {
+    p = Math.min(1, p + (fast ? 1 : 0.012 + Math.random() * 0.02));
+    ui.setProgress(p, steps[Math.min(steps.length - 1, Math.floor(p * steps.length))]);
+    if (p < 1) setTimeout(tick, 60);
+    else setTimeout(() => ui.setReady(), fast ? 0 : 300);
+  };
+  setTimeout(tick, fast ? 0 : 900);
+
+  // fake player
+  const player = { x: 12, z: 40, heading: 0.4 };
+  const keys = new Set();
+  let playing = false, fps = 60, last = performance.now();
+  ui.onPlay(() => { playing = true; ui.hideMenu(); });
+  addEventListener('keydown', (e) => {
+    keys.add(e.code);
+    if (e.code === 'Escape') {
+      if (ui.handleEscape()) return;
+      if (ui.isMenuOpen()) { if (playing) ui.hideMenu(); } else ui.showMenu(true);
+    }
+    if (e.code === 'KeyF' && !ui.isMenuOpen()) settings.set('showFps', !settings.get('showFps'));
+    if (e.code === 'KeyV' && !ui.isMenuOpen()) settings.set('camera', settings.get('camera') === 'first' ? 'third' : 'first');
+  });
+  addEventListener('keyup', (e) => keys.delete(e.code));
+  function frame(t) {
+    const dt = Math.min(0.05, (t - last) / 1000); last = t;
+    fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
+    if (!ui.isMenuOpen() && !ui.isMapOpen()) {
+      const sp = (keys.has('ShiftLeft') ? 14 : 5) * dt;
+      if (keys.has('ArrowLeft') || keys.has('KeyQ')) player.heading += 1.8 * dt;
+      if (keys.has('ArrowRight') || keys.has('KeyE')) player.heading -= 1.8 * dt;
+      const fx = -Math.sin(player.heading), fz = -Math.cos(player.heading);
+      if (keys.has('KeyW')) { player.x += fx * sp; player.z += fz * sp; }
+      if (keys.has('KeyS')) { player.x -= fx * sp; player.z -= fz * sp; }
+      if (keys.has('KeyA')) { player.x += fz * sp; player.z -= fx * sp; }
+      if (keys.has('KeyD')) { player.x -= fz * sp; player.z += fx * sp; }
+    }
+    const now = new Date();
+    ui.updateHUD({ x: player.x, z: player.z, heading: player.heading, hour: now.getHours() + now.getMinutes() / 60, weather: 'snow', tempC: -1, fps, firstPerson: settings.get('camera') === 'first' });
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  const act = {
+    toast: () => ui.toast('Found a Boilermaker Special replica — 4 / 12'),
+    label: () => ui.setLabel('Elliott Hall of Music (ELLT)'),
+    label2: () => ui.setLabel('Purdue Bell Tower'),
+    nolabel: () => ui.setLabel(null),
+    prompt: () => ui.setPrompt('[E] Ring the bell'),
+    noprompt: () => ui.setPrompt(null),
+    find: () => { if (found < total) { trains[found].found = true; found++; ui.setCollectibles(found, total); ui.markCollectibles(trains); ui.toast(`Train ${found} of ${total} found!`); } },
+    map: () => ui.toggleMap(),
+    menu: () => ui.showMenu(true),
+  };
+  bench.addEventListener('click', (e) => { const a = e.target.dataset.a; if (a) { act[a](); e.target.blur(); } });
+
+  // deep links for screenshots
+  setTimeout(() => {
+    if (q.get('hud') === '1' || q.get('map')) {
+      playing = true; ui.hideMenu();
+      ui.setLabel('Elliott Hall of Music (ELLT)'); ui.setPrompt('[E] Ring the bell'); ui.toast('Welcome to Purdue — Boiler Up!', 30);
+      if (q.get('map')) setTimeout(() => ui.toggleMap(true), 1500);
+    }
+    if (q.get('panel')) ui.openPanel(q.get('panel'));
+  }, 250);
+</script>
+</body>
+</html>

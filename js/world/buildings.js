@@ -1,0 +1,681 @@
+// Procedural buildings: per-floor facade shader (brick / limestone / curtain wall / siding / parking ...),
+// cornices + parapets, pitched roofs for houses, rooftop clutter, colliders, labels.
+import * as THREE from 'three';
+import {
+  hash2, rng, signedArea, ccw, cw, cleanRing, centroid, pointInPoly, bbox, offsetRing, triangulate,
+  ChunkedBatches, cleanName, yieldFrame,
+} from './util.js';
+import { patch, weatherGLSL } from './shaders.js';
+
+export const CHUNK = 300;
+
+// style ids (must match the GLSL below)
+const S = { BRICK: 0, STONE: 1, MODERN: 2, SIDING: 3, PARKING: 4, RESBRICK: 5, GREEN: 6, INDUS: 7, TRIM: 8, CONC: 9, RETAIL: 10, METAL: 11, BRICKHOUSE: 12 };
+const BAYW = { 0: 3.1, 1: 3.3, 2: 1.6, 3: 3.4, 4: 7.5, 5: 2.7, 6: 0.8, 7: 4.0, 10: 3.4, 12: 3.3 };
+
+const BRICKS = ['#a4553b', '#9b4a35', '#ae5e40', '#8e4836', '#a85a3d', '#965244', '#b46a49', '#84402f', '#a2654a', '#9c4f3a', '#b0573a'];
+const SIDING = ['#ece8de', '#ddd0b2', '#b5b9b9', '#8d9ca8', '#e3d7a2', '#a9b292', '#f2efe8', '#c9bfae', '#8a4234', '#5f7186'];
+const SHINGLE = ['#3c3c3e', '#4b4541', '#5b5751', '#30333a', '#6b5547', '#4f3b34', '#606368', '#46484c'];
+const FLATROOF = ['#8e8d88', '#a3a29d', '#7a7974', '#b4b2ab', '#6e6d69', '#99938a'];
+const MODERN_RE = /Data Science|Lawson|Wang|Seng-Liang|Flex Lab|Innovation|Bechtel|Convergence|Birck|Bindley|Discovery|Aspire|Hilton|Chaney|Hockmeyer|Krach|Wilmeth|Gateway|Dudley|Lambertus|Herrick|Pao|Niswonger|Neil Armstrong|Drug Discovery|Burton Morgan|Hall for Discovery|Rawls|Agricultural and Biological Eng|Continuum|Hub|Lodge|Rise|Fowler/;
+const STONE_RE = /Stewart Center|Loeb|Memorial|Purdue Memorial Union|Fowler Hall|Krannert Center|Rawls Hall|Hicks|Lilly Hall/;
+
+// style + quantised seed (exactly representable so per-window hashes are stable under interpolation)
+const encSW = (style, seed) => style + Math.floor(seed * 250) / 256;
+
+const tmpC = new THREE.Color();
+function lin(hex, jitter = 0, r = Math.random) {
+  tmpC.set(hex);
+  if (jitter) { const j = 1 + (r() - 0.5) * jitter; tmpC.r *= j; tmpC.g *= 1 + (r() - 0.5) * jitter * 0.6 + (j - 1) * 0.5; tmpC.b *= j; }
+  return [tmpC.r, tmpC.g, tmpC.b];
+}
+
+// ---------------------------------------------------------------- materials
+function makeMaterials(ctx, tex) {
+  const U = ctx.uniforms;
+  const wall = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  patch(wall, {
+    key: 'world-facade-v1',
+    uniforms: { tBrick: { value: tex.brick }, tStone: { value: tex.stone }, tConc: { value: tex.concrete }, tFine: { value: tex.fine }, uNight: U.uNight, uWet: U.uWet, uSnow: U.uSnow },
+    vertexPars: 'attribute vec4 aFac; varying vec4 vFac; varying vec2 vFUv;',
+    vBegin: 'vFac = aFac; vFUv = uv;',
+    fragmentPars: 'uniform sampler2D tBrick; uniform sampler2D tStone; uniform sampler2D tConc; uniform sampler2D tFine; uniform float uNight; uniform float uWet; uniform float uSnow; varying vec4 vFac; varying vec2 vFUv;',
+    frag: {
+      color_fragment: { replace: FACADE_GLSL },
+      roughnessmap_fragment: { after: 'roughnessFactor = fRough;' },
+      metalnessmap_fragment: { after: 'metalnessFactor = fMetal;' },
+      normal_fragment_maps: { after: 'normal = wBump(normal, fBump, -vViewPosition);' },
+      emissivemap_fragment: { after: 'totalEmissiveRadiance += fEmit;' },
+      lights_physical_fragment: { before: weatherGLSL(1.0, 0.22, 0.25) },
+    },
+  });
+
+  const roof = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  patch(roof, {
+    key: 'world-roof-v1',
+    uniforms: { tRoof: { value: tex.roof }, tShingle: { value: tex.shingle }, tConc: { value: tex.concrete }, uWet: U.uWet, uSnow: U.uSnow },
+    vertexPars: 'attribute float aRT; varying float vRT; varying vec2 vRUv;',
+    vBegin: 'vRT = aRT; vRUv = uv;',
+    fragmentPars: 'uniform sampler2D tRoof; uniform sampler2D tShingle; uniform sampler2D tConc; uniform float uWet; uniform float uSnow; varying float vRT; varying vec2 vRUv;',
+    frag: {
+      color_fragment: {
+        after: `
+        vec3 rt_;
+        float rr_ = 0.85;
+        if (vRT < 0.5) { rt_ = texture2D(tRoof, vRUv * 0.25).rgb; }
+        else if (vRT < 1.5) { rt_ = texture2D(tShingle, vRUv * 0.5).rgb; rr_ = 0.78; }
+        else { rt_ = texture2D(tConc, vRUv * 0.25).rgb * 1.15; rr_ = 0.92; }
+        diffuseColor.rgb *= rt_;
+        `,
+      },
+      roughnessmap_fragment: { after: 'roughnessFactor = rr_;' },
+      lights_physical_fragment: { before: weatherGLSL(1.15, 0.3, 0.5) },
+    },
+  });
+
+  const hvac = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
+  return { wall, roof, hvac };
+}
+
+// Facade fragment code. Inputs: vFac = (bayCoord|-1, heightAboveBase, wallHeight, style+seed), vFUv = metres, vColor = tint.
+const FACADE_GLSL = /* glsl */`
+  int sti = int(floor(vFac.w + 0.001));
+  float seedQ = floor((vFac.w - float(sti)) * 256.0 + 0.5);
+  float seed = seedQ / 256.0;
+  float hy = vFac.y;
+  float H = vFac.z;
+  float bay = vFac.x;
+  vec3 tint = vColor;
+  vec2 fuv = vFUv;
+
+  vec4 tB = texture2D(tBrick, fuv * 0.625);
+  vec4 tS = texture2D(tStone, fuv * 0.3333);
+  vec3 tC = texture2D(tConc, fuv * 0.25).rgb;
+
+  float fh = 3.9;
+  vec4 wr = vec4(0.2, 0.3, 0.8, 0.86);
+  float parH = 1.0;
+  int wallKind = 0;
+  int mull = 1;
+  vec3 frameCol = vec3(0.10, 0.09, 0.085);
+  float surround = 1.0;
+  float litFrac = 0.35 + 0.3 * seed;
+  vec3 glassF0 = vec3(0.30, 0.34, 0.38);
+  vec3 trimCol = tS.rgb;
+
+  if (sti == 1) { wallKind = 1; wr = vec4(0.25, 0.28, 0.75, 0.86); surround = 0.0; frameCol = vec3(0.16, 0.13, 0.10); trimCol = tS.rgb * 0.86; }
+  else if (sti == 2) { wallKind = 4; fh = 4.2; wr = vec4(0.03, 0.26, 0.97, 0.985); mull = 0; surround = 0.0; frameCol = vec3(0.13, 0.14, 0.15); glassF0 = vec3(0.24, 0.34, 0.39); parH = 0.8; trimCol = tint * 0.6; }
+  else if (sti == 3) { wallKind = 3; fh = 2.9; wr = vec4(0.32, 0.3, 0.68, 0.8); mull = 2; surround = 0.0; frameCol = vec3(0.9, 0.89, 0.86); parH = 0.15; litFrac = 0.45 + 0.3 * seed; }
+  else if (sti == 4) { wallKind = 2; fh = 3.2; wr = vec4(0.055, 0.36, 0.945, 0.95); mull = 0; surround = 0.0; parH = 0.5; }
+  else if (sti == 5) { fh = 3.0; wr = vec4(0.25, 0.3, 0.75, 0.84); surround = 0.5; litFrac = 0.5 + 0.25 * seed; }
+  else if (sti == 6) { wallKind = 2; fh = 1.0; wr = vec4(0.03, 0.03, 0.97, 0.97); mull = 0; surround = 0.0; frameCol = vec3(0.86); glassF0 = vec3(0.4, 0.46, 0.42); parH = 0.0; }
+  else if (sti == 7) { wallKind = 2; fh = 4.5; wr = vec4(0.04, 0.55, 0.96, 0.8); mull = 3; surround = 0.0; frameCol = vec3(0.2); }
+  else if (sti == 8) { wallKind = 1; }
+  else if (sti == 9) { wallKind = 2; }
+  else if (sti == 10) { fh = 3.6; }
+  else if (sti == 11) { wallKind = 4; }
+  else if (sti == 12) { fh = 2.9; wr = vec4(0.32, 0.3, 0.68, 0.8); mull = 2; surround = 0.0; frameCol = vec3(0.9, 0.89, 0.86); parH = 0.15; litFrac = 0.45 + 0.3 * seed; }
+
+  vec3 wallCol;
+  float wallRough = 0.88;
+  float bump = 0.0;
+  if (wallKind == 0) { wallCol = mix(tB.rgb, tB.rgb * tint * 1.32, tB.a); bump = (tB.a - 1.0) * 0.006; }
+  else if (wallKind == 1) { wallCol = tS.rgb * tint; bump = (tS.a - 1.0) * 0.004; wallRough = 0.8; }
+  else if (wallKind == 2) { wallCol = tC * tint; wallRough = 0.92; }
+  else if (wallKind == 3) { float s_ = fract(hy / 0.2); wallCol = tint * (0.8 + 0.2 * smoothstep(0.0, 0.85, s_)) * (0.93 + 0.07 * tC.r); bump = s_ * 0.012; wallRough = 0.7; }
+  else { wallCol = tint * texture2D(tFine, fuv * 0.5).r; wallRough = 0.42; }
+
+  // --- window grid
+  float nF = max(1.0, floor((H - parH) / fh + 0.2));
+  float fc = hy / fh;
+  float fl = floor(fc);
+  float fy = fract(fc);
+  float bi = floor(bay);
+  float bx = fract(bay);
+  vec2 cw = max(fwidth(vec2(bay, fc)), vec2(1e-4)) * 0.75;
+  float far = smoothstep(0.1, 0.35, max(cw.x, cw.y));
+  float okW = step(0.0, bay) * step(fl, nF - 1.0) * step(0.0, hy) * step(2.6, H);
+  if (sti == 8 || sti == 9 || sti == 11) okW = 0.0;
+  if (sti == 10 && fl < 0.5) { wr = vec4(0.06, 0.05, 0.94, 0.84); mull = 1; frameCol = vec3(0.08); }
+  if (sti == 2 && fl < 0.5) { wr.y = 0.03; }
+  vec2 cell = vec2(bx, fy);
+  float winA = wBox(cell, wr.xy, wr.zw, cw);
+  float avgW = (wr.z - wr.x) * (wr.w - wr.y);
+  float win = mix(winA, avgW, far) * okW;
+
+  // --- limestone trim (base course, belt course, cornice band, window surrounds)
+  float stoneM = 0.0;
+  float bw = max(fwidth(hy), 1e-3);
+  if (sti == 0 || sti == 5 || sti == 10 || sti == 1) {
+    stoneM = max(stoneM, 1.0 - smoothstep(0.85 - bw, 0.85 + bw, hy));
+    stoneM = max(stoneM, smoothstep(H - 0.75 - bw, H - 0.75 + bw, hy) * step(3.0, H));
+    if ((sti == 0 || sti == 1) && nF > 1.5) stoneM = max(stoneM, wBand(hy, fh - 0.22, fh + 0.02, bw));
+    if (surround > 0.0) {
+      float sur;
+      if (sti == 5) {
+        sur = wBox(cell, vec2(wr.x - 0.04, wr.w), vec2(wr.z + 0.04, wr.w + 0.05), cw) + wBox(cell, vec2(wr.x - 0.03, wr.y - 0.03), vec2(wr.z + 0.03, wr.y), cw);
+      } else {
+        sur = wBox(cell, vec2(wr.x - 0.045, wr.y - 0.035), vec2(wr.z + 0.045, wr.w + 0.075), cw);
+      }
+      stoneM = max(stoneM, clamp(sur, 0.0, 1.0) * okW * (1.0 - far));
+    }
+  }
+  if (sti == 3 || sti == 12) stoneM = max(stoneM, 1.0 - smoothstep(0.45 - bw, 0.45 + bw, hy)); // foundation
+  if (sti == 3 || sti == 12) trimCol = tC * 0.85;
+  if (sti == 2 || sti == 7) stoneM = max(stoneM, smoothstep(H - parH - bw, H - parH + bw, hy) * step(3.0, H));
+  if (sti == 6) { stoneM = 1.0 - smoothstep(0.6 - bw, 0.6 + bw, hy); trimCol = tC; }
+  if (sti == 4) { stoneM = 0.0; }
+
+  // shutters on some houses
+  float shut = 0.0;
+  if ((sti == 3 || sti == 12) && seed > 0.45) {
+    shut = (wBox(cell, vec2(wr.x - 0.11, wr.y), vec2(wr.x - 0.015, wr.w), cw) + wBox(cell, vec2(wr.z + 0.015, wr.y), vec2(wr.z + 0.11, wr.w), cw)) * okW * (1.0 - far);
+  }
+
+  // --- window interior: frame + mullions
+  vec2 wsz = vec2(wr.z - wr.x, wr.w - wr.y);
+  vec2 lc = (cell - wr.xy) / wsz;
+  vec2 lw = cw / wsz;
+  float frame = 1.0 - wBox(lc, vec2(0.05, 0.04), vec2(0.95, 0.96), lw);
+  if (mull == 1) frame = max(frame, max(wBand(lc.x, 0.485, 0.515, lw.x), wBand(lc.y, 0.70, 0.725, lw.y)));
+  else if (mull == 2) frame = max(frame, max(wBand(lc.x, 0.48, 0.52, lw.x), wBand(lc.y, 0.48, 0.52, lw.y)));
+  else if (mull == 3) frame = max(frame, wBand(fract(lc.x * 6.0), 0.0, 0.05, lw.x * 6.0));
+  if (sti == 2) frame = max(frame, wBand(fract(lc.y * 2.0), 0.0, 0.02, lw.y * 2.0));
+  if (sti == 6) frame = max(frame, max(wBand(fract(lc.x * 2.0), 0.0, 0.06, lw.x * 2.0), wBand(fract(lc.y * 3.0), 0.0, 0.06, lw.y * 3.0)));
+  if (sti == 4) frame = 0.0;
+  frame = mix(frame, 0.22, far);
+  float glass = win * (1.0 - frame);
+  float frm = win * frame;
+
+  // --- per-window variation (lights at night, blinds)
+  // big-glass facades: rooms span ~2 bays, fewer lit, warm 3000K, dimmer
+  float bigGlass = (sti == 2 || sti == 7) ? 1.0 : 0.0;
+  float biW = bigGlass > 0.5 ? floor(bi * 0.5) : bi;
+  vec2 wid = vec2(biW + seedQ * 0.37, fl + seedQ * 0.71);
+  float r1 = wHash12(wid), r2 = wHash12(wid + 19.19), r3 = wHash12(wid + 7.7);
+  if (bigGlass > 0.5) litFrac = 0.3 + 0.1 * seed;
+  float lit = step(r1, litFrac);
+  float blind = step(0.3, r2) * step(1.0 - (r2 - 0.3) * 0.9, lc.y);
+  vec3 glow = mix(vec3(1.0, 0.64, 0.34), vec3(1.0, 0.8, 0.58), step(0.7, r3));
+  if (sti == 0 || sti == 1) glow = mix(glow, vec3(0.9, 0.93, 1.0), step(0.72, r3));
+  float inten = (0.65 + 0.9 * r2) * (0.6 + 0.5 * lc.y);
+  if (bigGlass > 0.5) { glow = mix(vec3(1.0, 0.6, 0.3), vec3(1.0, 0.7, 0.42), r3); inten = (0.12 + 0.4 * r2 * r2) * (0.55 + 0.45 * lc.y); }
+  vec3 emit = glow * inten * lit * mix(1.0, 0.7, blind);
+  vec3 inside = mix(vec3(0.045, 0.05, 0.06), vec3(0.58, 0.53, 0.44), blind);
+  float isPark = 0.0;
+  if (sti == 4) { isPark = 1.0; blind = 0.0; emit = vec3(0.8, 0.9, 1.0) * (0.35 + 0.35 * lc.y); inside = vec3(0.06) + vec3(0.06) * lc.y; }
+  if (sti == 6) { inside = vec3(0.22, 0.32, 0.2); emit = vec3(1.0, 0.55, 0.85) * 0.35 * lit; blind = 0.0; }
+  emit = mix(emit, glow * litFrac * mix(1.0, 0.45, bigGlass), far * (1.0 - isPark));
+
+  // --- compose
+  vec3 col = wallCol;
+  col = mix(col, trimCol, stoneM);
+  col = mix(col, (seed > 0.72 ? vec3(0.32, 0.06, 0.05) : vec3(0.06, 0.09, 0.07)), clamp(shut, 0.0, 1.0));
+  col = mix(col, frameCol, frm);
+  vec3 gcol = mix(glassF0, inside, max(blind, isPark));
+  col = mix(col, gcol, glass);
+  // weathering: vertical streaks + ground splash
+  float streak = texture2D(tConc, vec2(fuv.x * 0.07, fuv.y * 0.006)).r;
+  col *= (0.86 + 0.18 * streak) * (0.8 + 0.2 * smoothstep(0.0, 0.7, hy));
+  diffuseColor.rgb = col;
+
+  float fRough = mix(mix(wallRough, 0.78, stoneM), 0.45, frm);
+  fRough = mix(fRough, mix(0.06, 0.9, isPark), glass);
+  float fMetal = glass * (1.0 - isPark) * (1.0 - blind * 0.8) * 0.82;
+  vec3 fEmit = emit * glass * uNight * 1.7;
+  fEmit += col * 0.012 * uNight;
+  if ((sti == 0 || sti == 1 || sti == 10) && seed > 0.3) fEmit += vec3(1.0, 0.72, 0.42) * exp(-hy * 0.42) * 0.2 * uNight * (1.0 - glass) * (0.6 + 0.4 * col.r);
+  float fBump = (bump * (1.0 - stoneM) + (tS.a - 1.0) * 0.004 * stoneM) * (1.0 - win) * (1.0 - far) - win * 0.035 * (1.0 - far);
+`;
+
+// ---------------------------------------------------------------- geometry helpers
+function addWallRing(B, ring, y0, y1, o, uStart = 0) {
+  // ring oriented so (dz,-dx) is the outward (visible) side
+  const n = ring.length / 2;
+  if (n < 2) return uStart;
+  const len = new Array(n), turn = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    len[i] = Math.hypot(ring[2 * j] - ring[2 * i], ring[2 * j + 1] - ring[2 * i + 1]);
+  }
+  for (let i = 0; i < n; i++) {
+    const p = (i - 1 + n) % n, j = (i + 1) % n;
+    const ax = ring[2 * i] - ring[2 * p], az = ring[2 * i + 1] - ring[2 * p + 1];
+    const bx = ring[2 * j] - ring[2 * i], bz = ring[2 * j + 1] - ring[2 * i + 1];
+    const c = (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
+    turn[i] = c < 0.82; // corner if turning more than ~35°
+  }
+  let start = turn.indexOf(true);
+  const closedRun = start < 0;
+  if (start < 0) start = 0;
+  // per-vertex bay coordinate along runs
+  const bayAt = new Float32Array(n + 1);
+  const bayEnd = new Float32Array(n); // bay coordinate at end of edge i (handles run wrap)
+  let off = 0;
+  let k = 0;
+  while (k < n) {
+    // collect run from vertex (start+k)
+    const runEdges = [];
+    let L = 0;
+    do {
+      const e = (start + k) % n;
+      runEdges.push(e); L += len[e]; k++;
+    } while (k < n && !turn[(start + k) % n]);
+    const nb = o.bayW > 0 && L >= 2.2 ? Math.max(1, Math.round(L / o.bayW)) : 0;
+    let s = 0;
+    for (const e of runEdges) {
+      bayAt[e] = nb ? off + (nb * s) / L : -1;
+      s += len[e];
+      bayEnd[e] = nb ? off + (nb * s) / L : -1;
+    }
+    off += nb;
+  }
+  void closedRun;
+  let u = uStart;
+  const col = o.tint;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ax = ring[2 * i], az = ring[2 * i + 1], bx = ring[2 * j], bz = ring[2 * j + 1];
+    const L = len[i];
+    if (L < 0.01) continue;
+    const nx = (bz - az) / L, nz = -(bx - ax) / L;
+    const ba = bayAt[i], bb = bayEnd[i];
+    const fa0 = [ba, y0 - o.base, o.H, o.sw], fb0 = [bb, y0 - o.base, o.H, o.sw];
+    const fa1 = [ba, y1 - o.base, o.H, o.sw], fb1 = [bb, y1 - o.base, o.H, o.sw];
+    const i0 = B.vert(ax, y0, az, nx, 0, nz, u, y0, col, { aFac: fa0 });
+    const i1 = B.vert(bx, y0, bz, nx, 0, nz, u + L, y0, col, { aFac: fb0 });
+    const i2 = B.vert(bx, y1, bz, nx, 0, nz, u + L, y1, col, { aFac: fb1 });
+    const i3 = B.vert(ax, y1, az, nx, 0, nz, u, y1, col, { aFac: fa1 });
+    B.tri(i0, i3, i2); B.tri(i0, i2, i1);
+    u += L;
+  }
+  return u;
+}
+
+// Horizontal polygon (with holes). up=true -> normal +y.
+function addFlat(B, ring, holes, y, up, col, ex, uvScale = 1) {
+  const { pts, tris } = triangulate(ring, holes);
+  if (!tris.length) return;
+  const base = B.n;
+  const ny = up ? 1 : -1;
+  for (const p of pts) B.vert(p.x, y, p.y, 0, ny, 0, p.x * uvScale, p.y * uvScale, col, ex);
+  for (const t of tris) {
+    const a = pts[t[0]], b = pts[t[1]], c = pts[t[2]];
+    const cy = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
+    if ((cy > 0) === up) B.tri(base + t[0], base + t[1], base + t[2]);
+    else B.tri(base + t[0], base + t[2], base + t[1]);
+  }
+}
+
+// Horizontal strip between two rings with equal vertex counts.
+function addStrip(B, r0, r1, y, up, col, ex) {
+  const n = r0.length / 2;
+  const ny = up ? 1 : -1;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const a = B.vert(r0[2 * i], y, r0[2 * i + 1], 0, ny, 0, r0[2 * i], r0[2 * i + 1], col, ex);
+    const b = B.vert(r0[2 * j], y, r0[2 * j + 1], 0, ny, 0, r0[2 * j], r0[2 * j + 1], col, ex);
+    const c = B.vert(r1[2 * j], y, r1[2 * j + 1], 0, ny, 0, r1[2 * j], r1[2 * j + 1], col, ex);
+    const d = B.vert(r1[2 * i], y, r1[2 * i + 1], 0, ny, 0, r1[2 * i], r1[2 * i + 1], col, ex);
+    const ax = r0[2 * i], az = r0[2 * i + 1];
+    const cyv = (r0[2 * j + 1] - az) * (r1[2 * j] - ax) - (r0[2 * j] - ax) * (r1[2 * j + 1] - az);
+    if ((cyv > 0) === up) { B.tri(a, b, c); B.tri(a, c, d); } else { B.tri(a, c, b); B.tri(a, d, c); }
+  }
+}
+
+function convexHull(p) {
+  const pts = [];
+  for (let i = 0; i < p.length; i += 2) pts.push([p[i], p[i + 1]]);
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of pts) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = pts.length - 1; i >= 0; i--) { const q = pts[i]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  lo.pop(); up.pop();
+  return lo.concat(up).flat();
+}
+
+// Minimum-area oriented bounding rectangle -> {ux,uz, o:[x,z], u0,u1,v0,v1} with u along the long side
+function obb(p) {
+  const h = convexHull(p);
+  let best = null;
+  const n = h.length / 2;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    let ux = h[2 * j] - h[2 * i], uz = h[2 * j + 1] - h[2 * i + 1];
+    const l = Math.hypot(ux, uz);
+    if (l < 1e-6) continue;
+    ux /= l; uz /= l;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (let k = 0; k < p.length; k += 2) {
+      const u = p[k] * ux + p[k + 1] * uz, v = -p[k] * uz + p[k + 1] * ux;
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const a = (u1 - u0) * (v1 - v0);
+    if (!best || a < best.a) best = { a, ux, uz, u0, u1, v0, v1 };
+  }
+  if (!best) return null;
+  if (best.v1 - best.v0 > best.u1 - best.u0) {
+    // swap axes: new u = old v direction
+    const { ux, uz, u0, u1, v0, v1 } = best;
+    best = { a: best.a, ux: -uz, uz: ux, u0: v0, u1: v1, v0: -u1, v1: -u0 };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- style selection
+function pickStyle(b, seed, area, r) {
+  const k = b.k, n = b.n || '';
+  if (k === 'parking' || /Garage|Parking/.test(n)) return S.PARKING;
+  if (k === 'greenhouse' || /Greenhouse/i.test(n)) return S.GREEN;
+  if (k === 'industrial') return S.INDUS;
+  if (k === 'stadium') return S.CONC;
+  if (k === 'house') return b.m === 'brick' || seed < 0.28 ? S.BRICKHOUSE : S.SIDING;
+  if (k === 'garage' || k === 'shed') return seed < 0.2 ? S.BRICKHOUSE : S.SIDING;
+  if (k === 'apt') return b.m === 'brick' ? S.RESBRICK : seed < 0.55 ? S.RESBRICK : seed < 0.8 ? S.SIDING : S.MODERN;
+  if (k === 'dorm') return seed < 0.6 ? S.BRICK : S.RESBRICK;
+  if (k === 'retail') return S.RETAIL;
+  if (k === 'church') return seed < 0.6 ? S.BRICK : S.STONE;
+  if (b.c) return S.MODERN;
+  if (b.m === 'brick') return S.BRICK;
+  if (STONE_RE.test(n)) return S.STONE;
+  if (MODERN_RE.test(n)) return S.MODERN;
+  if (b.h < 5 && area < 120) return S.CONC;
+  const x = r();
+  if (x < 0.66) return S.BRICK;
+  if (x < 0.78) return S.STONE;
+  if (x < 0.9) return S.MODERN;
+  if (x < 0.96) return S.RESBRICK;
+  return S.INDUS;
+}
+
+function wallTint(style, b, r) {
+  if (b.c && style === S.MODERN) return lin(b.c, 0.06, r);
+  switch (style) {
+    case S.BRICK: case S.RESBRICK: case S.RETAIL: case S.BRICKHOUSE: return lin(BRICKS[Math.floor(r() * BRICKS.length)], 0.1, r);
+    case S.STONE: return lin('#ffffff', 0.06, r);
+    case S.MODERN: return lin(['#8a8f94', '#5d636a', '#b8b4aa', '#9a9a96', '#c9c3b4', '#6f6a64'][Math.floor(r() * 6)], 0.05, r);
+    case S.SIDING: return lin(SIDING[Math.floor(r() * SIDING.length)], 0.05, r);
+    case S.PARKING: return lin('#c9c5bc', 0.05, r);
+    case S.GREEN: return lin('#d8d8d0', 0, r);
+    case S.INDUS: return lin(['#b9b6ae', '#a8aeb2', '#cfc9bb'][Math.floor(r() * 3)], 0.04, r);
+    case S.CONC: return lin('#c2beb5', 0.06, r);
+    default: return [1, 1, 1];
+  }
+}
+
+// ---------------------------------------------------------------- main
+export async function buildBuildings(ctx, tex, parent, lod) {
+  const { data } = ctx;
+  const detail = ctx.quality.detail || 'high';
+  const mats = makeMaterials(ctx, tex);
+  const wallBatches = new ChunkedBatches(CHUNK, { aFac: 4 });
+  const roofBatches = new ChunkedBatches(CHUNK, { aRT: 1 });
+  const hvac = []; // [x, z, y, w, d, h, rot, r, g, b]
+  const footprints = []; // for vegetation/props exclusion
+  const list = data.buildings;
+  const TRIM_TINT = [1, 1, 1];
+
+  for (let bi = 0; bi < list.length; bi++) {
+    const b = list[bi];
+    if (bi % 150 === 0) { ctx.progress(bi / list.length, 'Raising buildings'); await yieldFrame(); }
+    let ring = cleanRing(b.p);
+    if (ring.length < 6) continue;
+    ring = ccw(ring);
+    const holes = (b.holes || []).map((h) => cw(cleanRing(h))).filter((h) => h.length >= 6);
+    const area = Math.abs(signedArea(ring));
+    const [cx, cz] = centroid(ring);
+    footprints.push({ p: ring, holes, bb: bbox(ring), h: b.h, lm: !!b.lm });
+    if (b.lm) continue;
+
+    const base = b.mh || 0;
+    let top = b.h || 6;
+    if (top - base < 0.6) top = base + 0.6;
+    const seed = hash2(cx, cz);
+    const r = rng(seed);
+
+    // colliders
+    if (holes.length) {
+      const { pts, tris } = triangulate(ring, holes);
+      for (const t of tris) ctx.collide.addPolygon([pts[t[0]].x, pts[t[0]].y, pts[t[1]].x, pts[t[1]].y, pts[t[2]].x, pts[t[2]].y], base, top);
+    } else ctx.collide.addPolygon(ring, base, top);
+
+    const WB = wallBatches.get('wall', cx, cz);
+    const RB = roofBatches.get('roof', cx, cz);
+
+    // ---- canopies (walk-under roofs)
+    if (b.k === 'roof') {
+      const sw = encSW(S.CONC, seed);
+      const o = { base, H: top - base, sw, tint: lin('#bdb9b0', 0.05, r), bayW: 0 };
+      addWallRing(WB, ring, base, top, o);
+      addFlat(RB, ring, null, top, true, lin('#9d9b96'), { aRT: [2] });
+      addFlat(RB, ring, null, base, false, lin('#b8b5ae'), { aRT: [2] });
+      if (base > 0.5) {
+        // posts at vertices (sparse)
+        const n = ring.length / 2;
+        const step = Math.max(1, Math.round(n / 10));
+        const inner = offsetRing(ring, -0.4);
+        for (let i = 0; i < n; i += step) {
+          const px = inner[2 * i], pz = inner[2 * i + 1], s2 = 0.16;
+          const sq = [px - s2, pz - s2, px + s2, pz - s2, px + s2, pz + s2, px - s2, pz + s2];
+          addWallRing(WB, sq, 0, base, { base: 0, H: base, sw: encSW(S.METAL, 0.5), tint: lin('#3a3c3e'), bayW: 0 });
+          ctx.collide.addCircle(px, pz, 0.2, 0, base);
+        }
+      }
+      continue;
+    }
+
+    let style = pickStyle(b, seed, area, r);
+    const tint = wallTint(style, b, r);
+    const sw = encSW(style, seed);
+    const bayW = BAYW[style] || 0;
+
+    // ---- pitched roof?
+    const kindPitched = b.k === 'house' || b.k === 'garage' || b.k === 'shed' || b.k === 'church' || (b.k === 'apt' && area < 700 && top < 17);
+    let pitched = null;
+    if (kindPitched && !holes.length && ring.length <= 40 && top - base > 3.2) {
+      const hull = convexHull(ring);
+      const ha = Math.abs(signedArea(hull));
+      if (ha / area < 1.12) pitched = obb(ring);
+    }
+
+    if (pitched) {
+      const ob = pitched;
+      const hw = (ob.v1 - ob.v0) / 2;
+      const vc = (ob.v0 + ob.v1) / 2;
+      const slope = 0.55 + r() * 0.3;
+      let roofH = Math.min(hw * slope, (top - base) * 0.5, 6);
+      if (top - roofH - base < 2.4) roofH = Math.max(0.8, top - base - 2.4);
+      const eave = top - roofH;
+      const s = roofH / Math.max(hw, 0.5);
+      const gabled = r() < 0.55 || b.k === 'church';
+      let r0 = ob.u0, r1 = ob.u1;
+      if (!gabled) { r0 = ob.u0 + hw; r1 = ob.u1 - hw; if (r1 < r0) r0 = r1 = (ob.u0 + ob.u1) / 2; }
+      const ux = ob.ux, uz = ob.uz, vx = -uz, vz = ux; // v axis such that p = u*U + v*V
+      const ridgeAt = (s_) => [ux * s_ + vx * vc, uz * s_ + vz * vc];
+      addWallRing(WB, ring, base, eave, { base, H: eave - base + 0.4, sw, tint, bayW });
+      const roofCol = lin(SHINGLE[Math.floor(r() * SHINGLE.length)], 0.12, r);
+      const ov = 0.45;
+      const outer = offsetRing(ring, ov, 1.6);
+      const n = ring.length / 2;
+      const proj = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const t = ring[2 * i] * ux + ring[2 * i + 1] * uz;
+        proj[i] = Math.min(r1, Math.max(r0, t));
+      }
+      const yE = eave - ov * s;
+      const k2 = Math.sqrt(1 + 1 / (s * s));
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const si = proj[i], sj = proj[j];
+        const Ri = ridgeAt(si), Rj = ridgeAt(sj);
+        // gable wall triangle if this edge is (nearly) perpendicular to the ridge at an end
+        const ex = ring[2 * j] - ring[2 * i], ez = ring[2 * j + 1] - ring[2 * i + 1];
+        const el = Math.hypot(ex, ez) || 1;
+        const along = Math.abs((ex * ux + ez * uz) / el);
+        const sameEnd = Math.abs(si - sj) < 0.05;
+        if (gabled && sameEnd && along < 0.5 && (Math.abs(si - r0) < 0.05 || Math.abs(si - r1) < 0.05)) {
+          // vertical gable: triangle (Pi, Pj, R) in wall material
+          const nx = ez / el, nz = -ex / el;
+          const R = ridgeAt(si);
+          const fa = [-1, eave - base, top - base + 2, sw];
+          const ft = [-1, top - base, top - base + 2, sw];
+          const a = WB.vert(ring[2 * i], eave, ring[2 * i + 1], nx, 0, nz, 0, eave, tint, { aFac: fa });
+          const bq = WB.vert(ring[2 * j], eave, ring[2 * j + 1], nx, 0, nz, el, eave, tint, { aFac: fa });
+          const c = WB.vert(R[0], top, R[1], nx, 0, nz, el / 2, top, tint, { aFac: ft });
+          // winding: want normal (nx,0,nz)
+          WB.tri(a, c, bq);
+          continue;
+        }
+        // roof face on the overhang ring
+        const P = [outer[2 * i], yE, outer[2 * i + 1]], Q = [outer[2 * j], yE, outer[2 * j + 1]];
+        let Ra = [Ri[0], top, Ri[1]], Rb = [Rj[0], top, Rj[1]];
+        if (gabled) {
+          const ext = (s_) => (Math.abs(s_ - r0) < 0.05 ? -ov : Math.abs(s_ - r1) < 0.05 ? ov : 0);
+          Ra = [Ri[0] + ux * ext(si), top, Ri[1] + uz * ext(si)];
+          Rb = [Rj[0] + ux * ext(sj), top, Rj[1] + uz * ext(sj)];
+        }
+        const eux = (Q[0] - P[0]) / el, euz = (Q[2] - P[2]) / el;
+        const tri = (A, Bv, C) => {
+          const e1x = Bv[0] - A[0], e1y = Bv[1] - A[1], e1z = Bv[2] - A[2];
+          const e2x = C[0] - A[0], e2y = C[1] - A[1], e2z = C[2] - A[2];
+          let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+          const nl = Math.hypot(nx, ny, nz);
+          if (nl < 1e-6) return;
+          nx /= nl; ny /= nl; nz /= nl;
+          let flip = false;
+          if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; flip = true; }
+          const uvOf = (V) => [V[0] * eux + V[2] * euz, (V[1] - yE) * k2];
+          const ua = uvOf(A), ub = uvOf(Bv), uc = uvOf(C);
+          const ia = RB.vert(A[0], A[1], A[2], nx, ny, nz, ua[0], ua[1], roofCol, { aRT: [1] });
+          const ib = RB.vert(Bv[0], Bv[1], Bv[2], nx, ny, nz, ub[0], ub[1], roofCol, { aRT: [1] });
+          const ic = RB.vert(C[0], C[1], C[2], nx, ny, nz, uc[0], uc[1], roofCol, { aRT: [1] });
+          if (flip) RB.tri(ia, ic, ib); else RB.tri(ia, ib, ic);
+        };
+        if (sameEnd && !gabled) tri(P, Q, Ra);
+        else if (sameEnd && gabled) tri(P, Q, Ra);
+        else { tri(P, Q, Rb); tri(P, Rb, Ra); }
+      }
+      // fascia/soffit underside is covered by DoubleSide roof material
+      continue;
+    }
+
+    // ---- flat roof buildings
+    const H = top - base;
+    const parapet = (style === S.BRICK || style === S.STONE || style === S.RESBRICK || style === S.RETAIL || style === S.MODERN || style === S.PARKING || style === S.INDUS) && H > 4 && area > 60;
+    const roofY = parapet ? top - (style === S.PARKING ? 1.1 : style === S.MODERN ? 0.6 : 0.9) : top;
+    const o = { base, H, sw, tint, bayW };
+    const rings = [ring, ...holes];
+    let u = 0;
+    for (const rg of rings) u = addWallRing(WB, rg, base, top, o, u);
+    if (base > 0.2) addFlat(RB, ring, holes, base, false, lin('#b1aea6'), { aRT: [2] });
+
+    const isRes = style === S.SIDING || style === S.BRICKHOUSE;
+    let roofCol;
+    let rt = 0;
+    if (style === S.PARKING) { roofCol = lin('#8f8c86'); rt = 2; }
+    else if (isRes) { roofCol = lin(SHINGLE[Math.floor(r() * SHINGLE.length)], 0.1, r); rt = 0; }
+    else roofCol = lin(FLATROOF[Math.floor(r() * FLATROOF.length)], 0.08, r);
+    addFlat(RB, ring, holes, roofY, true, roofCol, { aRT: [rt] });
+
+    if (parapet) {
+      const corn = style === S.BRICK || style === S.STONE || style === S.RESBRICK || style === S.RETAIL;
+      const trimStyle = style === S.MODERN ? S.METAL : style === S.PARKING || style === S.INDUS ? S.CONC : S.TRIM;
+      const trimTint = style === S.MODERN ? lin('#55585c') : style === S.PARKING || style === S.INDUS ? tint : TRIM_TINT;
+      const to = { base, H, sw: encSW(trimStyle, seed), tint: trimTint, bayW: 0 };
+      for (const rg of rings) {
+        const inner = offsetRing(rg, -0.3, 2);
+        // inner parapet face (visible from the roof): reversed inner ring
+        const innerRev = [];
+        for (let i = inner.length / 2 - 1; i >= 0; i--) innerRev.push(inner[2 * i], inner[2 * i + 1]);
+        const capY = corn && detail !== 'low' ? top + 0.12 : top;
+        addWallRing(WB, innerRev, roofY, capY, to);
+        if (corn && detail !== 'low') {
+          const out = offsetRing(rg, 0.28, 2);
+          const yb = top - 0.5;
+          addWallRing(WB, out, yb, top + 0.12, to);
+          addStrip(WB, rg, out, yb, false, trimTint, { aFac: [-1, yb - base, H, to.sw] });
+          addStrip(WB, out, inner, top + 0.12, true, trimTint, { aFac: [-1, top - base, H, to.sw] });
+        } else {
+          addStrip(WB, rg, inner, top, true, trimTint, { aFac: [-1, top - base, H, to.sw] });
+        }
+      }
+    }
+
+    // ---- rooftop clutter
+    if (detail !== 'low' && !isRes && style !== S.PARKING && style !== S.GREEN && area > 250 && H > 5) {
+      const [x0, z0, x1, z1] = bbox(ring);
+      // main axis from obb
+      const ob = obb(ring);
+      const rot = ob ? Math.atan2(ob.uz, ob.ux) : 0;
+      const count = Math.min(detail === 'high' ? 9 : 4, 1 + Math.floor(area / 500));
+      let placed = 0;
+      for (let t = 0; t < count * 6 && placed < count; t++) {
+        const px = x0 + r() * (x1 - x0), pz = z0 + r() * (z1 - z0);
+        const big = placed === 0 && area > 1500 && r() < 0.6;
+        const w = big ? 6 + r() * 8 : 1.4 + r() * 3.2, d = big ? 5 + r() * 6 : 1.2 + r() * 2.4, hh = big ? 2.6 + r() * 1.2 : 0.9 + r() * 1.4;
+        const rr = Math.hypot(w, d) / 2 + 0.6;
+        if (!pointInPoly(px, pz, ring, holes)) continue;
+        let ok = true;
+        for (let a = 0; a < 6 && ok; a++) {
+          const an = (a / 6) * Math.PI * 2;
+          if (!pointInPoly(px + Math.cos(an) * rr, pz + Math.sin(an) * rr, ring, holes)) ok = false;
+        }
+        if (!ok) continue;
+        const g = big ? 0.62 + r() * 0.1 : 0.6 + r() * 0.25;
+        const c = big ? lin(['#b9b2a2', '#a8a59e', '#8f9296'][Math.floor(r() * 3)]) : [g, g, g * 1.02];
+        hvac.push(px, pz, roofY, w, d, hh, rot + (r() < 0.2 ? Math.PI / 2 : 0), c[0], c[1], c[2]);
+        placed++;
+      }
+    }
+  }
+
+  ctx.progress(0.95, 'Merging building meshes');
+  await yieldFrame();
+  const meshes = wallBatches.build(parent, { wall: mats.wall }, { cast: true, receive: true }, lod).concat(roofBatches.build(parent, { roof: mats.roof }, { cast: true, receive: true }, lod));
+
+  // HVAC instanced boxes
+  const nH = hvac.length / 10;
+  if (nH) {
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    g.translate(0, 0.5, 0);
+    const cols = [];
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) { const top = pos.getY(i) > 0.99; cols.push(top ? 0.7 : 1, top ? 0.7 : 1, top ? 0.72 : 1); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    const im = new THREE.InstancedMesh(g, mats.hvac, nH);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), yA = new THREE.Vector3(0, 1, 0);
+    const c = new THREE.Color();
+    for (let i = 0; i < nH; i++) {
+      const o = i * 10;
+      p.set(hvac[o], hvac[o + 2], hvac[o + 1]);
+      q.setFromAxisAngle(yA, -hvac[o + 6]);
+      sc.set(hvac[o + 3], hvac[o + 5], hvac[o + 4]);
+      m.compose(p, q, sc);
+      im.setMatrixAt(i, m);
+      im.setColorAt(i, c.setRGB(hvac[o + 7], hvac[o + 8], hvac[o + 9]));
+    }
+    im.castShadow = true; im.receiveShadow = true;
+    im.computeBoundingSphere();
+    parent.add(im);
+  }
+
+  // ---- labels (all named buildings, including landmarks), merged by name
+  const byName = new Map();
+  for (const b of list) {
+    if (!b.n) continue;
+    const nm = cleanName(b.n);
+    const [x0, z0, x1, z1] = bbox(b.p);
+    let e = byName.get(nm);
+    if (e && (Math.abs((e.x0 + e.x1) / 2 - (x0 + x1) / 2) > 400 || Math.abs((e.z0 + e.z1) / 2 - (z0 + z1) / 2) > 400)) e = null;
+    if (!e) { e = { name: nm, x0, z0, x1, z1 }; byName.set(nm + (byName.has(nm) ? '#' + byName.size : ''), e); }
+    else { e.x0 = Math.min(e.x0, x0); e.z0 = Math.min(e.z0, z0); e.x1 = Math.max(e.x1, x1); e.z1 = Math.max(e.z1, z1); }
+  }
+  for (const e of byName.values()) {
+    const x = (e.x0 + e.x1) / 2, z = (e.z0 + e.z1) / 2;
+    const rad = Math.hypot(e.x1 - e.x0, e.z1 - e.z0) / 2;
+    ctx.labels.add({ name: e.name, x, z, r: Math.max(25, rad + 15) });
+  }
+
+  return { meshes, footprints, materials: mats };
+}

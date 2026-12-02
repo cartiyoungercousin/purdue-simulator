@@ -1,0 +1,57 @@
+// Persistent settings store. UI reads/writes these; engine listens with onChange.
+
+export const QUALITY = {
+  low:    { name: 'low',    pixelRatio: 0.75, shadows: false, shadowMapSize: 1024, ao: false, bloom: false, drawDistance: 650,  treeDensity: 0.45, anisotropy: 2,  detail: 'low',  fog: 1.4 },
+  medium: { name: 'medium', pixelRatio: 1.0,  shadows: true,  shadowMapSize: 2048, ao: false, bloom: true,  drawDistance: 1000, treeDensity: 0.8,  anisotropy: 4,  detail: 'med',  fog: 1.0 },
+  high:   { name: 'high',   pixelRatio: 1.25, shadows: true,  shadowMapSize: 4096, ao: false,  bloom: true,  drawDistance: 1600, treeDensity: 1.0,  anisotropy: 8,  detail: 'high', fog: 0.8 },
+  ultra:  { name: 'ultra',  pixelRatio: 2.0,  shadows: true,  shadowMapSize: 4096, ao: true,  bloom: true,  drawDistance: 2400, treeDensity: 1.0,  anisotropy: 16, detail: 'high', fog: 0.6 },
+};
+
+export const DEFAULTS = {
+  quality: 'high',            // low | medium | high | ultra
+  sensitivity: 1.0,           // mouse sensitivity multiplier 0.2 .. 3
+  invertY: false,
+  fov: 70,                    // 50 .. 100
+  camera: 'third',            // 'first' | 'third'
+  timeMode: 'live',           // 'live' (West Lafayette clock) | 'fixed'
+  fixedHour: 14,              // 0..24 when timeMode = 'fixed'
+  weather: 'live',            // 'live' | 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog'
+  showMinimap: true,
+  showLabels: true,
+  showFps: false,
+  volume: 0.6,
+  character: {                // customisation
+    skin: '#c99a74',
+    shirt: '#cfb991',         // old gold
+    pants: '#1c1c1c',
+    shoes: '#f2f2f2',
+    hair: '#2b1d14',
+    hat: 'none',              // 'none' | 'cap' | 'hardhat' | 'engineer' (train engineer cap)
+    backpack: true,
+  },
+  collected: [],              // ids of collectibles found
+  autoTuned: false,           // first-run automatic quality detection done
+};
+
+const KEY = 'purdue-sim-settings-v1';
+
+class Settings {
+  constructor() {
+    this.listeners = new Set();
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { saved = {}; }
+    this.values = { ...structuredClone(DEFAULTS), ...saved, character: { ...DEFAULTS.character, ...(saved.character || {}) } };
+    if (!QUALITY[this.values.quality]) this.values.quality = DEFAULTS.quality;
+  }
+  get(k) { return this.values[k]; }
+  set(k, v) {
+    this.values[k] = v;
+    try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch { /* private mode */ }
+    for (const fn of this.listeners) fn(k, v, this.values);
+  }
+  onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  reset() { for (const k of Object.keys(DEFAULTS)) if (k !== 'collected') this.set(k, structuredClone(DEFAULTS[k])); }
+  get quality() { return QUALITY[this.values.quality]; }
+}
+
+export const settings = new Settings();

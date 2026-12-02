@@ -1,0 +1,5 @@
+node_modules/
+.claude/
+__pycache__/
+tools/raw_osm.json
+.DS_Store

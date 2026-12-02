@@ -1,0 +1,11 @@
+{
+  "name": "purdue-simulator",
+  "private": true,
+  "type": "module",
+  "description": "Walkable 1:1 3D simulator of Purdue University's West Lafayette campus (static site, no build step).",
+  "scripts": {
+    "serve": "python tools/serve.py 8642 .",
+    "check": "node tools/check.mjs world && node tools/check.mjs landmarks"
+  },
+  "devDependencies": { "three": "0.170.0" }
+}

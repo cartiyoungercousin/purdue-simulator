@@ -1,0 +1,24 @@
+// Loads every landmark module independently so one failure never breaks the world.
+const KEYS = [
+  'bellTower', 'engineeringFountain', 'blockP', 'loebFountain', 'johnPurdue', 'boilermakerSpecial',
+  'memorialUnion', 'hovde', 'elliott', 'armstrong', 'mackey', 'rossAde',
+];
+
+export async function buildLandmarks(ctx) {
+  const updaters = [];
+  let i = 0;
+  for (const key of KEYS) {
+    ctx.progress(i++ / KEYS.length, `Landmarks: ${key}`);
+    try {
+      const mod = await import(`./${key}.js`);
+      // module picks its own anchor(s) out of ctx.data.landmarks; we pass the primary one if it exists
+      const res = mod.build(ctx, ctx.data.landmarks[key] || null);
+      if (res?.group && !res.group.parent) ctx.scene.add(res.group);
+      if (res?.update) updaters.push(res.update);
+    } catch (err) {
+      console.warn(`[landmarks] ${key} failed:`, err);
+    }
+  }
+  ctx.progress(1, 'Landmarks done');
+  return { update(dt, env) { for (const u of updaters) u(dt, env); } };
+}
