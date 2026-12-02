@@ -11,7 +11,7 @@ A walkable, 1:1 3D simulator of Purdue University's West Lafayette campus that r
 - **Drive the Boilermaker Special** around campus, with whistle, bell and steam.
 - **Go anywhere by typing** a building name, code (WALC, LWSN…), street or street address.
 - **Beautiful details:** reflective windows you can see into, flower beds, bike racks, blue-light phones, wind-blown grass, fallen leaves, ivy, cloud shadows, puddles that reflect the sky, snow on roofs and trees, floodlit landmarks at night, sun glare with god rays, bird flocks, walking students, parked and moving cars. Beyond campus the Wabash valley, West Lafayette and Lafayette fill the horizon.
-- **Live West Lafayette sky:** the sun and moon follow the real local time (America/Indiana/Indianapolis). Weather comes live from Open-Meteo (rain, snow, fog and clouds), or you can pick it yourself.
+- **Golden hour by default:** the sim opens at today's real golden hour with clear skies (the sun position is computed for the date, so it's right in any season). Switch to the live West Lafayette clock (America/Indiana/Indianapolis) and live weather from Open-Meteo, or pick any time and weather yourself, under Conditions (O).
 - **Lighting and effects:** shadows, ambient occlusion, bloom, fog, and windows and lamps that light up at night.
 - **Collectibles:** 12 golden Boilermaker Specials are hidden around campus.
 - **Gadgets:** a jetpack (fly up and land on any rooftop), a glider (launch with an updraft, or switch to it mid-flight from the jetpack), a skateboard, and a photo mode that saves PNG screenshots.
@@ -35,7 +35,7 @@ Controls are shown on screen: a controls card (press H to hide it), hints for th
 | J | Destinations: type an address or building to go there, or fast travel to landmarks and a "Sky View" glider drop |
 | E (at the Boilermaker Special) | Drive it: W/S throttle and brake, A/D steer, Space handbrake, G whistle, B bell, C camera, E get out |
 | H | Show/hide the on-screen controls card |
-| O | Conditions: weather (incl. thunderstorm), season, time of day presets, live clock, time-lapse 60×/600× |
+| O | Conditions: weather (incl. thunderstorm), season, golden hour / live clock / time presets, time-lapse 60×/600× |
 | Mouse | Look around (click to capture the mouse) |
 | V | Switch between first and third person |
 | M | Full map |

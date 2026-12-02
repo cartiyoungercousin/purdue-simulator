@@ -1,9 +1,10 @@
 // Quick conditions overlay body: animated sun/moon arc, weather, time of day, time-lapse.
 import { h, wlNow } from './dom.js';
 import { weatherIcon } from './icons.js';
+import { goldenHour } from '../core/env.js';
 import { radioCards, segmented, slider, toggle, section, field } from './panels.js';
 
-const PRESETS = [['Sunrise', 7.2], ['Noon', 12.5], ['Golden hour', 16.6], ['Dusk', 17.4], ['Night', 22]];
+const PRESETS = [['Sunrise', 7.2], ['Noon', 12.5], ['Golden hour', 'golden'], ['Dusk', 17.4], ['Night', 22]];
 const WEATHER = ['live', 'clear', 'cloudy', 'rain', 'storm', 'snow', 'fog'];
 
 const hhmm = (hr) => {
@@ -71,7 +72,7 @@ export function buildConditions(settings) {
   widgets.push(wx);
 
   // ---- time
-  const live = toggle('Live clock', 'Follow West Lafayette time', () => g('timeMode') !== 'fixed', (v) => settings.set('timeMode', v ? 'live' : 'fixed'));
+  const live = toggle('Live clock', 'Follow West Lafayette time', () => g('timeMode') === 'live', (v) => { if (!v && g('timeMode') === 'golden') settings.set('fixedHour', goldenHour()); settings.set('timeMode', v ? 'live' : 'fixed'); });
   widgets.push(live);
   const hour = slider('Hour (24 h)', {
     min: 0, max: 24, step: 0.05, get: () => g('fixedHour') ?? 14, fmt: (v) => (v >= 24 ? '24:00' : hhmm(v)),
@@ -80,8 +81,8 @@ export function buildConditions(settings) {
   widgets.push(hour);
   const presetBtns = PRESETS.map(([label, hr]) => h('button', {
     class: 'pu-chip', type: 'button', dataset: { h: hr },
-    onclick: () => { settings.set('timeMode', 'fixed'); settings.set('fixedHour', hr); },
-  }, h('span', { text: label }), h('small', { text: hhmm(hr) })));
+    onclick: () => { if (hr === 'golden') settings.set('timeMode', 'golden'); else { settings.set('timeMode', 'fixed'); settings.set('fixedHour', hr); } },
+  }, h('span', { text: label }), h('small', { text: hr === 'golden' ? hhmm(goldenHour()) : hhmm(hr) })));
   const presets = h('div', { class: 'pu-chips' }, presetBtns);
   const speed = segmented('pu-cq-speed', [{ value: '1', label: '1×' }, { value: '60', label: '60×' }, { value: '600', label: '600×' }],
     () => g('timeSpeed') ?? 1, (v) => settings.set('timeSpeed', Number(v)));
@@ -113,15 +114,16 @@ export function buildConditions(settings) {
     if (isDay !== wasDay) { wasDay = isDay; for (const t2 of tickTexts) t2.textContent = isDay ? t2.dataset.d : t2.dataset.n; }
     timeT.textContent = hhmm(t);
     phaseT.textContent = label;
-    for (const b of presetBtns) b.classList.toggle('is-on', g('timeMode') === 'fixed' && Math.abs(+b.dataset.h - (g('fixedHour') ?? -9)) < 0.01);
+    for (const b of presetBtns) b.classList.toggle('is-on', b.dataset.h === 'golden' ? g('timeMode') === 'golden' : g('timeMode') === 'fixed' && Math.abs(+b.dataset.h - (g('fixedHour') ?? -9)) < 0.01);
   }
 
   function sync() {
     for (const w of widgets) w.sync();
     const sp = g('timeSpeed') ?? 1;
-    modeT.textContent = `${g('timeMode') === 'fixed' ? 'FIXED' : 'LIVE'}${sp > 1 ? ` · ${sp}×` : ''}`;
+    modeT.textContent = `${g('timeMode') === 'fixed' ? 'FIXED' : g('timeMode') === 'golden' ? 'GOLDEN HOUR' : 'LIVE'}${sp > 1 ? ` · ${sp}×` : ''}`;
     lastH = NaN;
     if (g('timeMode') === 'fixed' && sp <= 1) setHour(g('fixedHour'));
+    else if (g('timeMode') === 'golden' && sp <= 1) setHour(goldenHour());
   }
   sync();
   setHour(NaN);

@@ -10,7 +10,7 @@ import { Collectibles } from './core/collectibles.js';
 import { Audio } from './core/audio.js';
 import { Cinematic } from './core/cinematic.js';
 import { createSurfaceMap } from './core/surface.js';
-import { localHour, formatClock, LiveWeather } from './core/env.js';
+import { localHour, formatClock, LiveWeather, goldenHour } from './core/env.js';
 
 const PALETTE = {
   gold: 0xcfb991, goldDark: 0x8e6f3e, rush: 0xdaaa00, black: 0x000000, steel: 0x555960,
@@ -194,18 +194,23 @@ async function boot() {
 }
 
 // ---------- environment ----------
+// the hour the current time mode asks for: live clock, today's golden hour, or a fixed hour
+function modeHour() {
+  const m = settings.get('timeMode');
+  return m === 'fixed' ? (settings.get('fixedHour') ?? 14) : m === 'golden' ? goldenHour() : localHour();
+}
 function simDate() {
   const now = new Date();
-  if (settings.get('timeMode') !== 'fixed' && simHour === null) return now;
+  if (settings.get('timeMode') === 'live' && simHour === null) return now;
   const cur = localHour(now);
-  let d = (simHour ?? settings.get('fixedHour') ?? 14) - cur;
+  let d = (simHour ?? modeHour()) - cur;
   return new Date(now.getTime() + d * 3600e3);
 }
 let simHour = null, simSave = 0;
 function updateEnv(dt = 0) {
   const speed = settings.get('timeSpeed') || 1;
   if (speed > 1) {
-    if (settings.get('timeMode') !== 'fixed') { settings.set('fixedHour', localHour()); settings.set('timeMode', 'fixed'); }
+    if (settings.get('timeMode') !== 'fixed') { settings.set('fixedHour', modeHour()); settings.set('timeMode', 'fixed'); }
     if (simHour === null) simHour = settings.get('fixedHour') ?? 14;
     simHour = (simHour + dt * speed / 3600) % 24;
     if ((simSave += dt) > 1) { simSave = 0; settings.set('fixedHour', +simHour.toFixed(3)); }
@@ -213,7 +218,7 @@ function updateEnv(dt = 0) {
     return;
   }
   simHour = null;
-  env.hour = settings.get('timeMode') === 'fixed' ? (settings.get('fixedHour') ?? 14) : localHour();
+  env.hour = modeHour();
 }
 function applyWeatherSetting() {
   if (!weather) return;
@@ -370,7 +375,7 @@ addEventListener('keydown', (e) => {
   if (!playing) return;
   if (softPaused) { if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && e.code !== 'Tab') resume(); return; }
   if (e.code === 'KeyT') {
-    const h = settings.get('timeMode') === 'fixed' ? settings.get('fixedHour') : Math.floor(localHour());
+    const h = modeHour();
     settings.set('timeMode', 'fixed');
     settings.set('fixedHour', (Math.floor(h) + 1) % 24);
     ui.toast(`Time set to ${formatClock((Math.floor(h) + 1) % 24)}`, 1.6);
@@ -552,7 +557,7 @@ function frame() {
     audio.setBeds?.(0.04 + (weather.state.kind === 'rain' ? 0.02 : 0) + (liveWeather.wind || 3) * 0.002, weather.state.kind === 'rain' ? 0.09 * weather.state.intensity : 0);
     // Bell Tower strikes the hour (live clock only)
     const h = Math.floor(localHour());
-    if (settings.get('timeMode') !== 'fixed' && lastChimeHour !== null && h !== lastChimeHour && audio.ac) {
+    if (settings.get('timeMode') === 'live' && lastChimeHour !== null && h !== lastChimeHour && audio.ac) {
       const strikes = ((h + 11) % 12) + 1, g = Math.max(0, 0.7 - d / 1600);
       for (let i = 0; i < strikes; i++) audio.bell(g, i * 2.4);
       ui.toast(`🔔 The Bell Tower strikes ${strikes}`, 3);

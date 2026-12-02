@@ -37,6 +37,21 @@ export function solarPosition(date) {
   return { elevation, azimuth: (azimuth + 2 * Math.PI) % (2 * Math.PI) };
 }
 
+// Today's golden hour in West Lafayette: the local afternoon hour when the sun sinks to ~6.5° (warm, long light).
+// Cached per calendar day; works in any season (≈4:35 PM in December, ≈8:15 PM in June).
+let goldenCache = { day: '', h: 16.6 };
+export function goldenHour(now = new Date()) {
+  const day = now.toDateString();
+  if (goldenCache.day === day) return goldenCache.h;
+  const cur = localHour(now), target = 6.5 * Math.PI / 180;
+  let h = 16.6;
+  for (let t = 12; t < 21.5; t += 1 / 30) {
+    if (solarPosition(new Date(now.getTime() + (t - cur) * 3600e3)).elevation < target) { h = t; break; }
+  }
+  goldenCache = { day, h };
+  return h;
+}
+
 export function dirFromAngles(elevation, azimuth, out = new THREE.Vector3()) {
   const c = Math.cos(elevation);
   return out.set(Math.sin(azimuth) * c, Math.sin(elevation), -Math.cos(azimuth) * c);

@@ -65,7 +65,7 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
   const cam = segmented('pu-camera', [{ value: 'first', label: 'First person' }, { value: 'third', label: 'Third person' }], () => g('camera'), st('camera'));
   widgets.push(cam);
 
-  const timeSeg = segmented('pu-time', [{ value: 'live', label: 'Live clock' }, { value: 'fixed', label: 'Fixed hour' }], () => g('timeMode'), st('timeMode'));
+  const timeSeg = segmented('pu-time', [{ value: 'golden', label: 'Golden hour' }, { value: 'live', label: 'Live clock' }, { value: 'fixed', label: 'Fixed hour' }], () => g('timeMode'), st('timeMode'));
   widgets.push(timeSeg);
   const hour = slider('Hour of day', { min: 0, max: 24, step: 0.25, get: () => g('fixedHour'), set: st('fixedHour'), fmt: (v) => (v >= 24 ? '12:00 AM' : fmtHour(v)) });
   widgets.push(hour);
@@ -118,14 +118,14 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
   const liveText = liveNote.querySelector('.pu-live-text');
   function sync() {
     for (const w of widgets) w.sync();
-    const live = g('timeMode') !== 'fixed';
+    const live = g('timeMode') === 'live';
     hour.inp.disabled = live;
     hour.el.classList.toggle('is-disabled', live);
     liveNote.hidden = !live;
     tick();
   }
   function tick() {
-    if (g('timeMode') === 'fixed') return;
+    if (g('timeMode') !== 'live') return;
     const t = wlNow();
     liveText.textContent = `Following West Lafayette time · ${fmtClock(t.h, t.m)}`;
   }
