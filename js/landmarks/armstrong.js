@@ -6,6 +6,7 @@
 import {
   THREE, getMats, Bucket, toLocal, toWorld, cleanPoly, orientOut, edgesOf, wallsGeo, capGeo, bandGeos, parapetGeos,
   facadeWindows, frameM, boxGeo, cylGeo, xform, customTex, textTex, updateNight, label, slabAlong, stripAlong, polyFace, geoFrom, rng,
+  weatherize, nightMat, windowTex,
 } from './_sharedB.js';
 
 // capsule limb from p0 to p1
@@ -137,7 +138,7 @@ export function build(ctx, lm) {
       for (const [pp, y, uu] of tri) { pos.push(pp[0], y, pp[1]); nor.push(nx * s, 0, nz * s); uv.push(uu / 3.0, y / 4.6); }
       u += l;
     }
-    add('curtainLit', geoFrom(pos, nor, uv));
+    add('atriumGlass', geoFrom(pos, nor, uv));
     // vertical fins & floor transoms
     for (let i = 0; i < arc.length; i += 1) { const [x, z] = arc[i]; b.add('metal', xform(boxGeo(0.12, AH, 0.35), x, AH / 2, z, Math.atan2(x - (AX0 + AX1) / 2, 30))); }
     for (const y of [0.15, 5.0, 10.0, 15.0]) add('metal', slabAlong(arc, 0.25, y, y + 0.3));
@@ -145,6 +146,41 @@ export function build(ctx, lm) {
     add('zinc', slabAlong(arc, 1.2, AH, AH + 0.9));
     add('roofFlat', polyFace([...arc.map(([x, z]) => [x, AH + 0.9, z]), [AX1, AH + 0.9, FZ - 6], [AX0, AH + 0.9, FZ - 6]], [0, 1, 0]));
     b.box('limeSmooth', (AX0 + AX1) / 2, (H - 1 + AH + 0.9) / 2, FZ - 3.05, AX1 - AX0, AH + 0.9 - H + 1, 5.9);
+  }
+  // ---- visible atrium interior behind the (transparent) curved glass: floor, lit back wall with
+  //      balcony windows, three cantilevered floor levels with glass balustrades and downlights,
+  //      and a suspended Apollo command/service-module model hanging on cables
+  {
+    const ct = windowTex('curtain');
+    M.atriumGlass = new THREE.MeshStandardMaterial({ map: ct.map, color: '#d8ecf4', transparent: true, opacity: 0.32, roughness: 0.04, metalness: 0.25, depthWrite: false, emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0 });
+    nightMat(M.atriumGlass, 0, 0.12);
+    M.atriumWall = weatherize(ctx, nightMat(new THREE.MeshStandardMaterial({ color: '#efe6d4', roughness: 0.8, emissive: new THREE.Color('#ffe2b5') }), 0.05, 0.75), { snow: 0 });
+    const chordIn = (s) => arc.map(([x, z]) => [x, FZ + (z - FZ) * s]);
+    const floorPoly = orientOut(chordIn(0.97));
+    add('paving', capGeo(floorPoly, 0.04, true));
+    b.box('atriumWall', (AX0 + AX1) / 2, AH / 2, FZ + 0.03, AX1 - AX0, AH, 0.06);
+    for (const y of [5.6, 10.6, 15.4]) for (const x of [-12, -6, 0, 6, 11]) b.add('curtainLit', xform(new THREE.PlaneGeometry(4.2, 2.8), x, y + 1.4, FZ + 0.08));
+    for (const y of [5.0, 10.0, 15.0]) {
+      const S = orientOut(chordIn(0.42));
+      add('white', wallsGeo(S, y - 0.35, y)); add('white', capGeo(S, y, true)); add('white', capGeo(S, y - 0.35, false));
+      const edge = chordIn(0.42);
+      for (let i = 0; i < edge.length - 1; i += 2) {
+        const [x0, z0] = edge[i], [x1, z1] = edge[Math.min(edge.length - 1, i + 2)];
+        b.add('atriumGlass', xform(new THREE.PlaneGeometry(Math.hypot(x1 - x0, z1 - z0), 1.0), (x0 + x1) / 2, y + 0.5, (z0 + z1) / 2, -Math.atan2(z1 - z0, x1 - x0)));
+        b.box('lamp', (x0 + x1) / 2, y - 0.38, (z0 + z1) / 2 - 0.3, 0.6, 0.04, 0.3);
+      }
+      add('metal', slabAlong(edge, 0.05, y + 1.0, y + 1.06));
+    }
+    // suspended Apollo CSM model (tilted), on three cables
+    const mx = -1.5, my = 12.6, mz = FZ + 4.1;
+    const cm = new THREE.Matrix4().compose(new THREE.Vector3(mx, my, mz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.4, Math.PI / 2 - 0.25, 'YXZ')), new THREE.Vector3(1, 1, 1));
+    b.add('silver', xform(new THREE.ConeGeometry(1.25, 1.5, 20, 1), 0, 2.75, 0), cm); // command module
+    b.add('metalDark', xform(new THREE.CylinderGeometry(1.27, 1.27, 0.12, 20), 0, 2.0, 0), cm); // heat shield
+    b.add('white', xform(new THREE.CylinderGeometry(1.25, 1.25, 3.2, 20), 0, 0.3, 0), cm); // service module
+    b.add('gold', xform(new THREE.CylinderGeometry(1.27, 1.27, 0.25, 20), 0, 1.4, 0), cm);
+    b.add('metalDark', xform(new THREE.CylinderGeometry(0.35, 0.8, 1.4, 14, 1, true), 0, -2.0, 0), cm); // SPS engine bell
+    for (let k = 0; k < 4; k++) b.add('metal', xform(boxGeo(0.25, 0.25, 0.25), Math.cos(k * Math.PI / 2) * 1.3, 1.0, Math.sin(k * Math.PI / 2) * 1.3), cm); // RCS quads
+    for (const [dx, dz] of [[-1.6, 0], [1.4, 0.6], [1.0, -0.8]]) b.add('metalDark', xform(cylGeo(0.012, 0.012, AH - my, 4), mx + dx, my + 0.6, mz + dz));
   }
   // curved cantilevered silver entrance canopy following the glass, lettering on its fascia
   const CD = 4.6, CA = arc.slice(5, 20);
@@ -175,18 +211,34 @@ export function build(ctx, lm) {
   // ---- the statue: plinth, limestone block, bronze figure, books
   b.box('granite', SX, 0.16, SZ, 3.2, 0.32, 2.4);
   b.box('lime', SX, 0.32 + 0.31, SZ, 2.1, 0.62, 0.9);
+  // weathered bronze: brown base, verdigris runs, hand-polished highlights
+  const pat = customTex('armstrongPatina', 256, 256, (g, w, h, r) => {
+    g.fillStyle = '#6b4a2a'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '84,56,30' : '120,86,48'},${0.25 * r()})`; g.beginPath(); g.arc(r() * w, r() * h, 4 + r() * 22, 0, Math.PI * 2); g.fill(); }
+    for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(78,128,108,${0.18 + 0.3 * r()})`; const x = r() * w; g.fillRect(x, r() * h, 1.5 + r() * 4, 10 + r() * 60); }
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(214,170,110,${0.25 * r()})`; g.beginPath(); g.arc(r() * w, r() * h, 3 + r() * 9, 0, Math.PI * 2); g.fill(); }
+  }, { size: [0.6, 0.6] });
+  M.bronzePatina = weatherize(ctx, new THREE.MeshStandardMaterial({ map: pat, roughness: 0.48, metalness: 0.78 }));
+  // bronze name plaque on the front of the block
+  const ntex = customTex('armstrongName', 512, 96, (g, w, h) => {
+    g.fillStyle = '#5e4124'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c9a25e'; g.lineWidth = 5; g.strokeRect(5, 5, w - 10, h - 10);
+    g.fillStyle = '#e6c88a'; g.font = 'bold 38px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('NEIL ARMSTRONG · 1930–2012', w / 2, h / 2 + 2);
+  }, { clamp: true });
+  M.armstrongName = weatherize(ctx, new THREE.MeshStandardMaterial({ map: ntex, roughness: 0.35, metalness: 0.8 }));
+  b.add('armstrongName', xform(new THREE.PlaneGeometry(1.3, 0.24), SX, 0.62, SZ + 0.452));
+  b.box('bronze', SX, 0.62, SZ + 0.44, 1.36, 0.3, 0.02);
   const sm = new THREE.Matrix4().compose(new THREE.Vector3(SX - 0.25, 0.94, SZ + 0.05), new THREE.Quaternion(), new THREE.Vector3(1.12, 1.12, 1.12));
-  for (const g of statueGeos()) b.add('bronze', g, sm);
+  for (const g of statueGeos()) b.add('bronzePatina', g, sm);
   // books stacked beside him
   const bk = [[0.3, 0.06, 0.23, 0.02], [0.28, 0.05, 0.21, -0.12], [0.25, 0.065, 0.19, 0.25]];
   let by = 0.94;
-  for (const [w, h, d, r] of bk) { b.add('bronze', xform(boxGeo(w, h, d), SX + 0.42, by + h / 2, SZ + 0.1, r)); by += h; }
+  for (const [w, h, d, r] of bk) { b.add('bronzePatina', xform(boxGeo(w, h, d), SX + 0.42, by + h / 2, SZ + 0.1, r)); by += h; }
   // moon-rock style plaque near the trail
   {
     const rock = new THREE.IcosahedronGeometry(0.6, 1); const p = rock.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); const k = 1 + 0.18 * Math.sin(x * 9.1 + y * 4.3) * Math.cos(z * 7.7 - x * 3.1); p.setXYZ(i, x * k, y * k * 0.72, z * k); }
     rock.computeVertexNormals();
-    M.moonRock = M.moonRock || new THREE.MeshStandardMaterial({ color: '#57534e', roughness: 0.95, flatShading: true });
+    M.moonRock = M.moonRock || weatherize(ctx, new THREE.MeshStandardMaterial({ color: '#57534e', roughness: 0.95, flatShading: true }));
     b.add('moonRock', xform(rock, SX + 3.3, 0.38, SZ + 2.9));
     const ptex = customTex('armstrongPlaque', 512, 320, (g, w, h) => {
       g.fillStyle = '#6b4b28'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c9a25e'; g.lineWidth = 10; g.strokeRect(12, 12, w - 24, h - 24);
@@ -201,7 +253,7 @@ export function build(ctx, lm) {
     b.add('bronze', xform(boxGeo(0.66, 0.43, 0.03), 0, 0, -0.02), pm);
   }
 
-  b.build(group, M, { noCast: ['curtainLit', 'curtainDim', 'lamp', 'paving', 'armstrongFascia', 'armstrongPlaque'] });
+  b.build(group, M, { noCast: ['atriumGlass', 'atriumWall', 'curtainLit', 'curtainDim', 'lamp', 'paving', 'armstrongName', 'armstrongFascia', 'armstrongPlaque'] });
 
   // ---- 20 lunar boot prints (InstancedMesh), alternating feet, leading north to the statue
   const bootMat = new THREE.MeshStandardMaterial({ map: bootTexture(), transparent: true, depthWrite: false, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });

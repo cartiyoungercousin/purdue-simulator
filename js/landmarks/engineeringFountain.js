@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import {
   Merger, mat, concreteTex, noiseBump, lathe, flat, extrudePoly, paverTex, groundMat, polarRing,
-  rippleWaterMat, curtainMat, createJets, makeNightList,
+  rippleWaterMat, curtainMat, createJets, makeNightList, addWeather, addWetStreaks, WARM_LIGHT, GOLD_LIGHT,
 } from './_sharedA.js';
 
 const R_OUT = 9.05, R_IN = 8.35, RIM_H = 0.55, WATER_Y = 0.4;
@@ -58,8 +58,8 @@ export function build(ctx, lm) {
   // columns: a central shaft and four lower satellites in a rising spiral
   const cols = [[0, 0, 0.95, 11.1], [0.85, 0.2, 0.7, 10.1], [-0.2, 0.85, 0.7, 9.4], [-0.85, -0.2, 0.7, 8.6], [0.2, -0.85, 0.7, 7.9]];
   for (const [x, z, w, h] of cols) {
-    M.box('concrete', w, h, w, x, h / 2, z, Math.PI / 8, CS);
-    M.box('concrete', w + 0.12, 0.2, w + 0.12, x, h - 0.1, z, Math.PI / 8, CS);              // cap
+    M.box('colwet', w, h, w, x, h / 2, z, Math.PI / 8, CS);
+    M.box('colwet', w + 0.12, 0.2, w + 0.12, x, h - 0.1, z, Math.PI / 8, CS);                // cap
     M.add('concrete', flat(new THREE.ConeGeometry(w * 0.62, 0.35, 4, 1).rotateY(Math.PI / 4 + Math.PI / 8)), mat(x, h + 0.17, z), CS); // faceted top
     // reveal grooves
     for (const gy of [2.4, 5.4, 8.4]) if (gy < h - 0.5) M.box('groove', w + 0.02, 0.06, w + 0.02, x, gy, z, Math.PI / 8, 1);
@@ -70,11 +70,11 @@ export function build(ctx, lm) {
   for (let i = 0; i < 24; i++) {
     const a = (i / 24) * Math.PI * 2;
     M.add('steel', new THREE.CylinderGeometry(0.2, 0.22, 0.08, 12), mat(Math.cos(a) * 7.7, 0.07, Math.sin(a) * 7.7), 1);
-    M.add('lens', lens.clone(), mat(Math.cos(a) * 7.7, 0.115, Math.sin(a) * 7.7), 'keep');
+    M.add(i % 3 === 1 ? 'lensG' : 'lens', lens.clone(), mat(Math.cos(a) * 7.7, 0.115, Math.sin(a) * 7.7), 'keep');
   }
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) / 8) * Math.PI * 2;
-    M.add('lens', lens.clone(), mat(Math.cos(a) * 4.3, 0.06, Math.sin(a) * 4.3), 'keep');
+    M.add(i % 2 ? 'lensG' : 'lens', lens.clone(), mat(Math.cos(a) * 4.3, 0.06, Math.sin(a) * 4.3), 'keep');
   }
   // rim nozzles
   for (let i = 0; i < 24; i++) {
@@ -82,23 +82,38 @@ export function build(ctx, lm) {
     M.add('steel', new THREE.CylinderGeometry(0.04, 0.05, 0.1, 6), mat(Math.cos(a) * 8.45, RIM_H + 0.03, Math.sin(a) * 8.45), 1);
   }
 
+  // benches ringing the plaza, facing the fountain
+  const benches = [];
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * Math.PI * 2, r = 12.7;
+    const bx = Math.cos(a) * r, bz = Math.sin(a) * r, ry = -a + Math.PI / 2;
+    const b = mat(bx, 0, bz, 0, ry, 0);
+    M.add('bench', new THREE.BoxGeometry(2.3, 0.1, 0.55), b.clone().multiply(mat(0, 0.45, 0)), 1.2);
+    M.add('bench', new THREE.BoxGeometry(0.34, 0.4, 0.5), b.clone().multiply(mat(-0.8, 0.2, 0)), 1.2);
+    M.add('bench', new THREE.BoxGeometry(0.34, 0.4, 0.5), b.clone().multiply(mat(0.8, 0.2, 0)), 1.2);
+    benches.push([bx, bz, ry]);
+  }
+
   // ---------------- materials + merge
   const curtain = curtainMat();
   const water = rippleWaterMat(ctx, { center: [lm.x, lm.z], color: 0x2f6470, opacity: 0.8, strength: 1.1 });
-  const lensMat = night.add(new THREE.MeshStandardMaterial({ color: 0x223344, emissive: 0x8fd4ff, roughness: 0.2 }), 0, 4);
+  const lensMat = night.add(new THREE.MeshStandardMaterial({ color: 0x2a2a28, emissive: WARM_LIGHT, roughness: 0.2 }), 0, 4.5);
+  const lensGold = night.add(new THREE.MeshStandardMaterial({ color: 0x2a2620, emissive: GOLD_LIGHT, roughness: 0.2 }), 0, 4.5);
   night.add(water, 0, 0.18);
   night.add(curtain.material, 0, 0.55);
-  const concrete = new THREE.MeshStandardMaterial({ map: concreteTex(), bumpMap: noiseBump('con'), bumpScale: 0.5, roughness: 0.92, color: 0xf2eee6 });
+  const concrete = addWeather(new THREE.MeshStandardMaterial({ map: concreteTex(), bumpMap: noiseBump('con'), bumpScale: 0.5, roughness: 0.92, color: 0xf2eee6 }), ctx, { wet: 0.45 });
+  const colwet = addWetStreaks(new THREE.MeshStandardMaterial({ map: concreteTex(), bumpMap: noiseBump('con'), bumpScale: 0.4, roughness: 0.6, color: 0xe2ddd3 }), 0.42, 0.25);
   const mats = {
-    concrete,
+    concrete, colwet, lensG: lensGold,
+    bench: addWeather(new THREE.MeshStandardMaterial({ map: concreteTex(), bumpMap: noiseBump('con'), bumpScale: 0.5, roughness: 0.85, color: 0xe8e3d8 }), ctx, { wet: 0.45 }),
     wet: new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.32, color: 0x9e9a92, metalness: 0.05 }),
     groove: new THREE.MeshStandardMaterial({ color: 0x6d685f, roughness: 0.9 }),
     floor: new THREE.MeshStandardMaterial({ map: concreteTex(), color: 0x5f8a93, roughness: 0.7 }),
     steel: new THREE.MeshStandardMaterial({ color: 0x8d9196, roughness: 0.3, metalness: 0.9 }),
     lens: lensMat,
-    paver: groundMat(paverTex('concrete')),
+    paver: addWeather(groundMat(paverTex('concrete')), ctx, { wet: 0.45 }),
   };
-  M.build(mats, { group, noCast: ['floor', 'paver', 'lens', 'groove'] });
+  M.build(mats, { group, noCast: ['floor', 'paver', 'lens', 'lensG', 'groove'] });
 
   // water surfaces (basin + tray pools) in one mesh
   const basinWater = new THREE.CircleGeometry(R_IN + 0.01, 48).rotateX(-Math.PI / 2).translate(0, WATER_Y, 0);
@@ -157,6 +172,19 @@ export function build(ctx, lm) {
     jets.push({ o: [Math.cos(a) * 8.45, RIM_H + 0.08, Math.sin(a) * 8.45], v: [-Math.cos(a) * 2.6, 4.0, -Math.sin(a) * 2.6], spread: 0.06, count: 60, size: 0.06, floorY: WATER_Y });
   }
   const jp = createJets(ctx, jets, { opacity: 0.7, seed: 19 });
+  // drifting mist where the cascades land and around the crown jet
+  const mist = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    mist.push({ o: [Math.cos(a) * 3.95, WATER_Y + 0.05, Math.sin(a) * 3.95], v: [Math.cos(a) * 0.35, 0.55, Math.sin(a) * 0.35], spread: 0.6, count: 14, size: 0.7, floorY: WATER_Y - 0.1, g: 0.07, jitter: 0.6 });
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    mist.push({ o: [Math.cos(a) * 0.6, 12.5, Math.sin(a) * 0.6], v: [Math.cos(a) * 0.6, 1.2, Math.sin(a) * 0.6], spread: 0.7, count: 16, size: 1.0, floorY: 9.5, g: 0.12, jitter: 0.8 });
+  }
+  const mp = createJets(ctx, mist, { opacity: 0.12, seed: 31, color: 0xf4f8ff });
+  mp.points.renderOrder = 4;
+  group.add(mp.points);
   jp.points.renderOrder = 3;
   group.add(jp.points);
 
@@ -168,6 +196,7 @@ export function build(ctx, lm) {
     ctx.collide.addBox(lm.x + Math.cos(a) * r, lm.z + Math.sin(a) * r, 2.45, R_OUT - R_IN, Math.atan2(-tz, tx), 0, RIM_H);
   }
   ctx.collide.addCircle(lm.x, lm.z, PED_R + 0.05, 0, 11.6);
+  for (const [bx, bz, ry] of benches) ctx.collide.addBox(lm.x + bx, lm.z + bz, 2.3, 0.55, ry, 0, 0.5);
   ctx.labels.add({ name: 'Engineering Fountain', x: lm.x, z: lm.z, r: 28 });
   const mall = ctx.data.landmarks.purdueMall;
   if (mall) ctx.labels.add({ name: 'Purdue Mall', x: mall.x, z: mall.z, r: 70 });
@@ -177,6 +206,7 @@ export function build(ctx, lm) {
     night.update(n);
     curtain.scroll(dt, 1.3);
     jp.update();
+    mp.update();
   }
   update(0, ctx.env);
   return { group, update };

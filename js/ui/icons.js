@@ -22,6 +22,7 @@ const W = {
   cloudy: '<path d="M7 18.5h10.5a3.8 3.8 0 0 0 .4-7.6 5.6 5.6 0 0 0-10.8-1A4.4 4.4 0 0 0 7 18.5z"/>',
   rain: '<path d="M7 14.5h10.5a3.8 3.8 0 0 0 .4-7.6 5.6 5.6 0 0 0-10.8-1A4.4 4.4 0 0 0 7 14.5z"/><path d="M8.5 17.5l-1.2 3M12.5 17.5l-1.2 3M16.5 17.5l-1.2 3"/>',
   snow: '<path d="M7 14h10.5a3.8 3.8 0 0 0 .4-7.6 5.6 5.6 0 0 0-10.8-1A4.4 4.4 0 0 0 7 14z"/><path d="M8 18.5h.01M12 20h.01M16 18.5h.01M10 21.5h.01M14 21.5h.01" stroke-width="2.2"/>',
+  storm: '<path d="M7 13.5h10.5a3.8 3.8 0 0 0 .4-7.6 5.6 5.6 0 0 0-10.8-1A4.4 4.4 0 0 0 7 13.5z"/><path d="M12.8 15 L10.6 18.6 H13.4 L11.4 22.2"/>',
   fog: '<path d="M4 9h16M2.5 13h19M5 17h14M7.5 21h9"/>',
   live: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
 };
@@ -33,7 +34,8 @@ export function weatherIcon(kind) {
 export function weatherKind(text) {
   const t = String(text || '').toLowerCase();
   if (/snow|sleet|flurr|ice/.test(t)) return 'snow';
-  if (/rain|drizzle|shower|storm|thunder/.test(t)) return 'rain';
+  if (/storm|thunder|lightning/.test(t)) return 'storm';
+  if (/rain|drizzle|shower/.test(t)) return 'rain';
   if (/fog|mist|haze|smoke/.test(t)) return 'fog';
   if (/cloud|overcast/.test(t)) return 'cloudy';
   if (/clear|sun|fair/.test(t)) return 'clear';

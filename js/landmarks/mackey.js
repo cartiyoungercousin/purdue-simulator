@@ -21,11 +21,11 @@ export function build(ctx, lm) {
   for (let i = 0; i < N; i++) { const r = rayToPoly(P, 0, 0, (i / N) * Math.PI * 2); R0.push(Number.isFinite(r) ? r : 46); }
   const R = R0.map((_, i) => { let s = 0; for (let k = -3; k <= 3; k++) s += R0[(i + k + N) % N]; return s / 7; });
   const rAt = (th) => { const f = (((th / (Math.PI * 2)) % 1) + 1) % 1 * N; const i = Math.floor(f), t = f - i; return R[i % N] * (1 - t) + R[(i + 1) % N] * t; };
-  const ring = (dr, n = N) => [...Array(n)].map((_, i) => { const th = (i / n) * Math.PI * 2; const r = rAt(th) + dr; return [Math.cos(th) * r, Math.sin(th) * r]; });
+  const ringPts = (dr, n = N) => [...Array(n)].map((_, i) => { const th = (i / n) * Math.PI * 2; const r = rAt(th) + dr; return [Math.cos(th) * r, Math.sin(th) * r]; });
 
   // generic vertical wall following ring(dr) between y0..y1 (outward normals), u in metres
   const wall = (dr, y0, y1) => {
-    const Q = ring(dr); const pos = [], nor = [], uv = []; let u = 0;
+    const Q = ringPts(dr); const pos = [], nor = [], uv = []; let u = 0;
     for (let i = 0; i < N; i++) {
       const a = Q[i], c = Q[(i + 1) % N]; const dx = c[0] - a[0], dz = c[1] - a[1], l = Math.hypot(dx, dz); let nx = -dz / l, nz = dx / l;
       const out = nx * (a[0] + c[0]) + nz * (a[1] + c[1]) > 0; // normal must point away from the centre
@@ -38,12 +38,29 @@ export function build(ctx, lm) {
     return geoFrom(pos, nor, uv);
   };
   const annulus = (dr0, dr1, y, up = true) => {
-    const A = ring(dr0), B = ring(dr1); const out = [];
+    const A = ringPts(dr0), B = ringPts(dr1); const out = [];
     for (let i = 0; i < N; i++) { const j = (i + 1) % N; out.push(polyFace([[A[i][0], y, A[i][1]], [A[j][0], y, A[j][1]], [B[j][0], y, B[j][1]], [B[i][0], y, B[i][1]]], [0, up ? 1 : -1, 0])); }
     return out;
   };
 
-  const HB = 9.0, HC = 12.0, HE = 13.3, RISE = 15.5, OHE = 1.6;
+  // The OSM 'Mackey Complex' concourse ring (generic building, h 20.5) wraps the arena from the south round to the
+  // east, its inner edge on this footprint; the drum is raised so the gold band, clerestory and dome clear its roof.
+  const ring = [];
+  for (const bd of ctx.data?.buildings || []) {
+    if (bd.lm || !bd.p) continue; const Q = toLocal(bd.p, ox, oz, 0);
+    if (Q.filter(([x, z]) => Math.hypot(x, z) < 50).length >= 4) ring.push({ Q, h: bd.h || 0 });
+  }
+  const ringH = ring.reduce((m, r) => Math.max(m, r.h), 0);
+  const outerAt = (th) => { // farthest crossing of the ring polygons along a ray (within 75 m), else null
+    let best = null; const dx = Math.cos(th), dz = Math.sin(th);
+    for (const { Q } of ring) for (let i = 0; i < Q.length; i++) {
+      const a = Q[i], c = Q[(i + 1) % Q.length], ex = c[0] - a[0], ez = c[1] - a[1], den = dx * ez - dz * ex; if (Math.abs(den) < 1e-9) continue;
+      const t = (a[0] * ez - a[1] * ex) / den, u = (a[0] * dz - a[1] * dx) / den;
+      if (t > rAt(th) + 3 && t < 75 && u >= 0 && u <= 1) best = Math.max(best ?? 0, t);
+    }
+    return best;
+  };
+  const HB = Math.max(9.0, ringH - 0.3), HC = HB + 2.8, HE = HC + 1.3, RISE = 14.5, OHE = 1.6;
   // ---- drum
   add('lime', wall(0.15, 0, 1.1)); add('lime', annulus(-0.1, 0.15, 1.1));
   add('brickDark', wall(0, 1.1, HB));
@@ -58,7 +75,7 @@ export function build(ctx, lm) {
   }
   // eave compression ring (white) with a gold stripe and soffit
   add('white', wall(OHE, HC, HE)); add('white', annulus(-0.6, OHE, HC, false));
-  add('gold', wall(OHE + 0.03, HE - 0.55, HE - 0.35));
+  add('goldGlow', wall(OHE + 0.03, HE - 0.55, HE - 0.35)); add('goldGlow', annulus(OHE - 0.35, OHE + 0.03, HE + 0.01)); // dome rim lit gold at night
 
   // ---- shallow silver dome (spherical cap scaled to r(theta)) with radial ribs
   const RB = 47 + OHE; const SR = (RB * RB + RISE * RISE) / (2 * RISE);
@@ -97,6 +114,10 @@ export function build(ctx, lm) {
   b.add('silver', xform(new THREE.SphereGeometry(3.0, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, AY + 0.8, 0, 0, 0, 0, 1, 0.3, 1));
 
   // ---- entrance pavilions
+  for (const [key, txt] of [['mackeyCanopy', 'MACKEY ARENA  •  HOME OF THE BOILERMAKERS'], ['mackeyCanopy2', 'PURDUE BOILERMAKERS  •  MACKEY ARENA']]) {
+    const ct = customTex(key, 2048, 64, (g, w, h) => { g.fillStyle = '#101010'; g.fillRect(0, 0, w, h); g.fillStyle = '#CFB991'; g.font = 'bold 44px "Arial Black", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; try { g.letterSpacing = '10px'; } catch { /* */ } g.fillText(txt, w / 2, h / 2 + 2); }, { clamp: true });
+    M[key] = nightMat(new THREE.MeshStandardMaterial({ map: ct, emissiveMap: ct, emissive: new THREE.Color('#ffffff'), roughness: 0.4 }), 0.1, 1.3);
+  }
   const sign = customTex('mackeySign', 1024, 128, (g, w, h) => {
     g.fillStyle = '#121212'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#CFB991'; g.font = 'bold 86px "Arial Black", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -109,7 +130,7 @@ export function build(ctx, lm) {
   M.mackeySign = nightMat(new THREE.MeshStandardMaterial({ map: sign, emissiveMap: sign, emissive: new THREE.Color('#ffffff'), roughness: 0.4, metalness: 0.3 }), 0.15, 1.2);
   const pavs = [];
   for (const [deg, W, main] of [[0, 22, true], [90, 14, false], [180, 14, false], [270, 14, false]]) {
-    const th = (deg * Math.PI) / 180, r = rAt(th); const nx = Math.cos(th), nz = Math.sin(th);
+    const th = (deg * Math.PI) / 180, r = outerAt(th) ?? rAt(th); const nx = Math.cos(th), nz = Math.sin(th);
     const D = main ? 6.5 : 4.5, HP = main ? 9.5 : 7.5;
     const cx = nx * (r - 3), cz = nz * (r - 3); const m = frameM(cx, 0, cz, nx, nz);
     const T = (x, y, z) => m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
@@ -126,12 +147,15 @@ export function build(ctx, lm) {
     b.add('mackeySign', xform(new THREE.PlaneGeometry(Math.min(W, 1.9 * 8) - 0.4, 1.7), 0, HP + 1.55, D + 0.56), m);
     b.add('gold', boxGeo(W + 0.7, 0.18, 0.55), T(0, HP + 0.55, D + 0.3));
     b.add('silver', boxGeo(W + 4, 0.35, 4.0), T(0, 4.4, D + 2.0));
+    b.add('black', boxGeo(W + 4.2, 0.95, 0.3), T(0, 4.5, D + 4.1));
+    b.add(main ? 'mackeyCanopy' : 'mackeyCanopy2', new THREE.PlaneGeometry(W + 3.6, 0.72), T(0, 4.5, D + 4.27));
+    b.add('goldGlow', boxGeo(W + 4.2, 0.08, 0.32), T(0, 4.02, D + 4.1));
     for (const sx of [-1, 1]) b.add('metal', xform(new THREE.CylinderGeometry(0.16, 0.16, 4.2, 10), 0, 0, 0), T(sx * (W / 2 + 1.0), 2.1, D + 3.4));
     for (let k = 0; k < 6; k++) b.add('lamp', boxGeo(0.5, 0.05, 0.5), T(-W / 2 + (k + 0.5) * (W / 6), 4.2, D + 2.0));
     pavs.push({ cx, cz, nx, nz, W, D, zc, dep, HP });
   }
 
-  b.build(group, M, { noCast: ['curtainLit', 'storefrontLit', 'lamp', 'mackeySign'] });
+  b.build(group, M, { noCast: ['curtainLit', 'storefrontLit', 'lamp', 'mackeySign', 'mackeyCanopy', 'mackeyCanopy2'] });
   group.updateMatrixWorld(true);
 
   ctx.collide.addPolygon(lm.p, 0, HE);

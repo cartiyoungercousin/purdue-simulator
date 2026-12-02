@@ -5,13 +5,16 @@ import { TRAIN_ICON, CLOSE_ICON, weatherIcon, weatherKind } from './icons.js';
 import { buildSettingsPanel, buildControlsPanel } from './panels.js';
 import { buildCharacterPanel } from './character.js';
 import { Flaps, setFlapReducedMotion } from './flaps.js';
+import { buildDestinationsBoard } from './destinations.js';
 
 const COLS = { time: 5, dest: 20, plat: 2, stat: 11 };
 const ROWS = [
   { id: 'play', plat: '1', dest: 'CAMPUS — FREE ROAM', status: 'LOADING 0%', label: 'Play' },
+  { id: 'spawn', plat: '0', dest: 'RETURN TO SPAWN', status: 'DEPARTING', label: 'Return to spawn and resume', offset: 0 },
   { id: 'character', plat: '2', dest: 'CUSTOMIZE CHARACTER', status: 'ON TIME', label: 'Customize character', offset: 6, title: 'Customize Character', sub: 'PASSENGER LIVERY' },
   { id: 'settings', plat: '3', dest: 'SETTINGS', status: 'ON TIME', label: 'Settings', offset: 13, title: 'Settings', sub: 'GRAPHICS · CAMERA · ENVIRONMENT · AUDIO' },
   { id: 'controls', plat: '4', dest: 'CONTROLS', status: 'ON TIME', label: 'Controls', offset: 21, title: 'Controls', sub: 'KEYBOARD · MOUSE · GADGETS' },
+  { id: 'destinations', plat: '5', dest: 'DESTINATIONS', status: 'SELECT', label: 'Destinations (fast travel)', offset: 28, title: 'Destinations', sub: 'FAST TRAVEL · CHOOSE A PLATFORM' },
 ];
 
 export function sfx(name) {
@@ -143,11 +146,12 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     character: () => buildCharacterPanel(settings),
     settings: () => buildSettingsPanel(settings, QUALITY, DEFAULTS),
     controls: () => buildControlsPanel(),
+    destinations: () => buildDestinationsBoard({ onPick: (id) => travel(id), onHover: sfxHover }),
   };
   const bodies = {};
   const panelEls = {};
   const panelHost = h('div', { class: 'pu-panelhost' });
-  for (const r of ROWS.slice(1)) {
+  for (const r of ROWS.filter((x) => builders[x.id])) {
     const body = builders[r.id]();
     bodies[r.id] = body;
     const el = h('section', { class: `pu-panel pu-panel-${r.id}`, role: 'dialog', 'aria-label': r.title, 'aria-hidden': 'true', dataset: { panel: r.id } },
@@ -177,10 +181,12 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
       if (!state.ready) return `LOADING ${Math.floor(state.progress * 100)}%`;
       return state.paused ? 'RESUME' : 'BOARDING';
     }
-    return state.panel === id ? 'AT PLATFORM' : 'ON TIME';
+    if (id === 'spawn') return 'DEPARTING';
+    if (state.panel === id) return 'AT PLATFORM';
+    return id === 'destinations' ? 'SELECT' : 'ON TIME';
   }
   function timeFor(r, t) {
-    if (r.id === 'play') return 'NOW';
+    if (r.id === 'play' || r.id === 'spawn') return 'NOW';
     let m = t.h * 60 + t.m + r.offset;
     m %= 1440;
     return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
@@ -216,13 +222,30 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
   function setStatus(id) { rowFl[id].stat.set(statusFor(id), { stagger: 20 }); }
 
   // ---------------------------------------------------------------- behaviour
+  function travel(id) {
+    if (!state.ready) {
+      // remember the choice; it departs when Play is pressed
+      state.pendingTravel = id;
+      closePanel(true);
+      setText(footTxt, 'Destination booked. Departs when the line is ready.');
+      sfx('click');
+      return;
+    }
+    try { window.dispatchEvent(new CustomEvent('ui:travel', { detail: { id } })); } catch { /* ignore */ }
+    firePlay();
+  }
   function firePlay() {
     if (!state.ready) return;
+    if (state.pendingTravel) {
+      const id = state.pendingTravel; state.pendingTravel = null;
+      try { window.dispatchEvent(new CustomEvent('ui:travel', { detail: { id } })); } catch { /* ignore */ }
+    }
     sfx('click');
     for (const cb of playCbs) { try { cb(); } catch (e) { console.error(e); } }
   }
   function activate(id) {
     if (id === 'play') return firePlay();
+    if (id === 'spawn') return travel('spawn');
     sfx('click');
     togglePanel(id);
   }
@@ -288,6 +311,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     if (prev) { panelEls[prev].classList.remove('is-open'); panelEls[prev].setAttribute('aria-hidden', 'true'); panelEls[prev].inert = true; }
     state.panel = id;
     bodies[id].sync();
+    if (id === 'destinations') bodies[id].reveal();
     const p = panelEls[id];
     p.inert = false;
     p.setAttribute('aria-hidden', 'false');
@@ -303,7 +327,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     burst();
     sfx('open');
     // focus the dialog itself (no visible ring); Tab moves into its controls
-    setTimeout(() => { if (state.panel === id) p.focus({ preventScroll: true }); }, 60);
+    setTimeout(() => { if (state.panel !== id) return; if (id === 'destinations') bodies[id].focusFirst(); else p.focus({ preventScroll: true }); }, 60);
   }
   function closePanel(silent) {
     const id = state.panel;
@@ -345,7 +369,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
       return;
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const list = rowEls.filter((b) => !b.disabled);
+      const list = rowEls.filter((b) => !b.disabled && b.offsetParent !== null);
       let i = list.indexOf(document.activeElement);
       i = i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
       list[i].focus({ preventScroll: true });
@@ -453,5 +477,6 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     isOpen: () => state.open,
     panelOpen: () => !!state.panel,
     openPanel, closePanel,
+    setDestinations(list) { bodies.destinations.setList(list); },
   };
 }

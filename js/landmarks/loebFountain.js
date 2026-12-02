@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {
   Merger, mat, graniteTex, paverTex, lathe, groundMat, polarRing, rippleWaterMat, createJets, makeNightList, textTex,
+  addWeather, WARM_LIGHT, GOLD_LIGHT,
 } from './_sharedA.js';
 
 export function build(ctx, lm) {
@@ -48,11 +49,11 @@ export function build(ctx, lm) {
   for (let i = 0; i < 32; i++) {
     const a = ((i + 0.5) / 32) * Math.PI * 2;
     M.add('steel', new THREE.CylinderGeometry(0.18, 0.2, 0.07, 12), mat(Math.cos(a) * (R_IN - 0.45), 0.065, Math.sin(a) * (R_IN - 0.45)), 'keep');
-    M.add('lens', lensG.clone(), mat(Math.cos(a) * (R_IN - 0.45), 0.105, Math.sin(a) * (R_IN - 0.45)), 'keep');
+    M.add(i % 3 === 1 ? 'lensGold' : 'lens', lensG.clone(), mat(Math.cos(a) * (R_IN - 0.45), 0.105, Math.sin(a) * (R_IN - 0.45)), 'keep');
   }
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) / 8) * Math.PI * 2;
-    M.add('lens', lensG.clone(), mat(Math.cos(a) * 2.0, 0.05, Math.sin(a) * 2.0), 'keep');
+    M.add(i % 2 ? 'lensGold' : 'lens', lensG.clone(), mat(Math.cos(a) * 2.0, 0.05, Math.sin(a) * 2.0), 'keep');
   }
 
   // ---------------- plaza: concentric bands
@@ -80,7 +81,8 @@ export function build(ctx, lm) {
   // ---------------- materials
   const water = rippleWaterMat(ctx, { center: [lm.x, lm.z], color: 0x2b5f6e, opacity: 0.78, strength: 1.0, rings: 1.2 });
   night.add(water, 0, 0.22);
-  const lens = night.add(new THREE.MeshStandardMaterial({ color: 0x223344, emissive: 0xbfe6ff, roughness: 0.2 }), 0, 4.5);
+  const lens = night.add(new THREE.MeshStandardMaterial({ color: 0x2a2a28, emissive: WARM_LIGHT, roughness: 0.2 }), 0, 4.5);
+  const lensGold = night.add(new THREE.MeshStandardMaterial({ color: 0x2a2620, emissive: GOLD_LIGHT, roughness: 0.2 }), 0, 4.5);
   const plaqueTex = textTex(512, 144, (g, w, h) => {
     g.fillStyle = '#5b4126'; g.fillRect(0, 0, w, h);
     g.strokeStyle = '#d9b77a'; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16);
@@ -97,7 +99,12 @@ export function build(ctx, lm) {
     paver: groundMat(paverTex('concrete')),
     plaque: new THREE.MeshStandardMaterial({ map: plaqueTex, metalness: 0.7, roughness: 0.4 }),
   };
-  M.build(mats, { group, noCast: ['floor', 'band', 'paver', 'lens', 'plaque'] });
+  mats.lensGold = lensGold;
+  addWeather(mats.granite, ctx, { wet: 0.2 });
+  addWeather(mats.band, ctx, { wet: 0.35 });
+  addWeather(mats.paver, ctx, { wet: 0.45 });
+  addWeather(mats.steel, ctx, { wet: 0.02, snow: 0.6 });
+  M.build(mats, { group, noCast: ['floor', 'band', 'paver', 'lens', 'lensGold', 'plaque'] });
   const wg = new THREE.CircleGeometry(R_IN + 0.01, 64).rotateX(-Math.PI / 2).translate(0, WATER_Y, 0);
   const wmesh = new THREE.Mesh(wg, water);
   wmesh.receiveShadow = true; wmesh.renderOrder = 1;
@@ -113,7 +120,7 @@ export function build(ctx, lm) {
     const a = (i / NJ) * Math.PI * 2;
     jets.push({ o: [Math.cos(a) * RING_R, WATER_Y + 0.22, Math.sin(a) * RING_R], v: [-Math.cos(a) * 2.35, 4.7, -Math.sin(a) * 2.35], spread: 0.05, count: 70, size: 0.06, floorY: WATER_Y });
   }
-  const jp = createJets(ctx, jets, { opacity: 0.72, seed: 23, glow: 0x9fd8ff });
+  const jp = createJets(ctx, jets, { opacity: 0.72, seed: 23, glow: WARM_LIGHT });
   jp.points.renderOrder = 3;
   group.add(jp.points);
 

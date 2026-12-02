@@ -7,6 +7,9 @@ import { buildBuildings } from './buildings.js';
 import { buildVegetation } from './vegetation.js';
 import { buildProps } from './props.js';
 import { buildLife } from './life.js';
+import { buildNature } from './nature.js';
+import { buildHorizon } from './horizon.js';
+import { initWorldUniforms, updateWorldUniforms } from './shaders.js';
 import { Grid, LodRegistry, pointInPoly, segDist2, yieldFrame } from './util.js';
 
 const VEH = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'service', 'primary_link', 'secondary_link', 'tertiary_link', 'track']);
@@ -45,6 +48,7 @@ export async function buildWorld(ctx) {
   ctx.progress(0, 'Firing bricks (textures)');
   await yieldFrame();
   const tex = getTextures(ctx);
+  initWorldUniforms(ctx, tex);
   ctx.progress(0.08, 'Surveying the ground');
   await yieldFrame();
 
@@ -69,6 +73,8 @@ export async function buildWorld(ctx) {
   });
 
   const ground = await buildGround(sub(0.08, 0.2), tex, root, lod);
+  const horizon = buildHorizon(ctx, root, ground.materials);
+  void horizon;
   const roads = await buildRoads(sub(0.2, 0.38), tex, root, lod, ground.materials);
   const bld = await buildBuildings(sub(0.38, 0.75), tex, root, lod);
 
@@ -86,22 +92,26 @@ export async function buildWorld(ctx) {
   const props = buildProps(sub(0.93, 0.97), root, helpers);
   ctx.progress(0.97, 'Bringing campus to life');
   await yieldFrame();
-  const life = buildLife(sub(0.97, 1), root, helpers);
+  const life = buildLife(sub(0.97, 0.99), root, helpers);
+  const nature = buildNature(ctx, root, helpers);
   root.updateMatrixWorld(true);
 
   const env0 = ctx.env || { player: new THREE.Vector3(), night: 0 };
   veg.update(0, env0, true);
   props.update(0, env0);
   life.update(0, env0, true);
+  nature.update(0, env0, true);
   lod.update(env0.player ? env0.player.x : 0, env0.player ? env0.player.z : 0, ctx.quality.drawDistance || 1600);
   ctx.progress(1, 'World ready');
-  if (typeof console !== 'undefined') console.info(`[world] built in ${Math.round(performance.now() - t0)} ms: ${veg.count} trees, ${veg.bushCount} shrubs, ${props.lamps} lamps, ${life.cars} cars, ${life.bikes} bikes, ${life.people} people, ${life.doors} doors`);
+  if (typeof console !== 'undefined') console.info(`[world] built in ${Math.round(performance.now() - t0)} ms: ${veg.count} trees, ${veg.bushCount} shrubs, ${props.lamps} lamps, ${life.cars} cars, ${life.bikes} bikes, ${life.people} people, ${life.doors} doors, ${nature.grass} grass tufts, ${nature.leaves} leaves, ${nature.birds} birds`);
 
   let lodTimer = 0;
   return {
     group: root,
     update(dt, env) {
+      updateWorldUniforms(env);
       veg.update(dt, env);
+      nature.update(dt, env);
       props.update(dt, env);
       life.update(dt, env);
       lodTimer += dt;

@@ -321,6 +321,60 @@ export function getTextures(ctx) {
     o.pool.wrapS = o.pool.wrapT = THREE.ClampToEdgeWrapping;
   }
 
+  // ---- ROOM ATLAS for interior-mapped windows: 4 x 2 tiles of 64 px.
+  // Top row (v 0.5..1): back-wall decor (alpha = decor coverage). Bottom row (v 0..0.5): furniture
+  // silhouettes standing on the floor, tile height = half the room height.
+  {
+    const TW = 64, W = TW * 4, H = TW * 2;
+    const d = new Uint8Array(W * H * 4);
+    const rect = (tile, row, x0, y0, x1, y1, c, a = 1) => {
+      for (let y = Math.floor(y0 * TW); y < Math.ceil(y1 * TW); y++) for (let x = Math.floor(x0 * TW); x < Math.ceil(x1 * TW); x++) {
+        if (x < 0 || y < 0 || x >= TW || y >= TW) continue;
+        const k = (((row * TW + y) * W) + tile * TW + x) * 4;
+        d[k] = c[0] * 255; d[k + 1] = c[1] * 255; d[k + 2] = c[2] * 255; d[k + 3] = a * 255;
+      }
+    };
+    const r = rng(0.4141);
+    // decor row (row 1)
+    // 0: bookshelves
+    rect(0, 1, 0.08, 0.1, 0.92, 0.88, [0.36, 0.25, 0.16]);
+    for (let s = 0; s < 4; s++) {
+      const y0 = 0.14 + s * 0.19;
+      for (let x = 0.1; x < 0.9; x += 0.035 + r() * 0.03) rect(0, 1, x, y0, x + 0.03, y0 + 0.12 + r() * 0.04, [0.3 + r() * 0.6, 0.2 + r() * 0.5, 0.15 + r() * 0.5]);
+    }
+    // 1: whiteboard + clock
+    rect(1, 1, 0.12, 0.38, 0.88, 0.8, [0.55, 0.55, 0.56]);
+    rect(1, 1, 0.14, 0.4, 0.86, 0.78, [0.95, 0.95, 0.94]);
+    for (let i = 0; i < 5; i++) rect(1, 1, 0.2 + r() * 0.3, 0.5 + i * 0.05, 0.45 + r() * 0.35, 0.51 + i * 0.05, [0.15, 0.25, 0.6]);
+    rect(1, 1, 0.47, 0.84, 0.55, 0.92, [0.92, 0.92, 0.9]);
+    // 2: framed pictures
+    rect(2, 1, 0.15, 0.45, 0.45, 0.78, [0.2, 0.17, 0.12]); rect(2, 1, 0.17, 0.47, 0.43, 0.76, [0.35, 0.52, 0.62]);
+    rect(2, 1, 0.17, 0.47, 0.43, 0.56, [0.32, 0.45, 0.25]);
+    rect(2, 1, 0.58, 0.5, 0.82, 0.72, [0.2, 0.17, 0.12]); rect(2, 1, 0.6, 0.52, 0.8, 0.7, [0.75, 0.6, 0.35]);
+    // 3: door + coat rack
+    rect(3, 1, 0.62, 0.0, 0.88, 0.62, [0.42, 0.3, 0.2]); rect(3, 1, 0.83, 0.28, 0.85, 0.33, [0.8, 0.75, 0.5]);
+    rect(3, 1, 0.12, 0.0, 0.14, 0.5, [0.15, 0.15, 0.15]); rect(3, 1, 0.07, 0.38, 0.2, 0.47, [0.45, 0.12, 0.1]);
+    // furniture row (row 0), room y 0..0.5 -> tile y 0..1
+    // 0: desk + monitor + chair
+    rect(0, 0, 0.1, 0.36, 0.9, 0.41, [0.45, 0.33, 0.22]); rect(0, 0, 0.12, 0.0, 0.16, 0.36, [0.25, 0.2, 0.15]); rect(0, 0, 0.84, 0.0, 0.88, 0.36, [0.25, 0.2, 0.15]);
+    rect(0, 0, 0.38, 0.41, 0.62, 0.62, [0.06, 0.06, 0.07]); rect(0, 0, 0.4, 0.44, 0.6, 0.6, [0.25, 0.4, 0.55]);
+    rect(0, 0, 0.2, 0.0, 0.34, 0.5, [0.1, 0.1, 0.12]);
+    // 1: sofa + lamp
+    rect(1, 0, 0.1, 0.0, 0.75, 0.28, [0.38, 0.22, 0.2]); rect(1, 0, 0.1, 0.28, 0.75, 0.46, [0.33, 0.19, 0.17]);
+    rect(1, 0, 0.84, 0.0, 0.86, 0.75, [0.2, 0.2, 0.2]); rect(1, 0, 0.79, 0.75, 0.91, 0.9, [0.95, 0.85, 0.6]);
+    // 2: lab bench with equipment
+    rect(2, 0, 0.0, 0.0, 1.0, 0.4, [0.28, 0.3, 0.32]); rect(2, 0, 0.0, 0.4, 1.0, 0.44, [0.12, 0.12, 0.13]);
+    rect(2, 0, 0.15, 0.44, 0.3, 0.7, [0.7, 0.72, 0.75]); rect(2, 0, 0.6, 0.44, 0.68, 0.58, [0.3, 0.5, 0.4]);
+    // 3: bed + plant (dorm)
+    rect(3, 0, 0.05, 0.0, 0.7, 0.25, [0.3, 0.3, 0.45]); rect(3, 0, 0.05, 0.25, 0.7, 0.3, [0.85, 0.85, 0.82]);
+    rect(3, 0, 0.82, 0.0, 0.92, 0.18, [0.5, 0.3, 0.2]); rect(3, 0, 0.78, 0.18, 0.96, 0.5, [0.2, 0.42, 0.2]);
+    const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat);
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    o.room = t;
+  }
+
   CACHE = o;
   return o;
 }

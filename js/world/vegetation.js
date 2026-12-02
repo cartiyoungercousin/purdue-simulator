@@ -284,7 +284,7 @@ export async function buildVegetation(ctx, parent, helpers) {
 
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   patch(mat, {
-    key: 'world-tree-v1',
+    key: 'world-tree-v2', world: true, clouds: true,
     uniforms: { uTime: ctx.uniforms.uTime, uSnow: ctx.uniforms.uSnow, uWet: ctx.uniforms.uWet, uWind: windU },
     vertexPars: 'uniform float uTime; uniform float uWind; varying vec3 vLP; attribute float aLeaf; varying float vLeaf;',
     vBegin: `
@@ -461,7 +461,7 @@ export async function buildVegetation(ctx, parent, helpers) {
     if (beds && !beds.empty) {
       const bm = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
       patch(bm, {
-        key: 'world-bed-v1', world: true, layerBias: true,
+        key: 'world-bed-v2', world: true, layerBias: true, clouds: true,
         uniforms: { tDirt: { value: helpers.textures.dirt }, uSnow: ctx.uniforms.uSnow, uWet: ctx.uniforms.uWet },
         vertexPars: 'varying float vAcross;',
         vBegin: 'vAcross = uv.x;',

@@ -6,7 +6,7 @@
 import {
   THREE, getMats, Bucket, cleanPoly, orientOut, toLocal, edgesOf, wallsGeo, capGeo, bandGeos, corniceGeos, parapetGeos,
   quoinGeos, merlonGeos, gableRoofGeos, hipRoofGeos, facadeWindows, addWindow, frameM, boxGeo, cylGeo, xform,
-  archGlassGeo, archRingGeo, beamGeo, textTex, updateNight, label, rng,
+  archGlassGeo, archRingGeo, beamGeo, textTex, updateNight, label, rng, traceryGeos, weatherize,
 } from './_sharedB.js';
 
 export function build(ctx, lm) {
@@ -23,6 +23,9 @@ export function build(ctx, lm) {
   const TCX = (T.x0 + T.x1) / 2, TCZ = (T.z0 + T.z1) / 2;
   const nearTower = (e) => e.mid[0] < T.x1 + 1 && e.mid[1] > T.z0 - 2.5 && e.mid[1] < T.z1 + 2.5;
 
+  // secondary entrances: carved Tudor doorways [x, z, nx, nz]
+  const DOORS = [[234.6, 200.3, 0, -1], [229.0, 299.2, 0, 1], [258.5, 230.6, 1, 0], [296.9, 281.6, 1, 0]];
+
   // ---- walls
   add('brick', wallsGeo(P, 0, EAVE));
   add('lime', bandGeos(P, 0.14, 0, 1.2));
@@ -35,12 +38,40 @@ export function build(ctx, lm) {
   facadeWindows(b, P, {
     seed: 11, bay: 3.7, margin: 1.4, minLen: 3.0, glass: 'leaded', trim: 'lime', litRatio: 0.78,
     skip: nearTower,
+    skipAt: (px, pz, fl) => fl.y < 3 && DOORS.some(([dx, dz]) => Math.hypot(px - dx, pz - dz) < 2.7),
     floors: [
       { y: 1.55, h: 2.6, w: 1.9, kind: 'tudor', lintel: 'hood', mullions: 1, surround: 0.16 },
       { y: 5.5, h: 2.6, w: 1.9, kind: 'rect', lintel: 'hood', mullions: 1, surround: 0.14 },
       { y: 9.85, h: 2.2, w: 1.7, kind: 'rect', lintel: 'none', mullions: 1, surround: 0.14 },
     ],
   });
+
+  // ---- carved Tudor doorways: two moulded arch orders, leaded fanlight, oak doors, square hood mould with
+  //      carved spandrels and shields, granite steps, iron lanterns either side
+  for (const [dx, dz, nx, nz] of DOORS) {
+    const m = frameM(dx + nx * 0.17, 0, dz + nz * 0.17, nx, nz);
+    const T = (x, y, z) => m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
+    const w = 2.6, h = 3.9;
+    b.add('leadedLit', archGlassGeo(w, h, 'tudor'), T(0, 0, 0.02));
+    b.add('door', new THREE.PlaneGeometry(w, 2.95).translate(0, 1.475, 0), T(0, 0, 0.05));
+    b.add('wood', boxGeo(w, 0.14, 0.12), T(0, 2.98, 0.06));
+    b.add('wood', boxGeo(0.1, 2.95, 0.1), T(0, 1.475, 0.08));
+    b.add('lime', archRingGeo(w, h, 'tudor', 0.32, 0.45), m);
+    b.add('limeSmooth', archRingGeo(w + 0.64, h + 0.32, 'tudor', 0.22, 0.62), m);
+    b.add('limeSmooth', boxGeo(w + 2.2, 0.26, 0.85), T(0, h + 0.75, 0.42));
+    for (const sx of [-1, 1]) {
+      b.add('limeSmooth', boxGeo(0.26, 1.2, 0.85), T(sx * (w / 2 + 1.0), h + 0.15, 0.42));
+      b.add('lime', boxGeo(1.0, 0.95, 0.5), T(sx * (w / 2 + 0.35), h + 0.1, 0.25)); // spandrel panel
+      b.add('gold', boxGeo(0.42, 0.5, 0.06), T(sx * (w / 2 + 0.35), h + 0.12, 0.52)); // carved shield
+      b.add('limeSmooth', new THREE.TorusGeometry(0.2, 0.05, 4, 12), T(sx * (w / 2 + 0.35), h + 0.12, 0.56));
+      // wrought-iron lantern on a bracket
+      b.add('metalDark', boxGeo(0.08, 0.08, 0.7), T(sx * (w / 2 + 1.25), 3.3, 0.35));
+      b.add('lamp', boxGeo(0.34, 0.55, 0.34), T(sx * (w / 2 + 1.25), 2.95, 0.7));
+      b.add('metalDark', xform(new THREE.ConeGeometry(0.3, 0.32, 4), 0, 0, 0, Math.PI / 4), T(sx * (w / 2 + 1.25), 3.38, 0.7));
+      b.add('metalDark', boxGeo(0.4, 0.06, 0.4), T(sx * (w / 2 + 1.25), 2.66, 0.7));
+    }
+    for (let k = 0; k < 2; k++) b.add('granite', boxGeo(w + 1.6 - k * 0.4, 0.16, 1.4 - k * 0.45), T(0, 0.08 + k * 0.16, 0.7 - k * 0.22));
+  }
 
   // ---- slate ranges (cross-gabled)
   const ridges = [];
@@ -71,7 +102,8 @@ export function build(ctx, lm) {
       // gable window (tracery) high in the gable
       const nx = alongX ? (i === 0 ? -1 : 1) : 0, nz = alongX ? 0 : (i === 0 ? 1 : -1);
       const m = frameM(alongX ? e : cx, 0, alongX ? cz : e, nx, nz);
-      addWindow(b, m, { x: 0, y: EAVE + 0.6, w: 2.0, h: Math.min(3.2, rise - 1.2), kind: 'pointed', glass: rnd() < 0.7 ? 'leadedLit' : 'leadedDim', trim: 'lime', surround: 0.25, depth: 0.25, lintel: 'none', mullions: 1 });
+      addWindow(b, m, { x: 0, y: EAVE + 0.6, w: 2.0, h: Math.min(3.2, rise - 1.2), kind: 'pointed', glass: rnd() < 0.7 ? 'leadedLit' : 'leadedDim', trim: 'lime', surround: 0.25, depth: 0.25, lintel: 'none', mullions: 0 });
+      b.add('lime', traceryGeos(2.0, Math.min(3.2, rise - 1.2), 0.2, 0.11), m.clone().multiply(new THREE.Matrix4().makeTranslation(0, EAVE + 0.6, 0.02)));
     });
     return gr;
   };
@@ -148,10 +180,11 @@ export function build(ctx, lm) {
   b.add('lime', archRingGeo(4.4, 6.5, 'tudor', 0.25, 0.75), mW);
   for (let k = 0; k < 3; k++) b.add('granite', xform(boxGeo(7.0 - k * 0.6, 0.17, 1.5 - k * 0.45), 0, 0.085 + k * 0.17, 0.75 + (1.5 - k * 0.45) / 2 - 0.45 * 0), mW);
   const insc = textTex('pmuInsc', 'PURDUE MEMORIAL UNION', { w: 1024, h: 96, font: 'bold 64px "Times New Roman", serif', color: '#3a3226', bg: '#ddd3bb', spacing: 8 });
-  M.pmuInsc = new THREE.MeshStandardMaterial({ map: insc, roughness: 0.8 });
+  M.pmuInsc = weatherize(ctx, new THREE.MeshStandardMaterial({ map: insc, roughness: 0.8 }), { wash: 0.6 });
   b.add('pmuInsc', xform(new THREE.PlaneGeometry(7.0, 0.66), 0, 7.55, 0.2), mW);
   b.add('limeSmooth', xform(boxGeo(7.6, 1.1, 0.18), 0, 7.55, 0.09), mW);
-  addWindow(b, mW, { x: 0, y: 10.2, w: 3.6, h: 9.6, kind: 'pointed', glass: 'leadedLit', trim: 'lime', surround: 0.4, depth: 0.45, lintel: 'none', mullions: 2 });
+  addWindow(b, mW, { x: 0, y: 10.2, w: 3.6, h: 9.6, kind: 'pointed', glass: 'leadedLit', trim: 'lime', surround: 0.4, depth: 0.45, lintel: 'none', mullions: 0 });
+  b.add('lime', traceryGeos(3.6, 9.6, 0.3, 0.17), mW.clone().multiply(new THREE.Matrix4().makeTranslation(0, 10.2, 0.03)));
   b.add('lime', xform(boxGeo(3.6, 0.22, 0.2), 0, 15.6, 0.1), mW); // transom
   // lanterns flanking the door
   for (const sx of [-1, 1]) {
@@ -164,16 +197,16 @@ export function build(ctx, lm) {
     const px = nx < 0 ? T.x0 : nx > 0 ? T.x1 : TCX, pz = nz < 0 ? T.z0 : nz > 0 ? T.z1 : TCZ;
     const m = frameM(px, 0, pz, nx, nz);
     for (const x of [-1.35, 1.35]) {
-      b.add('black', xform(archGlassGeo(1.35, 4.6, 'pointed'), x, 22.3, 0.03), m);
+      b.add('lantern', xform(archGlassGeo(1.35, 4.6, 'pointed'), x, 22.3, 0.03), m);
       b.add('lime', archRingGeo(1.35, 4.6, 'pointed', 0.22, 0.3), m.clone().multiply(new THREE.Matrix4().makeTranslation(x, 22.3, 0)));
       for (let k = 0; k < 6; k++) b.add('limeSmooth', xform(boxGeo(1.3, 0.06, 0.18), x, 22.7 + k * 0.55, 0.1), m);
     }
-    if (nx >= 0) addWindow(b, m, { x: 0, y: 14.5, w: 1.9, h: 4.2, kind: 'pointed', glass: 'leadedLit', trim: 'lime', surround: 0.25, depth: 0.3, lintel: 'none', mullions: 1 });
+    if (nx >= 0) { addWindow(b, m, { x: 0, y: 14.5, w: 1.9, h: 4.2, kind: 'pointed', glass: 'leadedLit', trim: 'lime', surround: 0.25, depth: 0.3, lintel: 'none', mullions: 0 }); b.add('lime', traceryGeos(1.9, 4.2, 0.2, 0.1), m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 14.5, 0.02))); }
     // shields above the belfry openings
     b.add('gold', xform(boxGeo(0.9, 1.05, 0.12), 0, 26.9, 0.12), m);
   }
 
-  b.build(group, M, { noCast: ['leadedLit', 'leadedDim', 'curtainLit', 'lamp', 'pmuInsc'] });
+  b.build(group, M, { noCast: ['leadedLit', 'leadedDim', 'curtainLit', 'lamp', 'lantern', 'pmuInsc'] });
   group.updateMatrixWorld(true);
 
   ctx.collide.addPolygon(lm.p, 0, EAVE + 2);

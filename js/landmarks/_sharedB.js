@@ -295,9 +295,63 @@ export function customTex(key, w, h, draw, o = {}) {
 const M = {};
 const NIGHT = []; // [material, dayIntensity, nightIntensity]
 export function nightMat(m, day, night) { NIGHT.push([m, day, night]); return m; }
+const NIGHT_FN = new Set();
+export function onNight(fn) { NIGHT_FN.add(fn); return fn; }
+// opacity driven by night (additive light cones etc.); hidden by day
+export function nightOpacity(m, max) { return onNight((n) => { m.opacity = max * n; m.visible = n > 0.02; }); }
+let _lastN = -1;
 export function updateNight(ctx) {
   const n = ctx?.uniforms?.uNight?.value ?? 0;
+  if (n === _lastN) return; _lastN = n;
   for (const [m, d, k] of NIGHT) m.emissiveIntensity = d + (k - d) * n;
+  for (const fn of NIGHT_FN) fn(n);
+}
+
+// ---- weather + night facade wash, injected into MeshStandardMaterial via onBeforeCompile
+//  * snow: whitens up-facing surfaces (world normal y) scaled by uSnow (noisy edge)
+//  * wet: darkens albedo + lowers roughness, strongest on up-facing surfaces, scaled by uWet
+//  * wash: warm floodlight gradient up vertical walls from the ground at night (uNight), with light pools
+const WX_FRAG_SURF = `#include <metalnessmap_fragment>
+  {
+    float upB = clamp( vWNB.y, 0.0, 1.0 );
+    float wetB = uWetB * uWetKB * ( 0.35 + 0.65 * upB );
+    diffuseColor.rgb *= 1.0 - 0.42 * wetB;
+    roughnessFactor = mix( roughnessFactor, 0.1, wetB * 0.85 );
+    float nB = fract( sin( dot( floor( vWPB.xz * 1.7 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+    float snowB = uSnowB * uSnowKB * smoothstep( 0.4 + 0.15 * nB, 0.75, vWNB.y );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.92, 0.94, 0.97 ), snowB );
+    roughnessFactor = mix( roughnessFactor, 0.85, snowB );
+    metalnessFactor = mix( metalnessFactor, 0.0, snowB );
+  }`;
+const WX_FRAG_EMI = `#include <emissivemap_fragment>
+  {
+    float sideB = 1.0 - abs( vWNB.y );
+    float poolB = 0.55 + 0.45 * cos( vWPB.x * 0.75 ) * cos( vWPB.z * 0.75 );
+    float hB = 1.0 - smoothstep( 0.0, uWashHB, vWPB.y );
+    totalEmissiveRadiance += uWashColB * diffuseColor.rgb * ( uNightB * uWashB * sideB * poolB * hB * hB );
+  }`;
+export function weatherize(ctx, mat, o = {}) {
+  if (!mat || mat.userData.wxB) return mat;
+  const { wash = 0, washH = 13, washCol = '#ffcb8e', snow = 1, wet = 1 } = o;
+  const U = ctx?.uniforms || {};
+  const u = { uWashB: { value: wash }, uWashHB: { value: washH }, uWashColB: { value: new THREE.Color(washCol) }, uSnowKB: { value: snow }, uWetKB: { value: wet } };
+  mat.userData.wxB = u;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev(sh, r);
+    sh.uniforms.uSnowB = U.uSnow || { value: 0 }; sh.uniforms.uWetB = U.uWet || { value: 0 }; sh.uniforms.uNightB = U.uNight || { value: 0 };
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWNB;\nvarying vec3 vWPB;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWNB = normalize( mat3( modelMatrix ) * objectNormal );')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPB = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWNB;\nvarying vec3 vWPB;\nuniform float uSnowB, uWetB, uNightB, uWashB, uWashHB, uSnowKB, uWetKB;\nuniform vec3 uWashColB;')
+      .replace('#include <metalnessmap_fragment>', WX_FRAG_SURF)
+      .replace('#include <emissivemap_fragment>', WX_FRAG_EMI);
+  };
+  mat.customProgramCacheKey = () => 'wxB1' + (prev && prev !== THREE.Material.prototype.onBeforeCompile ? 'p' : '');
+  return mat;
 }
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const nscale = (s) => new THREE.Vector2(s, s);
@@ -350,6 +404,20 @@ export function getMats(ctx) {
   M.door = std({ map: door.map, roughness: 0.6 });
   // warm lamp glass (lanterns, sconces)
   M.lamp = nightMat(std({ color: '#fff3d6', emissive: new THREE.Color('#ffd28a'), roughness: 0.3 }), 0.05, 2.5);
+  // extra materials for night architecture lighting
+  M.limeUplit = std({ map: limeS.map, normalMap: limeS.normal, normalScale: nscale(0.4), roughness: 0.7 });
+  M.lantern = nightMat(std({ color: '#2e2418', emissive: new THREE.Color('#ffb257'), roughness: 0.6 }), 0, 1.9);
+  M.goldGlow = nightMat(std({ color: PURDUE_GOLD, emissive: new THREE.Color('#ffc65c'), roughness: 0.35, metalness: 0.6 }), 0, 1.7);
+  const ct = windowTex('curtain');
+  M.curtainGrand = nightMat(std({ map: ct.map, emissiveMap: ct.emi, emissive: new THREE.Color('#ffffff'), roughness: 0.08, metalness: 0.4 }), 0, 2.3);
+  M.frame = std({ color: '#ebe5d6', roughness: 0.5 });
+  // weather + facade wash on every opaque architectural material
+  const W = (k, o) => weatherize(ctx, M[k], o);
+  for (const k of ['brick', 'brickDark', 'brickModern']) W(k, { wash: 0.85 });
+  for (const k of ['lime', 'limeSmooth']) W(k, { wash: 0.6 });
+  W('limeUplit', { wash: 1.7, washH: 14 });
+  for (const k of ['concrete', 'concreteLight', 'granite', 'white', 'frame']) W(k, { wash: 0.35 });
+  for (const k of ['slate', 'copper', 'zinc', 'silver', 'roofFlat', 'paving', 'metalDark', 'metal', 'black', 'gold', 'goldPaint', 'bronze', 'wood', 'door']) W(k);
   M._ready = true;
   return M;
 }
@@ -694,7 +762,9 @@ export function archRingGeo(w, h, kind, b, d, seg = 8) {
 
 // window assembly in a facade frame (matrix m: X along wall, Z outward, origin at wall base)
 // o: { x, y, w, h, kind, glass:'sashLit', trim:'lime', depth, sill, lintel:'flat'|'key'|'none'|'hood', surround, mullions, muntinKey }
+export const STATS = { windows: 0 };
 export function addWindow(b, m, o) {
+  STATS.windows++;
   const { x = 0, y = 1, w = 1.4, h = 2.4, kind = 'rect', glass = 'sashLit', trim = 'lime', depth = 0.22, sill = true, lintel = 'flat', surround = 0.14, mullions = 0, mullKey = trim } = o;
   const add = (key, g) => b.add(key, g, m);
   add(glass, xform(archGlassGeo(w, h, kind), x, y, 0.025));
@@ -712,9 +782,44 @@ export function addWindow(b, m, o) {
     add(trim, xform(boxGeo(w + 2 * surround + 0.36, 0.14, depth + 0.1), x, y + h + surround + 0.12, (depth + 0.1) / 2));
     for (const sx of [-1, 1]) add(trim, xform(boxGeo(0.14, 0.42, depth + 0.1), x + sx * (w / 2 + surround + 0.11), y + h + surround - 0.09, (depth + 0.1) / 2));
   }
+  // inner sash frame: front ring + inward reveal faces (gives the glass real depth)
+  if (o.frame !== false) {
+    const fk = o.frameKey || (glass.startsWith('curtain') || glass.startsWith('storefront') ? 'metalDark' : 'frame');
+    const fw = o.frameW || Math.min(0.09, w * 0.07), fd = 0.07;
+    const fm = m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, 0.025));
+    b.add(fk, kind === 'rect' ? rectFrameGeo(w, h, fw, fd) : archFrameGeo(w, h, kind, fw, fd), fm);
+  }
   for (let k = 1; k <= mullions; k++) { const mx = x - w / 2 + (w * k) / (mullions + 1); add(mullKey, xform(boxGeo(0.1, h * (kind === 'rect' ? 1 : 0.9), 0.12), mx, y + h * (kind === 'rect' ? 0.5 : 0.45), 0.06)); }
 }
 
+// frame ring inside a w x h rectangular opening (origin bottom-centre): 4 front quads + 4 inner reveal quads
+export function rectFrameGeo(w, h, fw, fd) {
+  const pos = [], nor = [], uv = []; const x0 = -w / 2, x1 = w / 2;
+  const q = (a, b, c, d, n) => { for (const p of [a, b, c, a, c, d]) { pos.push(...p); nor.push(...n); uv.push(p[0], p[1] + p[2]); } };
+  const F = (xa, ya, xb, yb) => q([xa, ya, fd], [xb, ya, fd], [xb, yb, fd], [xa, yb, fd], [0, 0, 1]);
+  F(x0, 0, x1, fw); F(x0, h - fw, x1, h); F(x0, fw, x0 + fw, h - fw); F(x1 - fw, fw, x1, h - fw);
+  const ix0 = x0 + fw, ix1 = x1 - fw, iy0 = fw, iy1 = h - fw;
+  q([ix0, iy0, 0], [ix1, iy0, 0], [ix1, iy0, fd], [ix0, iy0, fd], [0, 1, 0]);
+  q([ix1, iy1, 0], [ix0, iy1, 0], [ix0, iy1, fd], [ix1, iy1, fd], [0, -1, 0]);
+  q([ix0, iy1, 0], [ix0, iy0, 0], [ix0, iy0, fd], [ix0, iy1, fd], [1, 0, 0]);
+  q([ix1, iy0, 0], [ix1, iy1, 0], [ix1, iy1, fd], [ix1, iy0, fd], [-1, 0, 0]);
+  return geoFrom(pos, nor, uv);
+}
+export function archFrameGeo(w, h, kind, fw, fd) {
+  const outer = archShape(w, h, kind);
+  const inner = archShape(w - 2 * fw, h - 2 * fw, kind).getPoints(3).map((p) => new THREE.Vector2(p.x, p.y + fw));
+  outer.holes.push(new THREE.Path(inner));
+  return new THREE.ShapeGeometry(outer, 3).translate(0, 0, fd); // front ring only (cheap)
+}
+// Gothic Y-tracery for a pointed opening (origin bottom-centre): two pointed sub-arches + a cusped oculus in the head
+export function traceryGeos(w, h, d = 0.18, bar = 0.12) {
+  const out = []; const sw = (w - bar) / 2, sh = h * 0.74;
+  for (const sx of [-1, 1]) out.push(xform(archRingGeo(sw - bar, sh - bar * 0.5, 'pointed', bar * 0.5, d, 6), sx * (sw / 2 + bar / 4), 0, 0));
+  const r = Math.min(w * 0.2, (h - sh) * 0.42);
+  out.push(xform(new THREE.TorusGeometry(r, bar * 0.45, 5, 18), 0, sh + r * 1.15, d / 2));
+  for (let i = 0; i < 3; i++) { const t = (i / 3) * Math.PI * 2 + Math.PI / 2; out.push(xform(new THREE.TorusGeometry(r * 0.42, bar * 0.28, 4, 10), Math.cos(t) * r * 0.45, sh + r * 1.15 + Math.sin(t) * r * 0.45, d / 2)); }
+  return out;
+}
 // lay windows along every polygon edge. opts:
 //  floors: [{ y, h, w, kind, lintel, glass }], bay, margin, minLen, skip(e)->bool, trim, depth, litRatio, seed, edgeOpts(e)->partial
 export function facadeWindows(b, P, opts) {
@@ -734,9 +839,10 @@ export function facadeWindows(b, P, opts) {
       const m = frameM(px, 0, pz, e.n[0], e.n[1]);
       for (const f of floors) {
         if (f.skipBay && f.skipBay(k, nb, e)) continue;
+        if ((f.skipAt && f.skipAt(px, pz)) || (opts.skipAt && opts.skipAt(px, pz, f))) continue;
         const kindG = f.glass || opts.glass || 'sash';
         const lit = rnd() < (f.lit ?? litRatio);
-        addWindow(b, m, { ...opts.win, ...f, x: 0, glass: kindG + (lit ? 'Lit' : 'Dim'), trim: f.trim || opts.trim || 'lime', depth: f.depth || opts.depth || 0.22 });
+        addWindow(b, m, { ...opts.win, ...f, x: 0, glass: f.glassKey || kindG + (lit ? 'Lit' : 'Dim'), trim: f.trim || opts.trim || 'lime', depth: f.depth || opts.depth || 0.22 });
       }
       if (opts.perBay) opts.perBay(b, m, k, nb, e, s);
     }

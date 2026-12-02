@@ -1,0 +1,332 @@
+// Close-range nature: GPU-recycled 3D grass tufts (with clover/wildflowers), fallen leaves under trees, bird flocks.
+import * as THREE from 'three';
+import { rng, hash2 } from './util.js';
+import { patch } from './shaders.js';
+import { InstanceSet } from './vegetation.js';
+import { layerY } from './ground.js';
+
+// ---------------------------------------------------------------- grass density mask (R8, ~1.35 m/px)
+const MASK_DENSITY = { grass: 255, park: 255, wood: 120, lot: 150, pitch: 190, parking: 0, plaza: 0, water: 0, pool: 0, fountain: 0, sand: 0, dirt: 30, court: 0, track: 0 };
+
+function buildMask(data, footprints) {
+  const [bx0, bz0, bx1, bz1] = data.bounds;
+  const N = 2048;
+  const size = Math.max(bx1 - bx0, bz1 - bz0) + 120;
+  const x0 = (bx0 + bx1) / 2 - size / 2, z0 = (bz0 + bz1) / 2 - size / 2;
+  const k = N / size;
+  const m = new Uint8Array(N * N).fill(205); // base lawn
+  const xs = [];
+  // even-odd scanline fill of a set of rings with value v
+  const fill = (rings, v) => {
+    let minZ = Infinity, maxZ = -Infinity;
+    for (const r of rings) for (let i = 1; i < r.length; i += 2) { if (r[i] < minZ) minZ = r[i]; if (r[i] > maxZ) maxZ = r[i]; }
+    const j0 = Math.max(0, Math.floor((minZ - z0) * k)), j1 = Math.min(N - 1, Math.ceil((maxZ - z0) * k));
+    for (let j = j0; j <= j1; j++) {
+      const z = z0 + (j + 0.5) / k;
+      xs.length = 0;
+      for (const r of rings) {
+        const n = r.length;
+        for (let i = 0, q = n - 2; i < n; q = i, i += 2) {
+          const za = r[q + 1], zb = r[i + 1];
+          if ((za > z) !== (zb > z)) xs.push(r[q] + ((z - za) / (zb - za)) * (r[i] - r[q]));
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let t = 0; t + 1 < xs.length; t += 2) {
+        const ia = Math.max(0, Math.ceil((xs[t] - x0) * k - 0.5)), ib = Math.min(N - 1, Math.floor((xs[t + 1] - x0) * k - 0.5));
+        const row = j * N;
+        for (let i = ia; i <= ib; i++) m[row + i] = v;
+      }
+    }
+  };
+  for (const a of data.areas) {
+    const v = MASK_DENSITY[a.t];
+    if (v === undefined) continue;
+    fill([a.p, ...(a.holes || [])], v);
+  }
+  for (const f of footprints) fill([f.p, ...(f.holes || [])], 0);
+  // clear ways (all roads/paths/rails) with a small margin
+  const clearSeg = (ax, az, bx, bz, r) => {
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - x0) * k)), i1 = Math.min(N - 1, Math.ceil((Math.max(ax, bx) + r - x0) * k));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - z0) * k)), j1 = Math.min(N - 1, Math.ceil((Math.max(az, bz) + r - z0) * k));
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, r2 = r * r;
+    for (let j = j0; j <= j1; j++) {
+      const z = z0 + (j + 0.5) / k;
+      for (let i = i0; i <= i1; i++) {
+        const x = x0 + (i + 0.5) / k;
+        let t = ((x - ax) * dx + (z - az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = ax + dx * t - x, qz = az + dz * t - z;
+        if (qx * qx + qz * qz < r2) m[j * N + i] = 0;
+      }
+    }
+  };
+  for (const r of data.roads) {
+    const w = Math.min(r.w || 3, r.t === 'footway' && r.fw === 'crossing' ? 4 : 24);
+    for (let i = 0; i < r.p.length / 2 - 1; i++) clearSeg(r.p[2 * i], r.p[2 * i + 1], r.p[2 * i + 2], r.p[2 * i + 3], w / 2 + 0.5);
+  }
+  for (const rl of data.rails || []) for (let i = 0; i < rl.length / 2 - 1; i++) clearSeg(rl[2 * i], rl[2 * i + 1], rl[2 * i + 2], rl[2 * i + 3], 2.2);
+  const t = new THREE.DataTexture(m, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return { tex: t, x0, z0, size };
+}
+
+// one tuft = 7 thin triangular blades (normalised height 1), vertex colour = base->tip gradient
+function tuftGeo() {
+  const r = rng(0.3131);
+  const pos = [], col = [];
+  for (let b = 0; b < 10; b++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.16;
+    const cx = Math.cos(a) * d, cz = Math.sin(a) * d;
+    const ba = r() * Math.PI, w = 0.022 + r() * 0.014;
+    const lx = Math.cos(ba) * w, lz = Math.sin(ba) * w;
+    const lean = (r() - 0.5) * 0.25, la = r() * Math.PI * 2;
+    const h = 0.7 + r() * 0.3;
+    pos.push(cx - lx, 0, cz - lz, cx + lx, 0, cz + lz, cx + Math.cos(la) * lean, h, cz + Math.sin(la) * lean);
+    col.push(0.5, 0.5, 0.5, 0.55, 0.55, 0.55, 1, 1, 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  return g;
+}
+
+function buildGrass(ctx, parent, mask, tex) {
+  const detail = ctx.quality.detail || 'high';
+  if (detail === 'low') return null;
+  const hi = detail === 'high';
+  const N = Math.round((hi ? 26000 : 12000) * Math.max(0.4, ctx.quality.treeDensity ?? 1));
+  const R = hi ? 45 : 34, S = 2 * R;
+  const geo = tuftGeo();
+  const off = new Float32Array(N * 3);
+  const r = rng(0.98765);
+  // jittered grid so coverage is even
+  const side = Math.ceil(Math.sqrt(N)), cell = S / side;
+  for (let i = 0; i < N; i++) {
+    const gx = i % side, gz = Math.floor(i / side);
+    off[3 * i] = (gx + r()) * cell; off[3 * i + 1] = (gz + r()) * cell; off[3 * i + 2] = r();
+  }
+  geo.setAttribute('iOff', new THREE.InstancedBufferAttribute(off, 3));
+  const uCenter = { value: new THREE.Vector2() };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  patch(mat, {
+    key: 'world-grass-v1', world: true, clouds: true,
+    uniforms: {
+      uTime: ctx.uniforms.uTime, uSnow: ctx.uniforms.uSnow, uCenter, uS: { value: S }, uR: { value: R },
+      tMask: { value: mask.tex }, uMaskXf: { value: new THREE.Vector3(mask.x0, mask.z0, 1 / mask.size) },
+      tMacroG: { value: tex.macro }, uGY: { value: layerY(3) },
+    },
+    vertexPars: `uniform float uTime; uniform float uSnow; uniform vec2 uCenter; uniform float uS; uniform float uR;
+      uniform sampler2D tMask; uniform vec3 uMaskXf; uniform sampler2D tMacroG; uniform float uGY; attribute vec3 iOff;
+      varying float vTip;`,
+    vBegin: `
+      transformed = p_ + vec3(wxz_.x, uGY, wxz_.y);
+      vTip = py_;
+    `,
+    vert: {
+      color_vertex: {
+        replace: `
+      vec2 org_ = uCenter - 0.5 * uS;
+      vec2 wxz_ = org_ + mod(iOff.xy - org_, uS);
+      float dens_ = texture2D(tMask, (wxz_ - uMaskXf.xy) * uMaskXf.z).r;
+      float dist_ = length(wxz_ - uCenter);
+      float fade_ = 1.0 - smoothstep(uR * 0.6, uR, dist_);
+      float keep_ = step(iOff.z, dens_ * 0.98) * fade_;
+      float rnd_ = fract(iOff.z * 91.7);
+      float hgt_ = (0.09 + 0.12 * fract(iOff.z * 13.1)) * keep_ * (1.0 - 0.8 * uSnow);
+      float ang_ = iOff.z * 37.0;
+      float ca_ = cos(ang_), sa_ = sin(ang_);
+      float sc_ = (0.8 + 0.5 * rnd_) * keep_;
+      vec3 p_ = vec3(position.x * sc_, position.y * hgt_, position.z * sc_);
+      p_.xz = vec2(ca_ * p_.x - sa_ * p_.z, sa_ * p_.x + ca_ * p_.z);
+      float py_ = position.y;
+      float wv_ = sin(uTime * 1.9 + wxz_.x * 0.35 + wxz_.y * 0.21) + 0.5 * sin(uTime * 3.7 + wxz_.x * 1.3);
+      p_.x += wv_ * 0.045 * py_ * py_ * keep_ * (1.0 - uSnow);
+      p_.z += cos(uTime * 1.5 + wxz_.y * 0.3) * 0.03 * py_ * py_ * keep_ * (1.0 - uSnow);
+          vec3 mc_ = texture2D(tMacroG, wxz_ / 260.0).rgb;
+          vec3 gc_ = mix(vec3(0.045, 0.07, 0.02), vec3(0.085, 0.115, 0.03), rnd_);
+          gc_ *= mix(0.75, 1.15, mc_.r);
+          gc_ = mix(gc_, gc_ * vec3(1.6, 1.25, 0.8), smoothstep(0.55, 0.8, texture2D(tMacroG, wxz_ / 61.0).g) * 0.6);
+          vColor = color * gc_ * 1.9;
+          float fl_ = fract(iOff.z * 517.3);
+          if (fl_ < 0.035 && position.y > 0.6) vColor = fl_ < 0.012 ? vec3(0.9, 0.88, 0.8) : (fl_ < 0.024 ? vec3(0.85, 0.7, 0.12) : vec3(0.55, 0.3, 0.6));
+          else if (fl_ < 0.09) vColor *= vec3(0.75, 1.05, 0.8); // clover tone
+          vColor = mix(vColor, vec3(0.88, 0.9, 0.95), uSnow * 0.85);
+        `,
+      },
+    },
+    fragmentPars: 'varying float vTip;',
+    frag: {
+      normal_fragment_maps: { after: 'normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz + normal * 0.15);' },
+      roughnessmap_fragment: { after: 'roughnessFactor = 0.85;' },
+    },
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, N);
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.name = 'world-grass';
+  parent.add(mesh);
+  return { mesh, uCenter, count: N };
+}
+
+// ---------------------------------------------------------------- fallen leaves
+function buildLeaves(ctx, parent, helpers) {
+  const detail = ctx.quality.detail || 'high';
+  if (detail === 'low') return null;
+  const cap = detail === 'high' ? 30000 : 12000;
+  const g = new THREE.PlaneGeometry(0.14, 0.09);
+  g.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+  patch(mat, {
+    key: 'world-leaf-v1', world: true, clouds: true,
+    uniforms: { uSnow: ctx.uniforms.uSnow },
+    vertexPars: 'varying vec2 vLUv;',
+    vBegin: 'vLUv = uv;',
+    fragmentPars: 'uniform float uSnow; varying vec2 vLUv;',
+    frag: {
+      color_fragment: {
+        after: `
+          vec2 q_ = (vLUv - 0.5) * vec2(2.0, 2.0);
+          float e_ = length(q_ * vec2(1.0, 1.25 + 0.3 * abs(q_.x)));
+          if (e_ > 1.0) discard;
+          diffuseColor.rgb *= 0.85 + 0.25 * (1.0 - e_) - 0.25 * step(abs(q_.y), 0.06);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96), uSnow * 0.9);
+        `,
+      },
+    },
+  });
+  const set = new InstanceSet(g, null, mat, cap);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+  const c = new THREE.Color();
+  const PAL = ['#8a4a1c', '#a8611f', '#6e3a1a', '#b3832e', '#7a2a1a', '#5a4026', '#9b7a3a', '#4f5a2a'];
+  const T = ctx.data.trees;
+  const y = layerY(4.5);
+  for (let i = 0; i < T.length / 2 && set.n < cap; i++) {
+    const tx = T[2 * i], tz = T[2 * i + 1];
+    const r = rng(hash2(tx * 1.7, tz * 0.9));
+    const n = 3 + Math.floor(r() * 6);
+    for (let k = 0; k < n; k++) {
+      const a = r() * 6.283, d = 0.4 + Math.pow(r(), 0.7) * 3.8;
+      const x = tx + Math.cos(a) * d, z = tz + Math.sin(a) * d;
+      if (helpers.onAnyWay(x, z, 0) || helpers.inBuilding(x, z)) continue;
+      p.set(x, y + r() * 0.01, z);
+      e.set((r() - 0.5) * 0.4, r() * 6.283, (r() - 0.5) * 0.4);
+      q.setFromEuler(e);
+      s.setScalar(0.7 + r() * 0.7);
+      m4.compose(p, q, s);
+      c.set(PAL[Math.floor(r() * PAL.length)]);
+      set.add(m4, c, x, z);
+    }
+  }
+  set.finalize(parent, false);
+  return set;
+}
+
+// ---------------------------------------------------------------- birds
+function birdGeo() {
+  // two wing triangles + small body; aWing = |x| (flap weight)
+  const pos = [
+    0, 0, 0, -0.55, 0.02, -0.12, -0.1, 0, -0.18, // left wing (z neg side)
+    0, 0, 0, -0.1, 0, 0.18, -0.55, 0.02, 0.12,
+  ];
+  // wings along z, body along x; flap by moving |z| tips up/down
+  const P = [
+    0.25, 0, 0, -0.2, 0, -0.05, -0.2, 0, 0.05, // body
+    0.05, 0, 0, -0.15, 0, 0, -0.08, 0.03, -0.55, // left wing
+    0.05, 0, 0, -0.08, 0.03, 0.55, -0.15, 0, 0, // right wing
+  ];
+  void pos;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildBirds(ctx, parent) {
+  const detail = ctx.quality.detail || 'high';
+  if (detail === 'low') return null;
+  const lmk = ctx.data.landmarks || {};
+  const centers = [
+    lmk.purdueMall ? [lmk.purdueMall.x, lmk.purdueMall.z] : [-2, -125],
+    [-26, 186], // Memorial Mall
+  ];
+  const per = detail === 'high' ? 14 : 8;
+  const n = centers.length * per;
+  const mat = new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.9, side: THREE.DoubleSide });
+  patch(mat, {
+    key: 'world-bird-v1',
+    uniforms: { uTime: ctx.uniforms.uTime },
+    vertexPars: 'uniform float uTime;',
+    vBegin: `
+      #ifdef USE_INSTANCING
+        float bph_ = instanceMatrix[3][0] * 1.7 + instanceMatrix[3][2] * 2.3;
+      #else
+        float bph_ = 0.0;
+      #endif
+      transformed.y += sin(uTime * 9.0 + bph_) * 0.45 * abs(position.z);
+    `,
+  });
+  const im = new THREE.InstancedMesh(birdGeo(), mat, n);
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  im.frustumCulled = false;
+  parent.add(im);
+  const r = rng(0.2468);
+  const birds = [];
+  for (let f = 0; f < centers.length; f++) {
+    const R = 55 + r() * 30, H = 32 + r() * 15, w = (r() < 0.5 ? 1 : -1) * (0.11 + r() * 0.05);
+    for (let i = 0; i < per; i++) birds.push({ f, cx: centers[f][0], cz: centers[f][1], R, H, w, ph: r() * 0.8, dr: (r() - 0.5) * 9, dh: (r() - 0.5) * 5, s: 1.3 + r() * 0.5, j: r() * 6.28 });
+  }
+  const M = im.instanceMatrix.array;
+  return {
+    mesh: im,
+    update(env) {
+      const t = env.elapsed ?? ctx.uniforms.uTime.value;
+      const vis = (env.night ?? 0) < 0.55 && env.weather !== 'rain' && env.weather !== 'snow' && env.weather !== 'storm';
+      im.visible = vis;
+      if (!vis) return;
+      for (let i = 0; i < birds.length; i++) {
+        const b = birds[i];
+        const a = b.w * t + b.ph + Math.sin(t * 0.21 + b.f) * 0.4;
+        const rr = b.R + b.dr + Math.sin(t * 0.37 + b.j) * 6;
+        const x = b.cx + Math.cos(a) * rr, z = b.cz + Math.sin(a) * rr;
+        const y = b.H + b.dh + Math.sin(t * 0.5 + b.j) * 3;
+        // heading = tangent of the circle
+        const dx = -Math.sin(a) * Math.sign(b.w), dz = Math.cos(a) * Math.sign(b.w);
+        const s = b.s;
+        const o = i * 16;
+        M[o] = dx * s; M[o + 1] = 0; M[o + 2] = dz * s; M[o + 3] = 0;
+        M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 7] = 0;
+        M[o + 8] = -dz * s; M[o + 9] = 0; M[o + 10] = dx * s; M[o + 11] = 0;
+        M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
+      }
+      im.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+// ---------------------------------------------------------------- main
+export function buildNature(ctx, parent, helpers) {
+  const detail = ctx.quality.detail || 'high';
+  const mask = detail === 'low' ? null : buildMask(ctx.data, helpers.footprints);
+  const grass = mask ? buildGrass(ctx, parent, mask, helpers.textures) : null;
+  const leaves = buildLeaves(ctx, parent, helpers);
+  const birds = buildBirds(ctx, parent);
+  let lx = Infinity, lz = Infinity, timer = 0;
+  return {
+    grass: grass ? grass.count : 0, leaves: leaves ? leaves.n : 0, birds: birds ? birds.mesh.count : 0,
+    update(dt, env, force = false) {
+      const p = env.player;
+      const px = p ? p.x : 0, pz = p ? p.z : 0;
+      if (grass) grass.uCenter.value.set(px, pz);
+      timer += dt;
+      if (leaves && (force || (px - lx) ** 2 + (pz - lz) ** 2 > 100 || timer > 3)) {
+        lx = px; lz = pz; timer = 0;
+        leaves.update(px, pz, detail === 'high' ? 110 : 70, 0);
+      }
+      if (birds) birds.update(env);
+    },
+  };
+}

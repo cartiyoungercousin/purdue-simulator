@@ -77,9 +77,9 @@ export class WeatherFX {
   setTarget(kind, cloud = null) {
     const t = this.target;
     t.kind = kind;
-    t.cover = cloud ?? ({ clear: 0.22, cloudy: 0.75, rain: 0.95, snow: 0.95, fog: 0.8 }[kind] ?? 0.3);
-    t.overcast = { clear: 0, cloudy: 0.25, rain: 0.85, snow: 0.75, fog: 0.7 }[kind] ?? 0;
-    t.intensity = kind === 'rain' || kind === 'snow' ? 1 : 0;
+    t.cover = cloud ?? ({ clear: 0.22, cloudy: 0.75, rain: 0.95, storm: 1, snow: 0.95, fog: 0.8 }[kind] ?? 0.3);
+    t.overcast = { clear: 0, cloudy: 0.25, rain: 0.85, storm: 0.95, snow: 0.75, fog: 0.7 }[kind] ?? 0;
+    t.intensity = kind === 'rain' || kind === 'snow' || kind === 'storm' ? 1 : 0;
   }
 
   update(dt, env) {
@@ -90,7 +90,7 @@ export class WeatherFX {
     else s.intensity += (t.intensity - s.intensity) * k;
     const u = this.ctx.uniforms;
     // wetness builds during rain and dries slowly; snow accumulates while snowing
-    if (s.kind === 'rain') u.uWet.value = Math.min(1, u.uWet.value + dt * 0.05 * s.intensity);
+    if (s.kind === 'rain' || s.kind === 'storm') u.uWet.value = Math.min(1, u.uWet.value + dt * 0.05 * s.intensity);
     else u.uWet.value = Math.max(0, u.uWet.value - dt * 0.004);
     if (s.kind === 'snow') u.uSnow.value = Math.min(1, u.uSnow.value + dt * 0.012 * s.intensity);
     else u.uSnow.value = Math.max(0, u.uSnow.value - dt * 0.003);
@@ -98,7 +98,21 @@ export class WeatherFX {
 
     const cam = env.camera.position;
     const light = 0.25 + 0.75 * (1 - env.night);
-    const rain = s.kind === 'rain' ? s.intensity : 0;
+    const rain = s.kind === 'rain' ? s.intensity : s.kind === 'storm' ? Math.min(1, s.intensity * 1.25) : 0;
+    // lightning: random bolts during storms; flash decays quickly with a flicker
+    this.flash = Math.max(0, (this.flash || 0) - dt * 3.2);
+    if (s.kind === 'storm' && s.intensity > 0.5) {
+      this._bolt = (this._bolt ?? 6) - dt;
+      if (this._bolt <= 0) {
+        this._bolt = 4 + Math.random() * 11;
+        this.flash = 1;
+        this._flicker = Math.random() < 0.6 ? 0.18 : 0;
+        const dist = 0.4 + Math.random() * 2.6; // km -> thunder delay ~ 3 s/km
+        this.onLightning?.(dist * 2.9, Math.max(0.25, 1 - dist / 3.2));
+      }
+      if (this._flicker && this.flash < 0.55) { this.flash = 0.9; this._flicker = 0; }
+    }
+    s.flash = this.flash;
     const snow = s.kind === 'snow' ? s.intensity : 0;
     this.rain.visible = rain > 0.01;
     this.snow.visible = snow > 0.01;

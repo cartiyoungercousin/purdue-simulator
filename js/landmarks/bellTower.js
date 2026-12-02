@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import {
   Merger, mat, brickTextures, limestoneTex, paverTex, noiseBump, canvasTex, lathe, flat, goldMat,
-  bronzeMat, groundMat, polarRing, makeNightList, toWorld,
+  bronzeMat, groundMat, polarRing, makeNightList, toWorld, addPatch, addWeather, soldierTex, haloTex, plaqueTextures,
+  fbm3,
 } from './_sharedA.js';
 
 const S = 5.6, HALF = S / 2;         // tower side
@@ -115,18 +116,28 @@ function medallionTex() {
 }
 
 /** Adds a night "uplight" glow to facade materials (brighter at the foot and the crown). */
-function addUplight(material, ctx, color) {
-  const uCol = { value: new THREE.Color(color) };
-  material.onBeforeCompile = (sh) => {
+function addUplight(material, ctx, color, strength = 1) {
+  const uCol = { value: new THREE.Color(color).multiplyScalar(strength) };
+  return addPatch(material, 'btUpB', (sh) => {
     sh.uniforms.uNight = ctx.uniforms.uNight; sh.uniforms.uUpCol = uCol;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUpY;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvUpY = transformed.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUpY;\nuniform float uNight;\nuniform vec3 uUpCol;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vUpP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvUpP = transformed;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vUpP;\nuniform float uNight;\nuniform vec3 uUpCol;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * uUpCol * uNight * (0.6 * exp(-vUpY * 0.075) + 0.45 * smoothstep(32.0, 46.0, vUpY) + 0.07);`);
-  };
-  material.customProgramCacheKey = () => 'btUplightA';
-  return material;
+      {
+        float y = vUpP.y;
+        float side = min(abs(vUpP.x), abs(vUpP.z));          // 0 at a face centre, 2.8 at a corner
+        float outer = max(abs(vUpP.x), abs(vUpP.z));
+        float corner = smoothstep(0.7, 2.7, side);            // in-ground uplights hug the corners
+        float centre = 1.0 - smoothstep(0.2, 1.7, side);      // plaza-edge floods wash the face centres
+        float wash = (1.0 * corner + 0.6 * centre) * exp(-y * 0.07) + 0.12 * exp(-y * 0.02);
+        float hot = 1.3 * corner * exp(-y * 0.55);            // bright pool just above the fixtures
+        float crown = 0.55 * smoothstep(31.0, 46.5, y);
+        float belfry = smoothstep(39.4, 40.2, y) * (1.0 - smoothstep(45.0, 45.5, y)) * (1.0 - smoothstep(1.75, 2.35, outer));
+        float onTower = 1.0 - smoothstep(3.3, 3.7, outer);   // only the tower itself, not plaza benches/planters
+        totalEmissiveRadiance += diffuseColor.rgb * uUpCol * uNight * onTower * (wash + hot + crown + 1.6 * belfry + 0.04);
+      }`);
+  });
 }
 
 export function build(ctx, lm) {
@@ -169,6 +180,19 @@ export function build(ctx, lm) {
     M.box('brick', PP, SHH, PP, sx * (HALF - PP / 2), SH0 + SHH / 2, sz * (HALF - PP / 2), 0, BS);
   }
   M.box('lime', S + 0.08, 0.3, S + 0.08, 0, 20.1, 0, 0, LS);                 // mid band
+  // soldier courses (bricks on end) as projecting belts, and pier corbelling under the clock stage / cornice
+  M.box('soldier', S + 0.04, 0.225, S + 0.04, 0, 8.68, 0, 0, BS);
+  M.box('soldier', S + 0.04, 0.225, S + 0.04, 0, 19.8, 0, 0, BS);
+  M.box('soldier', S + 0.04, 0.225, S + 0.04, 0, 20.42, 0, 0, BS);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const cx = sx * (HALF - PP / 2), cz = sz * (HALF - PP / 2);
+    M.box('soldier', PP + 0.05, 0.225, PP + 0.05, cx, SH1 - 0.42, cz, 0, BS);
+    M.box('brick', PP + 0.1, 0.12, PP + 0.1, cx, SH1 - 0.25, cz, 0, BS);
+    M.box('brick', PP + 0.16, 0.1, PP + 0.16, cx, SH1 - 0.1, cz, 0, BS);
+    M.box('brick', PP + 0.08, 0.12, PP + 0.08, cx, 38.96, cz, 0, BS);
+    M.box('brick', PP + 0.14, 0.12, PP + 0.14, cx, 39.08, cz, 0, BS);
+    M.box('soldier', PP + 0.05, 0.225, PP + 0.05, cx, 44.95, cz, 0, BS);
+  }
   const FZ = HALF - INSET;                                                    // field plane
   for (const psi of FACES) {
     for (const [y0, y1] of [[9.2, 18.9], [21.7, 31.0]]) {
@@ -182,7 +206,9 @@ export function build(ctx, lm) {
     }
     // diamond medallions between slot and clock
     M.add('lime', new THREE.BoxGeometry(0.46, 0.46, 0.08), faceM(psi, 0, 32.15, FZ + 0.03, 0, 0, Math.PI / 4), LS);
-    M.add('lime', new THREE.BoxGeometry(0.34, 0.34, 0.08), faceM(psi, 0, 7.9, FZ + 0.03, 0, 0, Math.PI / 4), LS);
+    M.add('lime', new THREE.BoxGeometry(2.78, 0.66, 0.1), faceM(psi, 0, 7.82, FZ + 0.05), LS);
+    M.add('lime', new THREE.BoxGeometry(2.9, 0.08, 0.14), faceM(psi, 0, 7.45, FZ + 0.07), LS);
+    M.add('carved', new THREE.PlaneGeometry(2.6, 0.5), faceM(psi, 0, 7.84, FZ + 0.102), 'keep');
     // corbel table
     for (let i = 0; i < 7; i++) {
       const x = -1.35 + i * 0.45;
@@ -236,7 +262,10 @@ export function build(ctx, lm) {
   // bell frame
   M.box('steel', S - 1.3, 0.2, 0.18, 0, 43.75, 0.45, 0, 1);
   M.box('steel', S - 1.3, 0.2, 0.18, 0, 43.75, -0.45, 0, 1);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) M.box('steel', 0.16, BF1 - BF0 - 0.1, 0.16, sx * 1.6, (BF0 + BF1) / 2, sz * 0.45, 0, 1);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    M.box('steel', 0.16, BF1 - BF0 - 0.1, 0.16, sx * 1.6, (BF0 + BF1) / 2, sz * 0.45, 0, 1);
+    M.add('bulb', new THREE.SphereGeometry(0.07, 8, 6), mat(sx * 1.6, 44.75, sz * 0.62), 'keep');
+  }
   const bellProfile = (s) => lathe([0.001, 0, 0.56, 0, 0.6, 0.06, 0.52, 0.18, 0.4, 0.45, 0.33, 0.8, 0.31, 0.98, 0.22, 1.08, 0.08, 1.12, 0.001, 1.13].map((v) => v * s), 24);
   for (const sx of [-1, 1]) {
     M.add('bellSmall', bellProfile(0.5), mat(sx * 1.05, 42.55, 0), 'keep');
@@ -264,7 +293,19 @@ export function build(ctx, lm) {
   const ap = new THREE.PlaneGeometry(S + 1.6, S + 1.6).rotateX(-Math.PI / 2).translate(0, 0.04, 0);
   M.add('apron', ap, null, 1.2);
   M.add('medal', new THREE.CircleGeometry(1.42, 48).rotateX(-Math.PI / 2).translate(0, 0.05, 0), null, 'keep');
-  const benches = [];
+  // paving pattern: two limestone rings and eight radial bands
+  M.add('apron', polarRing(3.75, 3.95, 72, 1.2, 0.036), null, 'keep');
+  M.add('apron', polarRing(6.35, 6.55, 72, 1.2, 0.036), null, 'keep');
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4, r0 = 3.95, r1 = PR - 0.4, rm = (r0 + r1) / 2;
+    M.add('apron', new THREE.PlaneGeometry(r1 - r0, k % 2 ? 0.22 : 0.32).rotateX(-Math.PI / 2), mat(Math.cos(a) * rm, 0.037, Math.sin(a) * rm, 0, -a, 0), 1.2);
+  }
+  // bronze dedication plaques on the outer faces of the base piers
+  for (const psi of FACES) {
+    M.add('bronzeP', new THREE.BoxGeometry(0.66, 0.86, 0.03), faceM(psi, -(HALF - T / 2), 1.42, HALF + 0.015), 0.6);
+    M.add('plaqueB', new THREE.PlaneGeometry(0.58, 0.78), faceM(psi, -(HALF - T / 2), 1.42, HALF + 0.032), 'keep');
+  }
+  const benches = [], planters = [];
   for (let i = 0; i < 4; i++) {
     const ang = Math.PI / 4 + (i * Math.PI) / 2, r = 7.4;
     const bx = Math.cos(ang) * r, bz = Math.sin(ang) * r, ry = -ang + Math.PI / 2;
@@ -272,6 +313,33 @@ export function build(ctx, lm) {
     bm(0, 0.43, 0, 2.2, 0.1, 0.55); bm(0, 0.47, 0, 2.1, 0.03, 0.5);
     bm(-0.8, 0.2, 0, 0.18, 0.4, 0.45); bm(0.8, 0.2, 0, 0.18, 0.4, 0.45);
     benches.push([bx, bz, ry]);
+    // planters with low shrubs flanking each bench
+    for (const da of [-0.32, 0.32]) {
+      const pa = ang + da, px = Math.cos(pa) * 7.55, pz = Math.sin(pa) * 7.55;
+      M.add('lime', flat(lathe([0.001, 0, 0.62, 0, 0.62, 0.05, 0.56, 0.08, 0.56, 0.48, 0.64, 0.52, 0.64, 0.58, 0.5, 0.58, 0.5, 0.5, 0.001, 0.5], 8, Math.PI / 8)), mat(px, 0, pz), 1.2);
+      M.add('soil', new THREE.CircleGeometry(0.5, 8, Math.PI / 8).rotateX(-Math.PI / 2), mat(px, 0.52, pz), 1);
+      for (let k = 0; k < 3; k++) {
+        const sa = k * 2.1 + i, sr = k ? 0.22 : 0.0, ss = k ? 0.27 : 0.36;
+        const sg = new THREE.IcosahedronGeometry(ss, 1), sp = sg.attributes.position;
+        for (let v = 0; v < sp.count; v++) {
+          const x = sp.getX(v), y = sp.getY(v), z = sp.getZ(v), nn = 0.75 + 0.5 * fbm3(x * 4 + px, y * 4 + k, z * 4 + pz, 2);
+          sp.setXYZ(v, x * nn, Math.max(y * nn * 0.8, -0.05), z * nn);
+        }
+        M.add('shrub', flat(sg), mat(px + Math.cos(sa) * sr, 0.56 + ss * 0.45, pz + Math.sin(sa) * sr), 0.8);
+      }
+      planters.push([px, pz]);
+    }
+    // plaza-edge floodlight aimed up at the face centre
+    {
+      const fa = ang + 0.62, fx = Math.cos(fa) * 9.3, fz = Math.sin(fa) * 9.3;
+      const yaw = Math.atan2(-fx, -fz);
+      const base = mat(fx, 0, fz, 0, yaw, 0);
+      M.add('steel', new THREE.CylinderGeometry(0.06, 0.08, 0.38, 8), base.clone().multiply(mat(0, 0.19, 0)), 1);
+      const head = base.clone().multiply(mat(0, 0.42, 0, -0.75, 0, 0));
+      M.add('steel', new THREE.BoxGeometry(0.32, 0.24, 0.26), head.clone(), 1);
+      M.add('steel', new THREE.BoxGeometry(0.36, 0.03, 0.12), head.clone().multiply(mat(0, 0.13, 0.12)), 1);
+      M.add('lens', new THREE.PlaneGeometry(0.26, 0.18), head.clone().multiply(mat(0, 0, 0.131)), 'keep');
+    }
     // ground uplight fixture aimed at the tower corner
     const ux = Math.cos(ang) * 4.6, uz = Math.sin(ang) * 4.6;
     M.add('steel', new THREE.CylinderGeometry(0.16, 0.18, 0.14, 12), mat(ux, 0.07, uz), 1);
@@ -279,25 +347,49 @@ export function build(ctx, lm) {
   }
 
   // ---------------- materials
-  const brick = addUplight(new THREE.MeshStandardMaterial({ map: bk.map, bumpMap: bk.bump, bumpScale: 1.2, roughness: 0.88, color: 0xffffff }), ctx, 0xffcf9a);
-  const lime = addUplight(new THREE.MeshStandardMaterial({ map: limestoneTex(true), bumpMap: noiseBump('lime'), bumpScale: 0.4, roughness: 0.78, color: 0xfffaf0 }), ctx, 0xffd9a8);
+  const wx = (m, o) => addWeather(m, ctx, o);
+  const brick = wx(addUplight(new THREE.MeshStandardMaterial({ map: bk.map, bumpMap: bk.bump, bumpScale: 1.2, roughness: 0.88, color: 0xffffff }), ctx, 0xffc98f), { wet: 0.4 });
+  const lime = wx(addUplight(new THREE.MeshStandardMaterial({ map: limestoneTex(true), bumpMap: noiseBump('lime'), bumpScale: 0.4, roughness: 0.78, color: 0xfffaf0 }), ctx, 0xffd9a8, 0.85), { wet: 0.5 });
+  const soldier = wx(addUplight(new THREE.MeshStandardMaterial({ map: soldierTex(), bumpMap: bk.bump, bumpScale: 0.8, roughness: 0.86 }), ctx, 0xffc98f), { wet: 0.4 });
+  const carvedT = plaqueTextures('btCarved', 1024, 200, [{ text: 'PURDUE UNIVERSITY', font: 'bold 120px "Trajan Pro", Georgia, "Times New Roman", serif', y: 0.54 }]);
+  const carved = wx(addUplight(new THREE.MeshStandardMaterial({ map: carvedT.map, bumpMap: carvedT.bump, bumpScale: 3, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), ctx, 0xffd9a8, 0.85), { wet: 0.5, snow: 0 });
+  const plaqT = plaqueTextures('btBronze', 400, 540, [
+    { text: 'PURDUE', font: 'bold 70px Georgia, serif', y: 0.2 }, { text: 'BELL TOWER', font: 'bold 52px Georgia, serif', y: 0.33 },
+    { text: '\u2014 \u2726 \u2014', font: '34px Georgia, serif', y: 0.46 }, { text: 'DEDICATED', font: '34px Georgia, serif', y: 0.6 },
+    { text: '1995', font: 'bold 64px Georgia, serif', y: 0.72 }, { text: 'PURDUE UNIVERSITY', font: '28px Georgia, serif', y: 0.86 },
+  ], { stone: false });
   const vault = addUplight(new THREE.MeshStandardMaterial({ map: limestoneTex(true), roughness: 0.8, color: 0xf2eadb, side: THREE.DoubleSide }), ctx, 0xffd9a8);
-  const capMat = new THREE.MeshStandardMaterial({ map: limestoneTex(false), roughness: 0.7, color: 0xd9d1bf });
+  const capMat = wx(new THREE.MeshStandardMaterial({ map: limestoneTex(false), roughness: 0.7, color: 0xd9d1bf }), { wet: 0.45 });
   const clockMap = clockFaceTex();
   const clock = night.add(new THREE.MeshStandardMaterial({ map: clockMap, emissiveMap: clockMap, emissive: 0xfff1cc, roughness: 0.5 }), 0.0, 1.5);
   const lens = night.add(new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xffd7a0, roughness: 0.3 }), 0.0, 3.0);
+  const bulb = night.add(new THREE.MeshStandardMaterial({ color: 0x555045, emissive: 0xffc77a, roughness: 0.3 }), 0.0, 4.0);
+  const dark = night.add(new THREE.MeshStandardMaterial({ color: 0x1a1512, roughness: 0.95, emissive: 0x6a3c12 }), 0.0, 0.9);
+  const bells = night.add(bronzeMat(false), 0, 0.35);
+  bells.emissive.set(0x9a5a1c);
   const mats = {
-    brick, lime, vault, cap: capMat, clock, lens,
-    gold: goldMat(),
+    brick, lime, vault, cap: capMat, clock, lens, soldier, carved, bulb,
+    gold: wx(goldMat(), { wet: 0.05 }),
+    bronzeP: wx(bronzeMat(true), { wet: 0.15, snow: 0 }),
+    plaqueB: new THREE.MeshStandardMaterial({ map: plaqT.map, bumpMap: plaqT.bump, bumpScale: 2, metalness: 0.75, roughness: 0.38 }),
+    soil: new THREE.MeshStandardMaterial({ color: 0x2e2117, roughness: 1 }),
+    shrub: wx(new THREE.MeshStandardMaterial({ color: 0x3d5a2c, roughness: 0.85, bumpMap: noiseBump('shrub', 2), bumpScale: 3 }), { wet: 0.2 }),
     slot: new THREE.MeshStandardMaterial({ color: 0x1d1612, roughness: 0.6, metalness: 0.2 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x1a1512, roughness: 0.95 }),
+    dark,
     steel: new THREE.MeshStandardMaterial({ color: 0x2c2c2e, roughness: 0.6, metalness: 0.7 }),
-    bellSmall: bronzeMat(false),
-    paver: groundMat(paverTex('brick')),
-    apron: groundMat(limestoneTex(true), { roughness: 0.85 }),
-    medal: groundMat(medallionTex(), { roughness: 0.55, polygonOffsetUnits: -6 }),
+    bellSmall: bells,
+    paver: wx(groundMat(paverTex('brick')), { wet: 0.45 }),
+    apron: wx(groundMat(limestoneTex(true), { roughness: 0.85, polygonOffsetUnits: -7 }), { wet: 0.5 }),
+    medal: wx(groundMat(medallionTex(), { roughness: 0.55, polygonOffsetUnits: -10 }), { wet: 0.4 }),
   };
-  const { meshes } = M.build(mats, { group, noCast: ['paver', 'apron', 'medal', 'lens', 'clock'], noReceive: [] });
+  const { meshes } = M.build(mats, { group, noCast: ['paver', 'apron', 'medal', 'lens', 'clock', 'carved', 'plaqueB', 'bulb', 'soil'], noReceive: [] });
+
+  // ---------------- soft halos around the clock faces (additive, fade in at night)
+  const haloMat = new THREE.MeshBasicMaterial({ map: haloTex(), color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const HM = new Merger();
+  for (const psi of FACES) HM.add('h', new THREE.PlaneGeometry(4.4, 4.4), faceM(psi, 0, CLY, FZ + 0.22), 'keep');
+  const halo = HM.build({ h: haloMat }, { group, noCast: ['h'], noReceive: ['h'] }).meshes.h;
+  halo.renderOrder = 4;
 
   // ---------------- big bell (swings on the hour)
   const bellPivot = new THREE.Group();
@@ -352,6 +444,10 @@ export function build(ctx, lm) {
     const c = toWorld(group, bx, 0, bz);
     ctx.collide.addBox(c.x, c.z, 2.2, 0.55, ry + bry, 0, 0.48);
   }
+  for (const [px, pz] of planters) {
+    const c = toWorld(group, px, 0, pz);
+    ctx.collide.addCircle(c.x, c.z, 0.64, 0, 0.58);
+  }
   ctx.labels.add({ name: 'Purdue Bell Tower', x: lm.x, z: lm.z, r: 35 });
 
   // ---------------- update
@@ -359,6 +455,8 @@ export function build(ctx, lm) {
   function update(dt, env) {
     const n = env?.night ?? ctx.uniforms.uNight.value;
     night.update(n);
+    haloMat.opacity = 0.55 * n;
+    halo.visible = n > 0.02;
     const hour = env?.hour ?? 12;
     const minuteIdx = Math.floor(hour * 60);
     if (minuteIdx !== lastMin) { lastMin = minuteIdx; setHands(hour); }

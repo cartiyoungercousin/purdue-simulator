@@ -37,6 +37,15 @@ class Cell {
     this.queue = this._path(this.cur, ch);
     this.timer = setTimeout(() => this._step(), delay);
   }
+  /** Shows a character immediately, cancelling any flip in progress. */
+  jump(ch) {
+    clearTimeout(this.timer);
+    this.busy = false; this.queue = [];
+    this.ft.getAnimations?.().forEach((a) => a.cancel());
+    this.fb.getAnimations?.().forEach((a) => a.cancel());
+    this.cur = this.target = ch;
+    this._paint(ch);
+  }
   _path(a, b) {
     const ia = DRUM.indexOf(a), ib = DRUM.indexOf(b);
     if (ia < 0 || ib < 0) return [b];
@@ -84,14 +93,24 @@ export class Flaps {
     this.cells = Array.from({ length: n }, () => new Cell());
     for (const c of this.cells) this.el.append(c.el);
   }
-  /** Sets text (upper-cased, padded/truncated). delay ms before first cell, stagger ms per cell. */
-  set(text, { delay = 0, stagger = 24, steps = 4 } = {}) {
+  _fit(text) {
     let s = String(text ?? '').toUpperCase();
     if (s.length > this.n) s = s.slice(0, this.n);
     const pad = this.n - s.length;
     if (this.align === 'right') s = ' '.repeat(pad) + s;
     else if (this.align === 'center') s = ' '.repeat(Math.floor(pad / 2)) + s + ' '.repeat(Math.ceil(pad / 2));
     else s = s + ' '.repeat(pad);
+    return s;
+  }
+  /** Sets text instantly (no flip). */
+  jump(text) {
+    const s = this._fit(text);
+    this.text = s;
+    for (let i = 0; i < this.n; i++) this.cells[i].jump(s[i]);
+  }
+  /** Sets text (upper-cased, padded/truncated). delay ms before first cell, stagger ms per cell. */
+  set(text, { delay = 0, stagger = 24, steps = 4 } = {}) {
+    const s = this._fit(text);
     if (s === this.text) return;
     this.text = s;
     let k = 0;

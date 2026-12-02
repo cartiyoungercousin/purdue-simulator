@@ -4,7 +4,7 @@
 // a big brick fly tower at the stage end (NE, toward Hovde Hall), flat roofs with stepped parapets.
 import {
   THREE, getMats, Bucket, toLocal, toWorld, cleanPoly, orientOut, edgesOf, wallsGeo, capGeo, bandGeos, parapetGeos,
-  facadeWindows, addWindow, frameM, boxGeo, xform, customTex, textTex, updateNight, label, clipHalf, stripAlong, slabAlong, rng,
+  facadeWindows, addWindow, frameM, boxGeo, xform, customTex, textTex, updateNight, label, clipHalf, stripAlong, slabAlong, rng, weatherize,
 } from './_sharedB.js';
 
 function reliefTexture() {
@@ -84,7 +84,7 @@ export function build(ctx, lm) {
   facadeWindows(b, Pf, {
     seed: 3, bay: 3.2, margin: 0.75, minLen: 2.6, glass: 'curtain', trim: 'lime', litRatio: 0.85,
     skip: onClip,
-    floors: [{ y: 4.9, h: 5.0, w: 1.55, kind: 'round', lintel: 'none', surround: 0.18 }],
+    floors: [{ y: 4.9, h: 5.0, w: 1.55, kind: 'round', lintel: 'none', surround: 0.18, glassKey: 'curtainGrand' }],
   });
   for (const e of arcE) { // limestone pilaster at every arc vertex
     const m = frameM(e.a[0] + e.n[0] * 0.12, 0, e.a[1] + e.n[1] * 0.12, e.n[0], e.n[1]);
@@ -111,22 +111,22 @@ export function build(ctx, lm) {
     // lettering band on the curved parapet above the windows
     const QL = Qc.filter((p) => p[0] < -41);
     const tex = textTex('elliottCurve', 'ELLIOTT HALL OF MUSIC', { w: 2048, h: 96, font: 'bold 70px "Times New Roman", serif', color: '#3d3528', bg: '#d9cfb6', spacing: 22 });
-    M.elliottCurveText = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 });
+    M.elliottCurveText = weatherize(ctx, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }), { wash: 0.6 });
     if (QL.length > 2) b.add('elliottCurveText', stripAlong(QL, HF - 2.15, HF - 1.05, 0.11));
   }
 
   // ---- the two primary side facades: limestone frontispieces
   const FX0 = -4, FX1 = 16, FCX = (FX0 + FX1) / 2, FW = FX1 - FX0;
   const relief = reliefTexture();
-  M.elliottRelief = new THREE.MeshStandardMaterial({ map: relief, roughness: 0.85 });
+  M.elliottRelief = weatherize(ctx, new THREE.MeshStandardMaterial({ map: relief, roughness: 0.85 }), { wash: 0.9 });
   const txt = textTex('elliottSide', 'ELLIOTT HALL OF MUSIC', { w: 2048, h: 128, font: 'bold 92px "Times New Roman", serif', color: '#3a3226', bg: '#dcd2ba', spacing: 26 });
-  M.elliottSideText = new THREE.MeshStandardMaterial({ map: txt, roughness: 0.8 });
+  M.elliottSideText = weatherize(ctx, new THREE.MeshStandardMaterial({ map: txt, roughness: 0.8 }), { wash: 0.9 });
   const sideZ = (sgn) => { let best = 0; for (const e of edgesOf(Ph)) if (Math.sign(e.n[1]) === sgn && Math.abs(e.n[1]) > 0.95 && e.len > 20) best = e.mid[1]; return best; };
   for (const sgn of [1, -1]) {
     const zw = sideZ(sgn); const zf = zw + sgn * 0.8;
     const m = frameM(FCX, 0, zf, 0, sgn); // X along wall, Z outward
     const T = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
-    const at = (g, x, y, z) => b.add('limeSmooth', g, m.clone().multiply(T(x, y, z)));
+    const at = (g, x, y, z) => b.add('limeUplit', g, m.clone().multiply(T(x, y, z)));
     at(boxGeo(FW, 20.0, 1.0), 0, 10.0, -0.5);
     at(boxGeo(FW - 5, 0.9, 1.0), 0, 20.45, -0.5);
     at(boxGeo(FW - 11, 0.8, 1.0), 0, 21.3, -0.5);
@@ -136,7 +136,7 @@ export function build(ctx, lm) {
     for (const x of [-7.8, -2.6, 2.6, 7.8]) { at(boxGeo(0.95, 17.2, 0.3), x, 9.4, 0.15); at(boxGeo(1.15, 0.4, 0.42), x, 18.2, 0.2); }
     // tall arched windows, doors, relief panels
     for (const x of [-5.2, 0, 5.2]) {
-      addWindow(b, m, { x, y: 4.2, w: 2.7, h: 9.6, kind: 'round', glass: 'curtainLit', trim: 'limeSmooth', surround: 0.3, depth: 0.32, lintel: 'none', mullions: 2, mullKey: 'bronze' });
+      addWindow(b, m, { x, y: 4.2, w: 2.7, h: 9.6, kind: 'round', glass: 'curtainGrand', trim: 'limeSmooth', surround: 0.3, depth: 0.32, lintel: 'none', mullions: 2, mullKey: 'bronze' });
       b.add('storefrontLit', xform(new THREE.PlaneGeometry(2.3, 2.9), x, 1.15 + 1.45, 0.03), m);
       b.add('bronze', xform(boxGeo(2.6, 0.16, 0.2), x, 4.0, 0.1), m);
       b.add('bronze', xform(boxGeo(0.12, 2.9, 0.12), x, 2.6, 0.08), m);
@@ -186,7 +186,7 @@ export function build(ctx, lm) {
   b.box('metalDark', -10, HH - 0.9 + 0.6, 12, 3, 1.2, 3);
   b.box('metalDark', 12, HR - 0.9 + 0.7, 23, 4, 1.4, 2.5);
 
-  b.build(group, M, { noCast: ['curtainLit', 'curtainDim', 'sashLit', 'sashDim', 'storefrontLit', 'lamp', 'elliottRelief', 'elliottSideText', 'elliottCurveText'] });
+  b.build(group, M, { noCast: ['curtainGrand', 'curtainLit', 'curtainDim', 'sashLit', 'sashDim', 'storefrontLit', 'lamp', 'elliottRelief', 'elliottSideText', 'elliottCurveText'] });
   group.updateMatrixWorld(true);
 
   ctx.collide.addPolygon(lm.p, 0, HH);

@@ -3,7 +3,7 @@ import { h, fmtHour, wlNow, fmtClock } from './dom.js';
 import { weatherIcon } from './icons.js';
 
 // ------------------------------------------------------------------ form widgets
-function radioCards(name, options, get, set, cls = 'pu-cards') {
+export function radioCards(name, options, get, set, cls = 'pu-cards') {
   const inputs = [];
   const el = h('div', { class: cls, role: 'radiogroup' });
   for (const o of options) {
@@ -18,11 +18,11 @@ function radioCards(name, options, get, set, cls = 'pu-cards') {
   return { el, sync() { const v = get(); for (const i of inputs) i.checked = i.value === String(v); } };
 }
 
-function segmented(name, options, get, set) {
+export function segmented(name, options, get, set) {
   return radioCards(name, options, get, set, 'pu-seg');
 }
 
-function slider(label, { min, max, step, get, set, fmt }) {
+export function slider(label, { min, max, step, get, set, fmt }) {
   const val = h('span', { class: 'pu-field-val' });
   const inp = h('input', { type: 'range', class: 'pu-range', min, max, step, 'aria-label': label });
   const paint = () => {
@@ -36,14 +36,14 @@ function slider(label, { min, max, step, get, set, fmt }) {
   return { el, inp, sync() { inp.value = get(); paint(); } };
 }
 
-function toggle(label, sub, get, set) {
+export function toggle(label, sub, get, set) {
   const inp = h('input', { type: 'checkbox', role: 'switch', class: 'pu-vh', onchange: () => set(inp.checked) });
   const el = h('label', { class: 'pu-toggle' }, inp, h('span', { class: 'pu-toggle-text' }, label, sub ? h('small', { text: sub }) : null), h('span', { class: 'pu-switch', 'aria-hidden': 'true' }));
   return { el, sync() { inp.checked = !!get(); } };
 }
 
-const section = (title, ...kids) => h('section', { class: 'pu-sec' }, h('h3', { class: 'pu-sec-title' }, h('span', { text: title })), ...kids);
-const field = (label, control) => h('div', { class: 'pu-field' }, h('div', { class: 'pu-field-head' }, h('span', { class: 'pu-field-label', text: label })), control);
+export const section = (title, ...kids) => h('section', { class: 'pu-sec' }, h('h3', { class: 'pu-sec-title' }, h('span', { text: title })), ...kids);
+export const field = (label, control) => h('div', { class: 'pu-field' }, h('div', { class: 'pu-field-head' }, h('span', { class: 'pu-field-label', text: label })), control);
 
 // ------------------------------------------------------------------ settings
 export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
@@ -71,10 +71,12 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
   widgets.push(hour);
   const liveNote = h('div', { class: 'pu-live-note' }, h('span', { class: 'pu-dot' }), h('span', { class: 'pu-live-text' }));
 
-  const wx = radioCards('pu-weather', ['live', 'clear', 'cloudy', 'rain', 'snow', 'fog'].map((v) => ({
+  const wx = radioCards('pu-weather', ['live', 'clear', 'cloudy', 'rain', 'storm', 'snow', 'fog'].map((v) => ({
     value: v, label: v === 'live' ? 'Live' : v[0].toUpperCase() + v.slice(1), icon: weatherIcon(v),
-  })), () => g('weather'), st('weather'), 'pu-cards pu-cards-6 pu-cards-sm');
+  })), () => g('weather'), st('weather'), 'pu-cards pu-cards-7 pu-cards-sm');
   widgets.push(wx);
+  const speed = segmented('pu-speed', [{ value: '1', label: '1×' }, { value: '60', label: '60×' }, { value: '600', label: '600×' }], () => g('timeSpeed') ?? 1, (v) => settings.set('timeSpeed', Number(v)));
+  widgets.push(speed);
 
   const body = h('div', { class: 'pu-settings' },
     h('div', { class: 'pu-col' },
@@ -86,7 +88,7 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
         add(slider('Sensitivity', { min: 0.2, max: 3, step: 0.05, get: () => g('sensitivity'), set: st('sensitivity'), fmt: (v) => `${v.toFixed(2)}×` })),
         add(toggle('Invert Y axis', 'Push forward to look down', () => g('invertY'), st('invertY'))))),
     h('div', { class: 'pu-col' },
-      section('Time of day', field('Clock', timeSeg.el), h('div', { class: 'pu-hour-wrap' }, hour.el, liveNote)),
+      section('Time of day', field('Clock', timeSeg.el), h('div', { class: 'pu-hour-wrap' }, hour.el, liveNote), field('Time-lapse speed', speed.el)),
       section('Weather', field('Conditions', wx.el)),
       section('Interface',
         add(toggle('Minimap', 'Bottom-left site plan', () => g('showMinimap'), st('showMinimap'))),
@@ -103,6 +105,7 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
       settings.set(k, structuredClone(DEFAULTS[k]));
     }
     if (!('music' in DEFAULTS)) settings.set('music', 0.35);
+    if (!('timeSpeed' in DEFAULTS)) settings.set('timeSpeed', 1);
   };
   const actions = h('div', { class: 'pu-panel-actions' },
     h('button', { class: 'pu-btn-ghost', type: 'button', onclick: reset, text: 'Reset to defaults' }),
@@ -131,8 +134,8 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
 const KB_ROWS = [
   [['Esc', 1.25, 'MENU']],
   [['`'], ['1', 1, 'WALK'], ['2', 1, 'JET'], ['3', 1, 'GLIDE'], ['4', 1, 'BOARD'], ['5'], ['6'], ['7']],
-  [['Tab', 1.5], ['Q'], ['W', 1, 'FWD'], ['E', 1, 'USE'], ['R'], ['T', 1, 'TIME'], ['Y'], ['U'], ['I'], ['O'], ['P', 1, 'PHOTO']],
-  [['Caps', 1.75], ['A', 1, 'LEFT'], ['S', 1, 'BACK'], ['D', 1, 'RIGHT'], ['F', 1, 'FPS'], ['G'], ['H'], ['J'], ['K'], ['L']],
+  [['Tab', 1.5], ['Q'], ['W', 1, 'FWD'], ['E', 1, 'USE'], ['R', 1, 'SPAWN'], ['T', 1, 'TIME'], ['Y'], ['U'], ['I'], ['O', 1, 'SKY'], ['P', 1, 'PHOTO']],
+  [['Caps', 1.75], ['A', 1, 'LEFT'], ['S', 1, 'BACK'], ['D', 1, 'RIGHT'], ['F', 1, 'FPS'], ['G'], ['H'], ['J', 1, 'TRAVEL'], ['K'], ['L']],
   [['Shift', 2.25, 'SPRINT'], ['Z'], ['X'], ['C', 1, 'FOLLOW'], ['V', 1, 'VIEW'], ['B'], ['N'], ['M', 1, 'MAP']],
   [['Ctrl', 1.5], ['Alt', 1.25], ['Space', 6.25, 'JUMP · THRUST']],
 ];
@@ -146,6 +149,9 @@ const LEGEND = [
   [['C'], 'Camera follow', 'C', 'Toggle while flying'],
   [['P'], 'Photo mode', 'P', 'Hides HUD · free camera · scroll for FOV'],
   [['M'], 'Full campus map', 'M'],
+  [['J'], 'Destinations', 'J', 'Fast travel board'],
+  [['O'], 'Quick conditions', 'O', 'Weather · time of day · time-lapse'],
+  [['R'], 'Return to spawn', 'R', 'Back to the Bell Tower'],
   [['E'], 'Interact', 'E'],
   [['T'], 'Cycle time of day', 'T', '+1 h in fixed mode'],
   [['F'], 'Toggle FPS counter', 'F'],

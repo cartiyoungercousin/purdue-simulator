@@ -6,6 +6,7 @@ A walkable, 1:1 3D simulator of Purdue University's West Lafayette campus that r
 
 - **Real campus layout:** every building, road, footpath, lawn, parking lot and tree comes from OpenStreetMap, at real scale and height.
 - **Hand-modeled landmarks:** Purdue Bell Tower (walk through its arches; the clock shows the real time), Engineering Fountain, Unfinished Block P, Loeb Fountain, the John Purdue memorial, Purdue Memorial Union, Hovde Hall, Elliott Hall of Music, Neil Armstrong Hall and statue, Mackey Arena, Ross–Ade Stadium and the Boilermaker Special.
+- **Beautiful details:** windows you can see into, wind-blown grass, fallen leaves, ivy, cloud shadows, puddles that reflect the sky, snow on roofs and trees, floodlit landmarks at night, sun glare with god rays, bird flocks, walking students and parked cars. Beyond campus the Wabash valley, West Lafayette and Lafayette fill the horizon.
 - **Live West Lafayette sky:** the sun and moon follow the real local time (America/Indiana/Indianapolis). Weather comes live from Open-Meteo (rain, snow, fog and clouds), or you can pick it yourself.
 - **Lighting and effects:** shadows, ambient occlusion, bloom, fog, and windows and lamps that light up at night.
 - **Collectibles:** 12 golden Boilermaker Specials are hidden around campus.
@@ -24,6 +25,9 @@ A walkable, 1:1 3D simulator of Purdue University's West Lafayette campus that r
 | A / D, W / S (gliding) | Bank, and dive or flare |
 | C | Camera follows your heading while flying (on/off) |
 | P | Photo mode (Enter saves a picture) |
+| R | Return to spawn (Bell Tower) |
+| J | Destinations board (fast travel to 13 landmarks, plus a "Sky View" glider drop) |
+| O | Conditions: weather (incl. thunderstorm), time of day presets, live clock, time-lapse 60×/600× |
 | Mouse | Look around (click to capture the mouse) |
 | V | Switch between first and third person |
 | M | Full map |

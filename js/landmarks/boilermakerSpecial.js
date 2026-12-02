@@ -1,7 +1,7 @@
 // The Boilermaker Special — Purdue's official mascot: a black-and-gold replica steam locomotive built on a
 // truck chassis (rubber tyres). createBoilermakerSpecial() is also used for the gold collectible trains.
 import * as THREE from 'three';
-import { Merger, mat, lathe, canvasTex, PAL, makeNightList } from './_sharedA.js';
+import { Merger, mat, lathe, canvasTex, PAL, makeNightList, addWeather } from './_sharedA.js';
 
 const LEN = 11.1;
 const BOILER_Y = 2.1, BOILER_R = 0.8, SMOKE_R = 0.86;
@@ -47,8 +47,11 @@ function getMats() {
   if (_mats) return _mats;
   const atlas = textAtlas();
   _mats = {
-    black: new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, roughness: 0.28, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.06 }),
-    gold: new THREE.MeshStandardMaterial({ color: PAL.gold, metalness: 1, roughness: 0.26 }),
+    // deep piano-black paint: metallic flake base under a mirror clearcoat
+    black: new THREE.MeshPhysicalMaterial({ color: 0x08080a, roughness: 0.32, metalness: 0.4, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.3 }),
+    gold: new THREE.MeshPhysicalMaterial({ color: PAL.gold, metalness: 1, roughness: 0.24, clearcoat: 0.6, clearcoatRoughness: 0.08 }),
+    chrome: new THREE.MeshPhysicalMaterial({ color: 0xf4f5f7, metalness: 1, roughness: 0.05, clearcoat: 0.3, envMapIntensity: 1.4 }),
+    brass: new THREE.MeshStandardMaterial({ color: 0xdba645, metalness: 1, roughness: 0.18 }),
     goldDark: new THREE.MeshStandardMaterial({ color: 0x9c7d45, metalness: 1, roughness: 0.34 }),
     steel: new THREE.MeshStandardMaterial({ color: 0x36373a, metalness: 0.8, roughness: 0.45 }),
     rubber: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92 }),
@@ -105,7 +108,7 @@ function buildHigh(M) {
       M.add('gold', alongZ(lathe([0.001, 0.0, 0.3, 0, 0.3, 0.02, 0.24, 0.04, 0.12, 0.05, 0.08, 0.09, 0.001, 0.1], 24)).rotateY(outer > 0 ? 0 : Math.PI), mat(x, TIRE_R, zo), 'keep');
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * Math.PI * 2;
-        M.add('goldDark', alongZ(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 6)), mat(x + Math.cos(a) * 0.18, TIRE_R + Math.sin(a) * 0.18, zo + outer * 0.04), 'keep');
+        M.add('chrome', alongZ(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 6)), mat(x + Math.cos(a) * 0.18, TIRE_R + Math.sin(a) * 0.18, zo + outer * 0.04), 'keep');
       }
     }
   }
@@ -126,7 +129,7 @@ function buildHigh(M) {
   M.box('black', 0.18, 0.42, 2.5, 4.62, 1.06, 0, 0, 1);
   M.box('gold', 0.02, 0.05, 2.5, 4.72, 1.24, 0, 0, 1);
   M.box('gold', 0.02, 0.05, 2.5, 4.72, 0.88, 0, 0, 1);
-  M.box('steel', 0.4, 0.16, 0.22, 4.85, 1.0, 0, 0, 1);         // coupler
+  M.box('chrome', 0.4, 0.16, 0.22, 4.85, 1.0, 0, 0, 1);        // coupler
   const N = 13;
   for (let k = 0; k < N; k++) {
     const t = k / (N - 1), z = -1.15 + 2.3 * t;
@@ -165,8 +168,8 @@ function buildHigh(M) {
   M.box('black', 0.08, 0.5, 0.06, 2.65, BOILER_Y + BOILER_R + 0.2, 0.3, 0, 1);
   M.box('black', 0.08, 0.5, 0.06, 2.65, BOILER_Y + BOILER_R + 0.2, -0.3, 0, 1);
   M.add('black', alongZ(new THREE.CylinderGeometry(0.035, 0.035, 0.66, 8)), mat(2.65, BOILER_Y + BOILER_R + 0.42, 0), 'keep');
-  M.add('gold', lathe([0.001, 0, 0.2, 0, 0.21, 0.03, 0.16, 0.08, 0.12, 0.2, 0.11, 0.3, 0.07, 0.36, 0.001, 0.37], 24), mat(2.65, BOILER_Y + BOILER_R + 0.03, 0), 'keep');
-  M.add('gold', lathe([0.001, 0, 0.05, 0, 0.05, 0.22, 0.07, 0.24, 0.07, 0.3, 0.03, 0.34, 0.001, 0.35], 12), mat(-0.7, BOILER_Y + BOILER_R - 0.03, 0.25), 'keep');
+  M.add('brass', lathe([0.001, 0, 0.2, 0, 0.21, 0.03, 0.16, 0.08, 0.12, 0.2, 0.11, 0.3, 0.07, 0.36, 0.001, 0.37], 24), mat(2.65, BOILER_Y + BOILER_R + 0.03, 0), 'keep');
+  M.add('brass', lathe([0.001, 0, 0.05, 0, 0.05, 0.22, 0.07, 0.24, 0.07, 0.3, 0.03, 0.34, 0.001, 0.35], 12), mat(-0.7, BOILER_Y + BOILER_R - 0.03, 0.25), 'keep');
   // smokestack
   M.add('black', lathe([0.001, -0.2, 0.42, -0.2, 0.42, 0, 0.3, 0.1, 0.24, 0.25, 0.24, 0.72, 0.3, 0.92, 0.35, 1.04, 0.35, 1.1, 0.3, 1.1, 0.22, 0.98, 0.001, 0.95], 28), mat(STACK_X, BOILER_Y + SMOKE_R - 0.08, 0), 'keep');
   M.add('gold', new THREE.TorusGeometry(0.345, 0.03, 8, 28).rotateX(Math.PI / 2), mat(STACK_X, BOILER_Y + SMOKE_R + 1.0, 0), 'keep');
@@ -177,12 +180,14 @@ function buildHigh(M) {
   M.box('black', 0.42, 0.46, 0.46, 4.3, hy, 0, 0, 1);
   M.box('gold', 0.44, 0.04, 0.48, 4.3, hy + 0.25, 0, 0, 1);
   M.box('black', 0.3, 0.12, 0.3, 4.3, hy + 0.32, 0, 0, 1);
-  M.add('gold', alongX(new THREE.TorusGeometry(0.18, 0.025, 8, 24).rotateX(Math.PI / 2)), mat(4.52, hy, 0), 'keep');
+  M.add('chrome', alongX(new THREE.TorusGeometry(0.19, 0.03, 8, 24).rotateX(Math.PI / 2)), mat(4.52, hy, 0), 'keep');
+  M.add('chrome', alongX(lathe([0.17, -0.06, 0.2, -0.02, 0.21, 0.0], 24)), mat(4.53, hy, 0), 'keep');
+  M.add('chrome', alongX(new THREE.CylinderGeometry(0.035, 0.05, 0.3, 10)), mat(4.4, hy + 0.36, 0.0), 'keep');
   M.add('lamp', new THREE.CircleGeometry(0.17, 24).rotateY(Math.PI / 2), mat(4.515, hy, 0), 'keep');
   // handrails + stanchions, air tanks
   for (const s of [-1, 1]) {
     M.add('gold', alongX(new THREE.CylinderGeometry(0.022, 0.022, 5.2, 8)), mat(1.7, BOILER_Y + 0.35, s * (BOILER_R + 0.12)), 'keep');
-    for (const x of [-0.8, 0.5, 1.8, 3.1, 4.2]) M.add('gold', alongZ(new THREE.CylinderGeometry(0.015, 0.015, 0.14, 6)), mat(x, BOILER_Y + 0.35, s * (BOILER_R + 0.05)), 'keep');
+    for (const x of [-0.8, 0.5, 1.8, 3.1, 4.2]) M.add('chrome', alongZ(new THREE.CylinderGeometry(0.015, 0.015, 0.14, 6)), mat(x, BOILER_Y + 0.35, s * (BOILER_R + 0.05)), 'keep');
     M.add('black', alongX(new THREE.CylinderGeometry(0.2, 0.2, 1.6, 20)), mat(1.1, RB_Y + 0.2, s * 1.02), 'keep');
     for (const x of [0.5, 1.7]) M.add('gold', alongX(new THREE.CylinderGeometry(0.205, 0.205, 0.04, 20, 1, true)), mat(x, RB_Y + 0.2, s * 1.02), 'keep');
     M.add('decal', regionUV(new THREE.PlaneGeometry(4.2, 0.2625), REG.A).rotateY(s > 0 ? 0 : Math.PI), mat(1.75, 1.2, s * (HALF_W + 0.027)), 'keep');
@@ -211,12 +216,16 @@ function buildHigh(M) {
     for (const x of [CX0 + 0.03, CX1 - 0.03]) M.box('gold', 0.035, CY1 - BODY_BOT - 0.1, 0.02, x, (BODY_BOT + CY1) / 2, s * (HALF_W + 0.01), 0, 1);
     // grab irons + steps
     M.add('gold', new THREE.CylinderGeometry(0.02, 0.02, 1.2, 6), mat(CX1 + 0.08, 2.1, s * (HALF_W + 0.06)), 'keep');
-    M.box('steel', 0.4, 0.04, 0.25, CX1 - 0.25, 0.75, s * (HALF_W + 0.05), 0, 1);
-    M.box('steel', 0.04, 0.35, 0.04, CX1 - 0.44, 0.92, s * (HALF_W + 0.15), 0, 1);
+    M.box('chrome', 0.4, 0.04, 0.25, CX1 - 0.25, 0.75, s * (HALF_W + 0.05), 0, 1);
+    M.box('chrome', 0.04, 0.35, 0.04, CX1 - 0.44, 0.92, s * (HALF_W + 0.15), 0, 1);
+    M.box('chrome', 0.4, 0.04, 0.25, CX1 - 0.25, 0.42, s * (HALF_W + 0.05), 0, 1);
     // front cab windows beside the boiler
     M.add('glass', new THREE.PlaneGeometry(0.42, 0.42).rotateY(Math.PI / 2), mat(CX1 + 0.006, 3.0, s * 0.95), 'keep');
     M.add('gold', alongX(new THREE.TorusGeometry(0.22, 0.025, 6, 20).rotateX(Math.PI / 2)), mat(CX1 + 0.01, 3.0, s * 0.95), 'keep');
   }
+
+  M.add('brass', lathe([0.001, 0, 0.06, 0, 0.06, 0.3, 0.08, 0.33, 0.08, 0.4, 0.04, 0.44, 0.001, 0.45], 12), mat(cx + 0.4, CY1 + 0.3, 0), 'keep');
+  for (const s of [-1, 1]) M.add('chrome', alongX(lathe([0.001, -0.35, 0.03, -0.35, 0.035, 0.0, 0.07, 0.15, 0.09, 0.2, 0.001, 0.2], 12)), mat(cx - 0.3, CY1 + 0.34, s * 0.25), 'keep');
 
   // rear tender / passenger deck
   const TX0 = -5.5, TX1 = CX0, TY1 = 2.85, tx = (TX0 + TX1) / 2, tl = TX1 - TX0;
@@ -347,6 +356,14 @@ export function build(ctx) {
   train.position.set(spot.x, 0, spot.z);
   train.rotation.y = spot.rotY;
   const mats = getMats();
+  if (!mats._wx) {
+    mats._wx = true;
+    addWeather(mats.black, ctx, { wet: 0.06, snow: 1 });
+    addWeather(mats.gold, ctx, { wet: 0.03, snow: 0.8 });
+    addWeather(mats.goldDark, ctx, { wet: 0.03, snow: 0.8 });
+    addWeather(mats.chrome, ctx, { wet: 0.0, snow: 0.5 });
+    addWeather(mats.rubber, ctx, { wet: 0.15, snow: 0.6 });
+  }
   const night = makeNightList();
   night.add(mats.lamp, 0.6, 4.5);
   night.add(mats.tail, 0.3, 2.5);

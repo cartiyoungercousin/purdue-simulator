@@ -36,11 +36,11 @@ function makeMaterials(ctx, tex) {
   const U = ctx.uniforms;
   const wall = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
   patch(wall, {
-    key: 'world-facade-v1',
-    uniforms: { tBrick: { value: tex.brick }, tStone: { value: tex.stone }, tConc: { value: tex.concrete }, tFine: { value: tex.fine }, uNight: U.uNight, uWet: U.uWet, uSnow: U.uSnow },
-    vertexPars: 'attribute vec4 aFac; varying vec4 vFac; varying vec2 vFUv;',
-    vBegin: 'vFac = aFac; vFUv = uv;',
-    fragmentPars: 'uniform sampler2D tBrick; uniform sampler2D tStone; uniform sampler2D tConc; uniform sampler2D tFine; uniform float uNight; uniform float uWet; uniform float uSnow; varying vec4 vFac; varying vec2 vFUv;',
+    key: 'world-facade-v2', world: true, clouds: true,
+    uniforms: { tBrick: { value: tex.brick }, tStone: { value: tex.stone }, tConc: { value: tex.concrete }, tFine: { value: tex.fine }, tRoom: { value: tex.room }, tMacroF: { value: tex.macro }, uNight: U.uNight, uWet: U.uWet, uSnow: U.uSnow },
+    vertexPars: 'attribute vec4 aFac; varying vec4 vFac; varying vec2 vFUv; varying vec3 vWN;',
+    vBegin: 'vFac = aFac; vFUv = uv; vWN = normal;',
+    fragmentPars: 'uniform sampler2D tBrick; uniform sampler2D tStone; uniform sampler2D tConc; uniform sampler2D tFine; uniform sampler2D tRoom; uniform sampler2D tMacroF; varying vec3 vWN; uniform float uNight; uniform float uWet; uniform float uSnow; varying vec4 vFac; varying vec2 vFUv;',
     frag: {
       color_fragment: { replace: FACADE_GLSL },
       roughnessmap_fragment: { after: 'roughnessFactor = fRough;' },
@@ -53,7 +53,7 @@ function makeMaterials(ctx, tex) {
 
   const roof = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   patch(roof, {
-    key: 'world-roof-v1',
+    key: 'world-roof-v2', world: true, clouds: true,
     uniforms: { tRoof: { value: tex.roof }, tShingle: { value: tex.shingle }, tConc: { value: tex.concrete }, uWet: U.uWet, uSnow: U.uSnow },
     vertexPars: 'attribute float aRT; varying float vRT; varying vec2 vRUv;',
     vBegin: 'vRT = aRT; vRUv = uv;',
@@ -208,6 +208,55 @@ const FACADE_GLSL = /* glsl */`
   if (sti == 6) { inside = vec3(0.22, 0.32, 0.2); emit = vec3(1.0, 0.55, 0.85) * 0.35 * lit; blind = 0.0; }
   emit = mix(emit, glow * litFrac * mix(1.0, 0.45, bigGlass), far * (1.0 - isPark));
 
+  // --- interior mapping: parallax room box behind the glass (back wall + decor, side walls, floor, ceiling light,
+  // mid-depth furniture silhouette, curtains). Rooms span one bay (two on curtain walls).
+  vec3 room = inside;
+  float fres = 0.0;
+  float useRoom = 0.0;
+  if (glass > 0.002 && isPark < 0.5 && sti != 6 && far < 0.9) {
+    vec3 Vw = normalize(vWPos - cameraPosition);
+    vec3 Nw = normalize(vec3(vWN.x, 0.0, vWN.z) + vec3(1e-5, 0.0, 0.0));
+    vec3 Tw = vec3(-Nw.z, 0.0, Nw.x);
+    float bwm = sti == 2 ? 1.6 : ((sti == 3 || sti == 12) ? 3.4 : (sti == 5 ? 2.7 : 3.2));
+    vec3 rd = vec3(dot(Vw, Tw) / bwm, Vw.y / fh, max(dot(Vw, -Nw), 1e-3) / bwm);
+    if (bigGlass > 0.5) rd.x *= 0.5;
+    float D = 1.15;
+    vec3 p0 = vec3(bigGlass > 0.5 ? fract(bay * 0.5) : bx, fy, 0.0);
+    float tx = (step(0.0, rd.x) - p0.x) / (rd.x >= 0.0 ? max(rd.x, 1e-4) : min(rd.x, -1e-4));
+    float ty = (step(0.0, rd.y) - p0.y) / (rd.y >= 0.0 ? max(rd.y, 1e-4) : min(rd.y, -1e-4));
+    float tz = D / rd.z;
+    float th = min(min(tx, ty), tz);
+    vec3 hp = p0 + rd * th;
+    float rid = wHash12(wid + 3.3);
+    vec3 wallC = rid < 0.33 ? vec3(0.8, 0.76, 0.68) : (rid < 0.66 ? vec3(0.7, 0.74, 0.77) : vec3(0.84, 0.81, 0.75));
+    vec3 floorC = r3 < 0.5 ? vec3(0.36, 0.25, 0.16) : vec3(0.3, 0.32, 0.36);
+    vec3 rc;
+    if (th == tz) {
+      vec4 a_ = texture2D(tRoom, vec2((floor(rid * 3.99) + clamp(hp.x, 0.02, 0.98)) * 0.25, 0.5 + clamp(hp.y, 0.02, 0.98) * 0.5));
+      rc = mix(wallC, a_.rgb, a_.a) * 0.85;
+    } else if (th == ty) {
+      if (rd.y > 0.0) {
+        rc = vec3(0.86, 0.85, 0.82);
+        float lp_ = 1.0 - smoothstep(0.1, 0.15, max(abs(hp.x - 0.5), abs(hp.z - D * 0.5) * 0.6));
+        rc += vec3(1.0, 0.92, 0.75) * lp_;
+      } else rc = floorC * (0.86 + 0.14 * step(0.5, fract(hp.z * 6.0)));
+    } else rc = wallC * 0.72;
+    rc *= 1.0 - 0.42 * clamp(hp.z / D, 0.0, 1.0);
+    float tf = D * 0.55 / rd.z;
+    if (tf < th) {
+      vec3 hf = p0 + rd * tf;
+      if (hf.x > 0.0 && hf.x < 1.0 && hf.y > 0.0 && hf.y < 0.5) {
+        vec4 fa_ = texture2D(tRoom, vec2((floor(r2 * 3.99) + hf.x) * 0.25, hf.y));
+        rc = mix(rc, fa_.rgb * 0.8, fa_.a);
+      }
+    }
+    float cur = step(0.55, rid) * (1.0 - smoothstep(0.13, 0.16, min(lc.x, 1.0 - lc.x)));
+    rc = mix(rc, (rid > 0.8 ? vec3(0.55, 0.16, 0.12) : vec3(0.78, 0.74, 0.64)), cur);
+    room = rc;
+    useRoom = 1.0 - smoothstep(0.6, 0.9, far);
+    fres = pow(1.0 - abs(dot(Vw, Nw)), 3.0);
+  }
+
   // --- compose
   vec3 col = wallCol;
   col = mix(col, trimCol, stoneM);
@@ -222,15 +271,31 @@ const FACADE_GLSL = /* glsl */`
   // weathering: vertical streaks + ground splash
   float streak = texture2D(tConc, vec2(fuv.x * 0.07, fuv.y * 0.006)).r;
   col *= (0.86 + 0.18 * streak) * (0.8 + 0.2 * smoothstep(0.0, 0.7, hy));
+
+  // --- ivy on a few older brick buildings: grows up from the base in patches; December = red-brown + some evergreen
+  float ivy = 0.0, leafy = 0.0;
+  if ((sti == 0 || sti == 5 || sti == 12) && seed < 0.14) {
+    float ivH = 3.0 + fract(seed * 7.3) * max(H - 1.0, 1.0);
+    float pn = texture2D(tMacroF, vec2(fuv.x / 18.0, 0.13)).b;
+    float n1 = texture2D(tMacroF, fuv / 7.0).r * 0.6 + texture2D(tMacroF, fuv / 1.9).g * 0.4;
+    float grow = 1.0 - hy / (ivH * (0.55 + pn * 0.9));
+    ivy = smoothstep(0.42, 0.5, n1 * 0.7 + grow * 0.55 + pn * 0.2 - 0.15) * (1.0 - win * 0.85) * step(0.0, hy);
+    leafy = wHash12(floor(fuv * 11.0));
+    vec3 ivc = mix(vec3(0.3, 0.085, 0.05), vec3(0.07, 0.15, 0.06), step(0.62, pn)) * (0.6 + 0.6 * leafy);
+    col = mix(col, ivc, ivy);
+  }
   diffuseColor.rgb = col;
 
   float fRough = mix(mix(wallRough, 0.78, stoneM), 0.45, frm);
   fRough = mix(fRough, mix(0.06, 0.9, isPark), glass);
-  float fMetal = glass * (1.0 - isPark) * (1.0 - blind * 0.8) * 0.82;
-  vec3 fEmit = emit * glass * uNight * 1.2 * (1.0 - reveal * 0.45);
+  fRough = mix(fRough, 0.72, ivy);
+  float fMetal = glass * (1.0 - isPark) * (1.0 - blind * 0.8) * mix(0.82, mix(0.3, 0.92, fres), useRoom);
+  vec3 roomEmit = room * ((1.0 - uNight) * 0.28 * (1.0 - fres) + uNight * (lit * glow * inten * 1.25 + 0.012)) * (1.0 - blind) * (1.0 - reveal * 0.5);
+  vec3 fEmit = mix(emit * uNight * 1.2 * (1.0 - reveal * 0.45), roomEmit + emit * blind * uNight * 0.9, useRoom) * glass;
   fEmit += col * 0.012 * uNight;
   if ((sti == 0 || sti == 1 || sti == 10) && seed > 0.3) fEmit += vec3(1.0, 0.72, 0.42) * exp(-hy * 0.42) * 0.14 * uNight * (1.0 - glass) * (0.6 + 0.4 * col.r);
   float fBump = (bump * (1.0 - stoneM) + (tS.a - 1.0) * 0.004 * stoneM) * (1.0 - win) * (1.0 - far) - win * 0.035 * (1.0 - far);
+  fBump += ivy * (0.012 + 0.02 * leafy) * (1.0 - far);
 `;
 
 // ---------------------------------------------------------------- geometry helpers

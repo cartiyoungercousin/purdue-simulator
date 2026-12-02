@@ -218,6 +218,17 @@ export class SkySystem {
     if (night > 0.6) cm.uAmb.value.setRGB(0.05, 0.06, 0.09);
     cm.uSun.value.copy(this.sunDir);
 
+    // lightning flash (storms) + shared cloud uniforms for world shaders
+    const fl = weatherState.flash || 0;
+    ctx.uniforms.uFlash.value = fl;
+    ctx.uniforms.uCloudCover.value = cm.uCover.value;
+    if (fl > 0.001) {
+      this.hemi.intensity += fl * 2.6;
+      this.hemi.color.lerp(tmpC.setRGB(0.8, 0.85, 1.0), fl);
+      ctx.scene.fog.color.lerp(tmpC.setRGB(0.55, 0.58, 0.7), fl * 0.7);
+      cm.uAmb.value.lerp(tmpC.setRGB(0.85, 0.88, 1.0), fl);
+    }
+
     // exposure
     ctx.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.82, 0.58, dayI) * (1 + overcast * 0.12);
 

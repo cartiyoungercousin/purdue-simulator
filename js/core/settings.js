@@ -15,7 +15,8 @@ export const DEFAULTS = {
   camera: 'third',            // 'first' | 'third'
   timeMode: 'live',           // 'live' (West Lafayette clock) | 'fixed'
   fixedHour: 14,              // 0..24 when timeMode = 'fixed'
-  weather: 'live',            // 'live' | 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog'
+  timeSpeed: 1,               // time-lapse multiplier (1, 60, 600)
+  weather: 'live',            // 'live' | 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog'
   showMinimap: true,
   showLabels: true,
   showFps: false,

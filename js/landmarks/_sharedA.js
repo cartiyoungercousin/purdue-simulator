@@ -357,11 +357,11 @@ export function polarRing(r0, r1, segs, tile = 1.6, y = 0.03, phi0 = 0, phiLen =
 export function rippleWaterMat(ctx, { color = 0x3d6f7a, opacity = 0.82, center = [0, 0], strength = 1, rings = 1, key = 'A' } = {}) {
   const m = new THREE.MeshPhysicalMaterial({
     color, roughness: 0.04, metalness: 0.05, transparent: true, opacity, clearcoat: 0, ior: 1.33,
-    emissive: 0x4fb8ff, emissiveIntensity: 0, depthWrite: false,
+    emissive: 0xffd9a0, emissiveIntensity: 0, depthWrite: false,
   });
   const uC = { value: new THREE.Vector2(center[0], center[1]) };
   const uS = { value: strength }, uR = { value: rings };
-  m.onBeforeCompile = (sh) => {
+  addPatch(m, 'ripA', (sh) => {
     sh.uniforms.uTime = ctx.uniforms.uTime;
     sh.uniforms.uRipC = uC; sh.uniforms.uRipS = uS; sh.uniforms.uRipR = uR;
     sh.vertexShader = sh.vertexShader
@@ -383,8 +383,7 @@ export function rippleWaterMat(ctx, { color = 0x3d6f7a, opacity = 0.82, center =
         vec3 nW = normalize(vec3(-g.x, 1.0, -g.y));
         normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
       }`);
-  };
-  m.customProgramCacheKey = () => 'rippleWaterA';
+  });
   return m;
 }
 
@@ -394,7 +393,7 @@ export function curtainMat() {
   map.needsUpdate = true;
   const m = new THREE.MeshStandardMaterial({
     map, color: 0xffffff, transparent: true, opacity: 0.85, roughness: 0.08, metalness: 0.1, depthWrite: false,
-    side: THREE.DoubleSide, emissive: 0x6fc4ff, emissiveIntensity: 0,
+    side: THREE.DoubleSide, emissive: 0xffe0a8, emissiveIntensity: 0,
   });
   return { material: m, scroll(dt, speed = 1.2) { map.offset.y = (map.offset.y + dt * speed) % 1; } };
 }
@@ -404,7 +403,7 @@ export function curtainMat() {
  * Ballistic water particles animated entirely on the GPU.
  * jets: [{ o:[x,y,z], v:[vx,vy,vz], spread, count, size, floorY, life? , g? }]  (group-local coords)
  */
-export function createJets(ctx, jets, { color = 0xe8f4ff, opacity = 0.75, glow = 0x7cc8ff, seed = 7 } = {}) {
+export function createJets(ctx, jets, { color = 0xe8f4ff, opacity = 0.75, glow = 0xffdca0, seed = 7 } = {}) {
   const r = rng(seed);
   let total = 0;
   for (const j of jets) total += j.count;
@@ -572,3 +571,130 @@ export function toWorld(group, lx, ly, lz) {
   group.updateMatrix();
   return new THREE.Vector3(lx, ly, lz).applyMatrix4(group.matrix);
 }
+
+// ---------------------------------------------------------------- chained shader patches
+/** Registers an onBeforeCompile patch; several patches on one material compose in order. */
+export function addPatch(m, key, fn) {
+  const list = m.userData._patches || (m.userData._patches = []);
+  list.push({ key, fn });
+  m.onBeforeCompile = (sh, r) => { for (const p of list) p.fn(sh, r); };
+  m.customProgramCacheKey = () => list.map((p) => p.key).join('|');
+  return m;
+}
+
+const WX_GLSL = `
+varying vec3 vWxN; varying vec3 vWxP;
+uniform float uWet; uniform float uSnow; uniform vec2 uWxK;
+float wxHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wxNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wxHash(i), wxHash(i + vec2(1.0, 0.0)), f.x), mix(wxHash(i + vec2(0.0, 1.0)), wxHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}`;
+/**
+ * Rain darkening (uWet) and snow caps on up-facing surfaces (uSnow), using the world-space normal.
+ * wet: darkening strength (porous stone ~0.45, paint ~0.1); snow: 0..1 how much snow may settle.
+ */
+export function addWeather(m, ctx, { wet = 0.45, snow = 1 } = {}) {
+  const k = { value: new THREE.Vector2(wet, snow) };
+  return addPatch(m, 'wxA', (sh) => {
+    sh.uniforms.uWet = ctx.uniforms.uWet; sh.uniforms.uSnow = ctx.uniforms.uSnow; sh.uniforms.uWxK = k;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWxN; varying vec3 vWxP;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWxN = normalize(mat3(modelMatrix) * objectNormal);')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWxP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + WX_GLSL)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      {
+        float up = clamp(normalize(vWxN).y, 0.0, 1.0);
+        float n = wxNoise(vWxP.xz * 1.7) * 0.6 + wxNoise(vWxP.xz * 7.3 + vWxP.y) * 0.4;
+        float wetK = uWet * uWxK.x * (0.55 + 0.45 * up) * (0.8 + 0.4 * n);
+        diffuseColor.rgb *= 1.0 - wetK;
+        roughnessFactor = mix(roughnessFactor, 0.1, clamp(uWet * uWxK.x * 1.6, 0.0, 0.85) * (0.35 + 0.65 * up));
+        float sm = smoothstep(0.72 - 0.3 * uSnow, 0.92 - 0.25 * uSnow, up + (n - 0.5) * 0.3);
+        sm *= smoothstep(0.05, 0.5, uSnow + (n - 0.5) * 0.35) * uWxK.y;
+        sm = clamp(sm, 0.0, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.97), sm);
+        roughnessFactor = mix(roughnessFactor, 0.78, sm);
+        metalnessFactor = mix(metalnessFactor, 0.0, sm);
+      }`);
+  });
+}
+/** Permanent wet streaks (cascade-soaked stone). Requires material.map (uses vMapUv). */
+export function addWetStreaks(m, strength = 0.45, vScale = 0.35) {
+  const tex = canvasTex('wetStreakMask', 256, 256, (g, w, h) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    const r = rng(91);
+    for (let i = 0; i < 120; i++) {
+      const x = r() * w, wd = 2 + r() * 14, a = 0.2 + r() * 0.6;
+      g.fillStyle = `rgba(255,255,255,${a})`;
+      g.fillRect(x, 0, wd, h); g.fillRect(x - w, 0, wd, h);
+    }
+  }, { srgb: false });
+  const u = { value: tex }, s = { value: new THREE.Vector2(strength, vScale) };
+  return addPatch(m, 'wetStrA', (sh) => {
+    sh.uniforms.uWetStr = u; sh.uniforms.uWetStrK = s;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uWetStr; uniform vec2 uWetStrK;')
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      #ifdef USE_MAP
+      { float ws = texture2D(uWetStr, vMapUv * vec2(1.0, uWetStrK.y)).r;
+        diffuseColor.rgb *= 1.0 - uWetStrK.x * (0.45 + 0.55 * ws);
+        roughnessFactor = mix(roughnessFactor, 0.08, 0.5 + 0.5 * ws); }
+      #endif`);
+  });
+}
+/** Soldier-course brick (bricks on end), tile 1.8 m with 8 courses of 0.225 m. */
+export function soldierTex() {
+  return canvasTex('soldier', 512, 512, (g, w, h) => {
+    g.fillStyle = '#ab9d87'; g.fillRect(0, 0, w, h);
+    const rows = 8, cols = 24, rh = h / rows, cw = w / cols, r = rng(95);
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      g.fillStyle = `hsl(${9 + r() * 8},${46 + r() * 16}%,${22 + r() * 12}%)`;
+      g.fillRect(x * cw + 1, y * rh + 1, cw - 2, rh - 2);
+      g.fillStyle = 'rgba(255,220,190,0.07)'; g.fillRect(x * cw + 1, y * rh + 1, (cw - 2) * 0.35, rh - 2);
+    }
+    pixelNoise(g, w, h, 24, 96);
+  });
+}
+/** Soft radial glow for halos (additive). */
+export function haloTex() {
+  return canvasTex('halo', 128, 128, (g, w) => {
+    const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    gr.addColorStop(0, 'rgba(255,240,205,1)'); gr.addColorStop(0.45, 'rgba(255,222,160,0.55)');
+    gr.addColorStop(0.75, 'rgba(255,200,120,0.15)'); gr.addColorStop(1, 'rgba(255,190,110,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, w);
+  }, { repeat: false });
+}
+/** Carved-stone (stone=true) or cast-bronze text panel: returns { map, bump }. lines: [{text, font, y(0..1)}]. */
+export function plaqueTextures(key, w, h, lines, { stone = true } = {}) {
+  const paint = (g, forBump) => {
+    if (stone) {
+      g.fillStyle = forBump ? '#c0c0c0' : '#e2d8c0'; g.fillRect(0, 0, w, h);
+      if (!forBump) blotches(g, w, h, 60, ['#d6cab0', '#eee5d1'], 4, 24, 0.35, 101);
+      g.strokeStyle = forBump ? '#404040' : 'rgba(90,75,55,0.6)'; g.lineWidth = Math.max(3, h * 0.03);
+      g.strokeRect(h * 0.06, h * 0.06, w - h * 0.12, h - h * 0.12);
+    } else {
+      const gr = g.createLinearGradient(0, 0, w, h);
+      gr.addColorStop(0, forBump ? '#707070' : '#6d4c2c'); gr.addColorStop(1, forBump ? '#606060' : '#4a321b');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      g.strokeStyle = forBump ? '#f0f0f0' : '#d8b779'; g.lineWidth = Math.max(4, h * 0.025);
+      g.strokeRect(h * 0.05, h * 0.05, w - h * 0.1, h - h * 0.1);
+    }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const L of lines) {
+      g.font = L.font;
+      if (stone) {
+        if (!forBump) { g.fillStyle = 'rgba(255,250,235,0.8)'; g.fillText(L.text, w / 2 + 2, L.y * h + 2); }
+        g.fillStyle = forBump ? '#000' : '#5e5040'; g.fillText(L.text, w / 2, L.y * h);
+      } else {
+        g.fillStyle = forBump ? '#ffffff' : '#ecd29c'; g.fillText(L.text, w / 2, L.y * h);
+      }
+    }
+  };
+  const map = canvasTex(key, w, h, (g) => paint(g, false), { repeat: false });
+  const bump = canvasTex(key + '_b', w, h, (g) => paint(g, true), { repeat: false, srgb: false });
+  return { map, bump };
+}
+export const WARM_LIGHT = 0xffe3b0;     // warm white with a hint of gold (underwater lights, lit jets)
+export const GOLD_LIGHT = 0xffc65a;

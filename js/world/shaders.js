@@ -1,4 +1,43 @@
 // Material patching helpers (onBeforeCompile) shared by world materials.
+import * as THREE from 'three';
+
+// Shared "world" uniforms (clouds, rain, sun). initWorldUniforms() wires core's objects in when present.
+export const WU = {
+  uCloudCover: { value: 0.35 },
+  uWindC: { value: new THREE.Vector2(3, 1) },
+  uSunDirW: { value: new THREE.Vector3(0.4, 0.8, 0.3).normalize() },
+  tCloud: { value: null },
+  uTimeC: { value: 0 },
+  uRain: { value: 0 },
+};
+export function initWorldUniforms(ctx, tex) {
+  const U = ctx.uniforms || {};
+  if (U.uCloudCover) WU.uCloudCover = U.uCloudCover;
+  if (U.uWind) WU.uWindC = U.uWind;
+  if (U.uTime) WU.uTimeC = U.uTime;
+  WU.tCloud.value = tex.macro;
+}
+// per-frame: sun direction and rain flag (no allocation)
+export function updateWorldUniforms(env) {
+  if (env.sunDir) WU.uSunDirW.value.copy(env.sunDir);
+  const w = env.weather;
+  const target = w === 'rain' || w === 'storm' ? 1 : 0;
+  WU.uRain.value += (target - WU.uRain.value) * 0.05;
+}
+
+const CLOUD_PARS = /* glsl */`
+uniform float uCloudCover; uniform vec2 uWindC; uniform vec3 uSunDirW; uniform sampler2D tCloud; uniform float uTimeC;
+float cloudShadow(vec3 wp) {
+  vec2 p = wp.xz - uSunDirW.xz / max(uSunDirW.y, 0.2) * wp.y;
+  p -= uWindC * uTimeC;
+  float n = texture2D(tCloud, p / 1100.0).r * 0.62 + texture2D(tCloud, p / 380.0 + 0.37).g * 0.38;
+  float cov = clamp(uCloudCover, 0.0, 1.0);
+  float m = smoothstep(0.6 - cov * 0.3, 0.7 - cov * 0.3, n);
+  float amp = mix(0.38, 0.68, cov) * (1.0 - smoothstep(0.72, 0.95, cov)) * step(0.02, cov);
+  return 1.0 - m * amp;
+}
+`;
+
 
 export const GLSL_COMMON = /* glsl */`
 float wHash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -33,6 +72,8 @@ export function patch(mat, o) {
   mat.customProgramCacheKey = () => o.key;
   mat.onBeforeCompile = (sh) => {
     if (o.uniforms) Object.assign(sh.uniforms, o.uniforms);
+    if (o.clouds) Object.assign(sh.uniforms, { uCloudCover: WU.uCloudCover, uWindC: WU.uWindC, uSunDirW: WU.uSunDirW, tCloud: WU.tCloud, uTimeC: WU.uTimeC });
+    if (o.puddles) Object.assign(sh.uniforms, { uRain: WU.uRain, uTimeC: WU.uTimeC });
     let vp = (o.vertexPars || '') + '\n';
     if (o.world) vp += 'varying vec3 vWPos;\n';
     if (o.layerBias) vp += 'attribute float aLayer;\n';
@@ -60,9 +101,16 @@ export function patch(mat, o) {
     if (o.vEnd) vEnd += o.vEnd;
     if (vEnd) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + vEnd);
 
-    let fp = GLSL_COMMON + (o.fragmentPars || '') + '\n';
+    let fp = GLSL_COMMON + (o.clouds ? CLOUD_PARS : '') +
+      (o.puddles ? 'uniform float uRain;\n' + (o.clouds ? '' : 'uniform float uTimeC;\n') : '') +
+      (o.fragmentPars || '') + '\n';
     if (o.world) fp += 'varying vec3 vWPos;\n';
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + fp);
+    if (o.clouds && o.world) {
+      // cloud shadows dim only the direct (sun) light
+      sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>',
+        '{ float cs_ = cloudShadow(vWPos); reflectedLight.directDiffuse *= cs_; reflectedLight.directSpecular *= cs_; }\n#include <aomap_fragment>');
+    }
     if (o.frag) {
       for (const name in o.frag) {
         const f = o.frag[name];
@@ -88,6 +136,27 @@ export function weatherGLSL(snowAmt = 1.0, wetDark = 0.3, wetGloss = 0.6) {
     roughnessFactor = mix(roughnessFactor, 0.18, uWet * ${wetGloss.toFixed(3)} * up_ * (1.0 - sn_));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96), sn_);
     roughnessFactor = mix(roughnessFactor, 0.75, sn_);
+  }
+  `;
+}
+
+// Puddles in low-frequency noise patches (mirror-like via env map) + rain ripples. Needs `world`, `puddles`
+// and a macro-noise sampler named `tex`. Insert before lights_physical_fragment (after weatherGLSL).
+export function puddleGLSL(tex = 'tMacro', strength = 1.0) {
+  return /* glsl */`
+  {
+    float pn_ = texture2D(${tex}, vWPos.xz / 23.0).g * 0.7 + texture2D(${tex}, vWPos.xz / 6.5).b * 0.3;
+    float pud_ = smoothstep(0.57, 0.65, pn_) * uWet * ${strength.toFixed(2)};
+    diffuseColor.rgb *= 1.0 - 0.42 * pud_;
+    roughnessFactor = mix(roughnessFactor, 0.04, pud_);
+    if (uRain > 0.01 && pud_ > 0.01) {
+      vec2 g_ = vWPos.xz * 1.7; vec2 id_ = floor(g_); vec2 f_ = fract(g_) - 0.5;
+      float t_ = fract(uTimeC * 0.85 + wHash12(id_));
+      vec2 c_ = (vec2(wHash12(id_ + 1.7), wHash12(id_ + 4.1)) - 0.5) * 0.45;
+      float d_ = length(f_ - c_) - t_ * 0.48;
+      float ring_ = sin(d_ * 48.0) * exp(-abs(d_) * 20.0) * (1.0 - t_);
+      normal = wBump(normal, ring_ * 0.003 * pud_ * uRain, -vViewPosition);
+    }
   }
   `;
 }

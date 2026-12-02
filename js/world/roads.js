@@ -2,7 +2,7 @@
 // rails (ballast, sleepers, steel) and streams.
 import * as THREE from 'three';
 import { ChunkedBatches, Grid, hash2, segDist2, yieldFrame } from './util.js';
-import { patch, weatherGLSL } from './shaders.js';
+import { patch, weatherGLSL, puddleGLSL } from './shaders.js';
 import { layerY } from './ground.js';
 
 export const CHUNK = 300;
@@ -18,18 +18,18 @@ function makeMaterials(ctx, tex) {
   const U = ctx.uniforms;
   const road = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   patch(road, {
-    key: 'world-road-v1', world: true, layerBias: true,
+    key: 'world-road-v2', world: true, layerBias: true, clouds: true, puddles: true,
     uniforms: { tAsphalt: { value: tex.asphalt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
     fragmentPars: 'uniform sampler2D tAsphalt; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet;',
     frag: {
-      color_fragment: { after: 'vec4 as_ = texture2D(tAsphalt, vWPos.xz * 0.125); vec3 mc_ = texture2D(tMacro, vWPos.xz / 80.0).rgb; diffuseColor.rgb *= as_.rgb * (0.88 + 0.24 * mc_.g); float rB_ = (as_.a - 1.0) * 0.006 * (1.0 - smoothstep(0.03, 0.15, length(fwidth(vWPos.xz))));' },
+      color_fragment: { after: 'vec4 as_ = texture2D(tAsphalt, vWPos.xz * 0.125); vec3 mc_ = texture2D(tMacro, vWPos.xz / 80.0).rgb; diffuseColor.rgb *= as_.rgb * (0.88 + 0.24 * mc_.g); float rB_ = (as_.a - 1.0) * 0.006 * (1.0 - smoothstep(0.03, 0.15, length(fwidth(vWPos.xz)))) * (1.0 - 0.85 * uWet);' },
       normal_fragment_maps: { after: 'normal = wBump(normal, rB_, -vViewPosition);' },
-      lights_physical_fragment: { before: weatherGLSL(0.55, 0.4, 0.8) },
+      lights_physical_fragment: { before: weatherGLSL(0.55, 0.4, 0.8) + puddleGLSL('tMacro', 1.0) },
     },
   });
   const path = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   patch(path, {
-    key: 'world-path-v1', world: true, layerBias: true,
+    key: 'world-path-v2', world: true, layerBias: true, clouds: true, puddles: true,
     uniforms: { tSide: { value: tex.sidewalk }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
     vertexPars: 'varying vec2 vPUv;',
     vBegin: 'vPUv = uv;',
@@ -37,12 +37,12 @@ function makeMaterials(ctx, tex) {
     frag: {
       color_fragment: { after: 'vec4 sw_ = texture2D(tSide, vPUv / 1.5); vec3 mc_ = texture2D(tMacro, vWPos.xz / 70.0).rgb; diffuseColor.rgb *= sw_.rgb * (0.86 + 0.26 * mc_.b); float pB_ = (sw_.a - 1.0) * 0.006;' },
       normal_fragment_maps: { after: 'normal = wBump(normal, pB_, -vViewPosition);' },
-      lights_physical_fragment: { before: weatherGLSL(0.85, 0.3, 0.6) },
+      lights_physical_fragment: { before: weatherGLSL(0.85, 0.3, 0.6) + puddleGLSL('tMacro', 0.7) },
     },
   });
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
   patch(paint, {
-    key: 'world-paint-v1', world: true, layerBias: true,
+    key: 'world-paint-v2', world: true, layerBias: true, clouds: true,
     uniforms: { tAsphalt: { value: tex.asphalt }, uSnow: U.uSnow, uWet: U.uWet },
     fragmentPars: 'uniform sampler2D tAsphalt; uniform float uSnow; uniform float uWet;',
     frag: {

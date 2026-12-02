@@ -236,6 +236,20 @@ export class Audio {
   updraft() { if (this.ac) { const t = this.ac.currentTime; this._noise(t, { dur: 1.1, gain: 0.12, f0: 200, f1: 2600, q: 0.5 }); this._tone(t, 220, { dur: 0.9, gain: 0.04, f1: 660, type: 'triangle', rev: true }); } }
   select() { if (this.ac) { const t = this.ac.currentTime; this._tone(t, 880, { dur: 0.08, gain: 0.05, type: 'triangle' }); this._tone(t + 0.06, 1320, { dur: 0.12, gain: 0.04, type: 'triangle' }); } }
   shutter() { if (this.ac) { const t = this.ac.currentTime; this._noise(t, { dur: 0.04, gain: 0.15, f0: 3000, q: 1 }); this._noise(t + 0.07, { dur: 0.05, gain: 0.12, f0: 2200, q: 1 }); } }
+  thunder(gain = 0.6) {
+    if (!this.ac) return;
+    const ac = this.ac, t = ac.currentTime;
+    // initial crack (close strikes) + long rolling rumble
+    if (gain > 0.6) this._noise(t, { dur: 0.35, gain: 0.35 * gain, f0: 2400, f1: 300, q: 0.5 });
+    for (let i = 0; i < 4; i++) {
+      const st = t + 0.05 + i * (0.35 + Math.random() * 0.5), dur = 1.6 + Math.random() * 2.2;
+      const src = ac.createBufferSource(); src.buffer = this.brown; src.playbackRate.value = 0.5 + Math.random() * 0.3;
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(260 + Math.random() * 200, st); lp.frequency.exponentialRampToValueAtTime(70, st + dur);
+      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, st); g.gain.linearRampToValueAtTime(gain * (0.9 - i * 0.15), st + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+      src.connect(lp).connect(g); g.connect(this.sfx); g.connect(this.revSend);
+      src.start(st, Math.random()); src.stop(st + dur + 0.1);
+    }
+  }
   setWater(level) { if (this.ac) this.water.gain.setTargetAtTime(level, this.ac.currentTime, 0.4); }
 
   bell(gain = 0.5, when = 0) {

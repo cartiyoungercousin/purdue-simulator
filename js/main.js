@@ -66,7 +66,7 @@ const env = {
 let progressBase = 0, progressSpan = 0;
 const ctx = {
   THREE, scene, renderer, camera, data: null, settings, quality, palette: PALETTE, env,
-  uniforms: { uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 } },
+  uniforms: { uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uCloudCover: { value: 0.3 }, uWind: { value: new THREE.Vector2(3, 1.2) }, uFlash: { value: 0 } },
   collide: {
     addPolygon: (p, a, b) => collision.addPolygon(p, a, b),
     addCircle: (x, z, r, a, b) => collision.addCircle(x, z, r, a, b),
@@ -150,6 +150,20 @@ async function boot() {
   } catch (e) { console.warn('[gadgets] unavailable', e); }
   ui.setGadget?.({ active: 'walk', fuel: 1, flying: false });
   cinematic = new Cinematic(ctx, document.getElementById('fade'));
+  weather.onLightning = (delay, strength) => setTimeout(() => audio.thunder(strength * 0.7), delay * 1000);
+
+  // fast-travel destinations (ids are landmark keys, plus 'spawn')
+  const L = ctx.data.landmarks;
+  const DEST = [
+    ['spawn', 'Bell Tower (spawn)', 'Memorial Mall'], ['engineeringFountain', 'Engineering Fountain', 'Purdue Mall'],
+    ['hovde', 'Hovde Hall', 'Administration'], ['elliott', 'Elliott Hall of Music', 'Concert hall'],
+    ['memorialUnion', 'Purdue Memorial Union', 'Student union'], ['boilermaker', 'Boilermaker Special', 'Stewart Center'],
+    ['blockP', 'Unfinished Block P', 'Sculpture'], ['loebFountain', 'Loeb Fountain', 'Memorial Mall'],
+    ['johnPurdueStatue', 'John Purdue Statue', 'Memorial Mall'], ['armstrong', 'Neil Armstrong Hall', 'Engineering'],
+    ['mackey', 'Mackey Arena', 'Basketball'], ['rossAde', 'Ross–Ade Stadium', 'Football'],
+    ['@sky', 'Sky View', '250 m above campus — bring a glider'],
+  ].filter(([id]) => id === 'spawn' || id === 'boilermaker' || id === '@sky' || L[id]);
+  ui.setDestinations?.(DEST.map(([id, name, sub]) => ({ id, name, sub })));
 
   post = new Post(ctx);
   Object.assign(ctx, { player, sky, post, weather, collectibles, collision }); // debugging handles
@@ -172,12 +186,23 @@ async function boot() {
 // ---------- environment ----------
 function simDate() {
   const now = new Date();
-  if (settings.get('timeMode') !== 'fixed') return now;
+  if (settings.get('timeMode') !== 'fixed' && simHour === null) return now;
   const cur = localHour(now);
-  let d = (settings.get('fixedHour') ?? 14) - cur;
+  let d = (simHour ?? settings.get('fixedHour') ?? 14) - cur;
   return new Date(now.getTime() + d * 3600e3);
 }
-function updateEnv() {
+let simHour = null, simSave = 0;
+function updateEnv(dt = 0) {
+  const speed = settings.get('timeSpeed') || 1;
+  if (speed > 1) {
+    if (settings.get('timeMode') !== 'fixed') { settings.set('fixedHour', localHour()); settings.set('timeMode', 'fixed'); }
+    if (simHour === null) simHour = settings.get('fixedHour') ?? 14;
+    simHour = (simHour + dt * speed / 3600) % 24;
+    if ((simSave += dt) > 1) { simSave = 0; settings.set('fixedHour', +simHour.toFixed(3)); }
+    env.hour = simHour;
+    return;
+  }
+  simHour = null;
   env.hour = settings.get('timeMode') === 'fixed' ? (settings.get('fixedHour') ?? 14) : localHour();
 }
 function applyWeatherSetting() {
@@ -190,6 +215,7 @@ function applyWeatherSetting() {
 }
 
 settings.onChange((k, v) => {
+  if (k === 'fixedHour' && simHour !== null && Math.abs(v - simHour) > 0.05) simHour = v;
   if (k === 'weather') applyWeatherSetting();
   if (k === 'quality') {
     quality = ctx.quality = QUALITY[v];
@@ -223,6 +249,34 @@ function pause() {
   ui.showMenu(true);
   cinematic?.start();
 }
+// ---------- travel / respawn ----------
+function travelTo(id) {
+  const L = ctx.data.landmarks, bt = L.bellTower || { x: 0, z: 0 };
+  if (photo) togglePhoto();
+  player.gliding = false; player.vel.set(0, 0, 0);
+  if (id === 'spawn') { player.spawn(bt.x + 4, bt.z + 34, 0.12); ui.toast?.('Back at the Bell Tower', 2); return; }
+  if (id === '@sky') {
+    player.spawn(bt.x, bt.z + 60, 0); player.pos.y = 250; player.grounded = false;
+    player.setGadget('glider'); ui.toast?.('Glider deployed. Enjoy the view!', 3); return;
+  }
+  let x, z, look = 0;
+  if (id === 'boilermaker') { x = 188; z = 230; look = 0; }
+  else {
+    const lm = L[id]; if (!lm) return;
+    // stand back from the landmark on its south side, facing it
+    const back = id === 'rossAde' ? 42 : id === 'mackey' ? 95 : lm.p ? 38 : 14;
+    x = lm.x; z = lm.z + back; look = 0;
+  }
+  player.spawn(x, z, look);
+  ui.toast?.(`Arrived: ${DEST_NAMES[id] || id}`, 2.2);
+}
+const DEST_NAMES = { engineeringFountain: 'Engineering Fountain', hovde: 'Hovde Hall', elliott: 'Elliott Hall of Music', memorialUnion: 'Purdue Memorial Union', boilermaker: 'Boilermaker Special', blockP: 'Unfinished Block P', loebFountain: 'Loeb Fountain', johnPurdueStatue: 'John Purdue Statue', armstrong: 'Neil Armstrong Hall', mackey: 'Mackey Arena', rossAde: 'Ross–Ade Stadium' };
+addEventListener('ui:travel', (e) => {
+  if (!ready) return;
+  travelTo(e.detail?.id);
+  if (!playing) { cinematic?.stop(); ui.hideMenu(); playing = true; player.enabled = true; audio.unlock(); if (!matchMedia('(pointer: coarse)').matches) lockPointer(); }
+});
+
 function togglePhoto() {
   photo = !photo;
   player.setPhoto(photo, camera);
@@ -248,6 +302,7 @@ addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyF') settings.set('showFps', !settings.get('showFps'));
   if (e.code === 'KeyP') togglePhoto();
+  if (e.code === 'KeyR' && !photo) travelTo('spawn');
   if (e.code === 'Enter' && photo) captureNext = true;
   if (e.code === 'KeyE' && currentInteract) currentInteract.action();
 });
@@ -312,7 +367,8 @@ function frame() {
   if (fpsAcc > 0.5) { fps = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0; }
   if (!ready) return;
 
-  updateEnv();
+  updateEnv(dt);
+  env.overcast = weather.state.overcast;
   if (playing) {
     player.update(dt, env);
     player.updateCamera(camera, dt);
@@ -378,6 +434,7 @@ function frame() {
   if (infoTimer <= 0) {
     infoTimer = 5;
     applyWeatherSetting();
+    { const w = (liveWeather.wind || 10) / 3.6 * (weather.state.kind === 'storm' ? 2 : 1); ctx.uniforms.uWind.value.set(w * 0.92, w * 0.38); }
     const bt = ctx.data.landmarks.bellTower;
     const d = Math.hypot(player.pos.x - bt.x, player.pos.z - bt.z);
     audio.setBeds?.(0.04 + (weather.state.kind === 'rain' ? 0.02 : 0) + (liveWeather.wind || 3) * 0.002, weather.state.kind === 'rain' ? 0.09 * weather.state.intensity : 0);

@@ -1,7 +1,7 @@
 // Ground: base lawn plane + landuse areas (grass, woods, sports, water, parking with stall lines, plazas).
 import * as THREE from 'three';
 import { ccw, cw, cleanRing, triangulate, ChunkedBatches, Batch, hash2, yieldFrame } from './util.js';
-import { patch, weatherGLSL } from './shaders.js';
+import { patch, weatherGLSL, puddleGLSL } from './shaders.js';
 
 // Real height (m) per draw layer. Depth bias (aLayer) + polygonOffset are backups; these offsets are what
 // keeps grazing views clean. Paths/roads/paint stay <= ~9 cm so feet at y=0 don't visibly sink.
@@ -90,7 +90,7 @@ export function makeGroundMaterials(ctx, tex) {
   const U = ctx.uniforms;
   const terrain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   patch(terrain, {
-    key: 'world-terrain-v1', world: true, layerBias: true,
+    key: 'world-terrain-v2', world: true, layerBias: true, clouds: true,
     uniforms: { tGrass: { value: tex.grass }, tDirt: { value: tex.dirt }, tFine: { value: tex.fine }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
     vertexPars: 'attribute float aT; varying float vT;',
     vBegin: 'vT = aT;',
@@ -111,32 +111,32 @@ export function makeGroundMaterials(ctx, tex) {
 
   const parking = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
   patch(parking, {
-    key: 'world-parking-v1', world: true, layerBias: true,
+    key: 'world-parking-v2', world: true, layerBias: true, clouds: true, puddles: true,
     uniforms: { tAsphalt: { value: tex.asphalt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
     vertexPars: 'varying vec2 vLotUv;',
     vBegin: 'vLotUv = uv;',
     fragmentPars: 'uniform sampler2D tAsphalt; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; varying vec2 vLotUv;',
     frag: {
       color_fragment: { replace: PARKING_GLSL },
-      lights_physical_fragment: { before: weatherGLSL(0.8, 0.35, 0.75) },
+      lights_physical_fragment: { before: weatherGLSL(0.8, 0.35, 0.75) + puddleGLSL('tMacro', 1.0) },
     },
   });
 
   const plaza = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   patch(plaza, {
-    key: 'world-plaza-v1', world: true, layerBias: true,
-    uniforms: { tPavers: { value: tex.pavers }, uSnow: U.uSnow, uWet: U.uWet },
-    fragmentPars: 'uniform sampler2D tPavers; uniform float uSnow; uniform float uWet;',
+    key: 'world-plaza-v2', world: true, layerBias: true, clouds: true, puddles: true,
+    uniforms: { tPavers: { value: tex.pavers }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
+    fragmentPars: 'uniform sampler2D tPavers; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet;',
     frag: {
       color_fragment: { after: 'vec4 pv_ = texture2D(tPavers, vWPos.xz * 0.5); diffuseColor.rgb *= pv_.rgb; float pB_ = (pv_.a - 1.0) * 0.01;' },
       normal_fragment_maps: { after: 'normal = wBump(normal, pB_, -vViewPosition);' },
-      lights_physical_fragment: { before: weatherGLSL(0.9, 0.3, 0.7) },
+      lights_physical_fragment: { before: weatherGLSL(0.9, 0.3, 0.7) + puddleGLSL('tMacro', 0.8) },
     },
   });
 
   const water = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.07, metalness: 0.0, envMapIntensity: 0.7 });
   patch(water, {
-    key: 'world-water-v1', world: true, layerBias: true,
+    key: 'world-water-v2', world: true, layerBias: true, clouds: true,
     uniforms: { uTime: U.uTime },
     fragmentPars: 'uniform float uTime;',
     frag: { normal_fragment_maps: { after: WATER_N } },

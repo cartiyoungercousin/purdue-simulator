@@ -1,14 +1,34 @@
 // PURDUE SIMULATOR — UI entry. See ARCHITECTURE.md "UI API".
 import { QUALITY, DEFAULTS } from '../core/settings.js';
 import { h } from './dom.js';
-import { createMenu } from './menu.js';
+import { createMenu, sfx, sfxHover } from './menu.js';
 import { createHUD } from './hud.js';
 import { Minimap, FullMap } from './minimap.js';
 import { buildCampusModel, prerenderCampus } from './campusMap.js';
+import { buildDestinationsBoard } from './destinations.js';
+import { buildConditions } from './conditions.js';
+import { CLOSE_ICON } from './icons.js';
+
+/** In-game notice-board overlay shell (destinations, conditions). */
+function overlayShell({ cls, plat, title, sub, body, onClose }) {
+  const card = h('section', { class: 'pu-ovl-card', role: 'dialog', 'aria-label': title },
+    h('i', { class: 'pu-rivet tl' }), h('i', { class: 'pu-rivet tr' }), h('i', { class: 'pu-rivet bl' }), h('i', { class: 'pu-rivet br' }),
+    h('header', { class: 'pu-panel-head' },
+      h('div', { class: 'pu-plat-badge', 'aria-hidden': 'true' }, h('small', { text: 'PLAT' }), h('b', { text: plat })),
+      h('div', { class: 'pu-panel-titles' }, h('h2', { text: title }), h('div', { class: 'pu-panel-sub', text: sub })),
+      h('button', { class: 'pu-panel-close', type: 'button', 'aria-label': `Close ${title}`, onclick: () => onClose(), html: `${CLOSE_ICON}<span>ESC</span>` })),
+    h('div', { class: 'pu-panel-body' }, body));
+  card.tabIndex = -1;
+  const el = h('div', { class: `pu-ovl ${cls}`, 'aria-hidden': 'true' }, card);
+  el.inert = true;
+  // click on the dim backdrop closes
+  el.addEventListener('pointerdown', (e) => { if (e.target === el) onClose(); });
+  return { el, card };
+}
 
 /**
  * @param {{ settings: any, data?: any, mapKey?: boolean }} opts
- *   mapKey (default true): the UI listens for 'M' itself to toggle the full map while the HUD is visible.
+ *   mapKey (default true): the UI listens for M / J / O itself while the HUD is visible.
  */
 export function createUI({ settings, data = null, mapKey = true } = {}) {
   const root = document.getElementById('ui') || document.body.appendChild(h('div', { id: 'ui' }));
@@ -18,8 +38,24 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
   const minimap = new Minimap();
   const hud = createHUD(minimap.el);
   const mapCbs = [];
-  const fullMap = new FullMap({ onClose: () => toggleMap(false) });
-  root.append(hud.el, fullMap.el, menu.el);
+  const fullMap = new FullMap({ onClose: () => setOverlay(null) });
+
+  // in-game overlays
+  const destBoard = buildDestinationsBoard({
+    onPick: (id) => {
+      try { window.dispatchEvent(new CustomEvent('ui:travel', { detail: { id } })); } catch { /* ignore */ }
+      sfx('click');
+      setOverlay(null);
+    },
+    onHover: sfxHover,
+  });
+  const destShell = overlayShell({ cls: 'pu-ovl-dest', plat: '5', title: 'Destinations', sub: 'FAST TRAVEL · CHOOSE A PLATFORM', body: destBoard.el, onClose: () => setOverlay(null) });
+  const cond = buildConditions(settings);
+  const condShell = overlayShell({ cls: 'pu-ovl-cond', plat: '6', title: 'Conditions', sub: 'WEATHER · TIME OF DAY · TIME-LAPSE', body: cond.el, onClose: () => setOverlay(null) });
+  condShell.el.addEventListener('change', (e) => { if (e.target.matches('input[type=radio], input[type=checkbox]')) sfx('toggle'); });
+  condShell.el.addEventListener('click', (e) => { if (e.target.closest('.pu-chip')) sfx('toggle'); });
+
+  root.append(hud.el, fullMap.el, destShell.el, condShell.el, menu.el);
 
   // ---------------------------------------------------------------- map data
   let model = null, pre = null, buildTimer = 0, campusData = null;
@@ -56,48 +92,86 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
   settings.onChange?.((k, v) => {
     if (k === 'camera') firstPerson = v === 'first';
     applySettings();
-  hud.setGadget({ active: 'walk', fuel: 1, flying: false });
+    if (k === 'weather' || k === 'timeMode' || k === 'fixedHour' || k === 'timeSpeed') cond.sync();
   });
   applySettings();
+  hud.setGadget({ active: 'walk', fuel: 1, flying: false });
 
   // ---------------------------------------------------------------- state
   let menuOpen = true;
   let collectibles = [];
+  let lastHour = NaN;
   const player = { x: 0, z: 0, heading: 0 };
   root.classList.add('is-menu');
 
-  function toggleMap(force) {
-    const open = force == null ? !fullMap.open : !!force;
-    if (open === fullMap.open) return fullMap.open;
-    if (open) {
-      if (menuOpen) return false;
-      if (!pre && campusData) buildMaps();
-      fullMap.setPlayer(player.x, player.z, player.heading);
-      fullMap.collectibles = collectibles;
-      try { document.exitPointerLock?.(); } catch { /* ignore */ }
-      fullMap.show();
-      root.classList.add('is-map');
-    } else {
-      fullMap.hide();
-      root.classList.remove('is-map');
-    }
-    for (const cb of mapCbs) { try { cb(open); } catch (e) { console.error(e); } }
-    try { window.dispatchEvent(new CustomEvent('ui:sfx', { detail: { name: 'map' } })); } catch { /* ignore */ }
-    window.dispatchEvent(new CustomEvent('ui:mapchange', { detail: { open } }));
-    return open;
+  // ---------------------------------------------------------------- overlays (map / destinations / conditions)
+  let current = null; // 'map' | 'dest' | 'cond' | null
+  const OVL = {
+    map: {
+      show() {
+        if (!pre && campusData) buildMaps();
+        fullMap.setPlayer(player.x, player.z, player.heading);
+        fullMap.collectibles = collectibles;
+        fullMap.show();
+        root.classList.add('is-map');
+        sfx('map');
+      },
+      hide() { fullMap.hide(); root.classList.remove('is-map'); sfx('map'); },
+    },
+    dest: {
+      show() { openShell(destShell); destBoard.reveal(); sfx('flap'); setTimeout(() => destBoard.focusFirst(), 60); },
+      hide() { closeShell(destShell); sfx('close'); },
+    },
+    cond: {
+      show() { cond.sync(); cond.setHour(lastHour); openShell(condShell); sfx('open'); setTimeout(() => condShell.card.focus({ preventScroll: true }), 60); },
+      hide() { closeShell(condShell); sfx('close'); },
+    },
+  };
+  function openShell(s) { s.el.inert = false; s.el.setAttribute('aria-hidden', 'false'); s.el.classList.add('is-open'); root.classList.add('is-ovl'); }
+  function closeShell(s) {
+    s.el.classList.remove('is-open'); s.el.setAttribute('aria-hidden', 'true'); s.el.inert = true;
+    if (document.activeElement && s.el.contains(document.activeElement)) document.activeElement.blur();
   }
 
+  /** Opens one overlay (closing any other) or closes all with null. Returns the open overlay name. */
+  function setOverlay(name) {
+    if (name && !OVL[name]) return current;
+    if (name === current) return current;
+    if (name && menuOpen) return current;
+    const wasOpen = !!current;
+    if (current) OVL[current].hide();
+    current = name || null;
+    if (current) {
+      try { document.exitPointerLock?.(); } catch { /* ignore */ }
+      OVL[current].show();
+    } else root.classList.remove('is-ovl');
+    const open = !!current;
+    if (open !== wasOpen) {
+      for (const cb of mapCbs) { try { cb(open); } catch (e) { console.error(e); } }
+      window.dispatchEvent(new CustomEvent('ui:mapchange', { detail: { open, overlay: current } }));
+    }
+    return current;
+  }
+  const toggle = (name, force) => {
+    const want = force == null ? current !== name : !!force;
+    if (want) setOverlay(name); else if (current === name) setOverlay(null);
+    return current === name;
+  };
+  function toggleMap(force) { return toggle('map', force); }
+
   if (mapKey) {
+    const KEYS = { KeyM: 'map', KeyJ: 'dest', KeyO: 'cond' };
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const name = KEYS[e.code];
+      if (!name || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target, tag = (t && t.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || t?.isContentEditable) return;
-      if (menuOpen && !fullMap.open) return;
-      toggleMap();
+      if (menuOpen) return;
+      toggle(name);
     });
   }
   window.addEventListener('keydown', (e) => {
-    if (!fullMap.open) return;
+    if (current !== 'map') return;
     if (e.key === '+' || e.key === '=') fullMap.zoomBy(1.3);
     else if (e.key === '-' || e.key === '_') fullMap.zoomBy(1 / 1.3);
     else if (e.key === 'c' || e.key === 'C') fullMap.center();
@@ -116,7 +190,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
     setReady: () => { menu.setReady(); root.classList.add('is-ready'); if (campusData && !pre && buildTimer) buildMaps(); },
     onPlay: (cb) => menu.onPlay(cb),
     showMenu(paused = true) {
-      if (fullMap.open) toggleMap(false);
+      if (current) setOverlay(null);
       menuOpen = true;
       root.classList.add('is-menu');
       menu.show(paused);
@@ -140,6 +214,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       if (Number.isFinite(x)) player.x = x;
       if (Number.isFinite(z)) player.z = z;
       if (Number.isFinite(heading)) player.heading = heading;
+      if (Number.isFinite(hour)) lastHour = hour;
       if (typeof fp === 'boolean' && fp !== firstPerson) { firstPerson = fp; hud.setCrosshair(fp); }
       if (menuOpen) return;
       hud.setHeading(player.heading);
@@ -147,6 +222,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       hud.setWeather(weather, tempC);
       hud.setFps(fps, performance.now());
       if (altitude !== undefined || speed !== undefined) hud.setAir(altitude, speed);
+      if (current === 'cond') cond.setHour(lastHour);
       if (fullMap.open) fullMap.setPlayer(player.x, player.z, player.heading);
       else if (settings.get('showMinimap')) {
         if (!pre && campusData && buildTimer) buildMaps();
@@ -160,16 +236,25 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       minimap.dirty = true;
     },
     handleEscape() {
-      if (fullMap.open) { toggleMap(false); return true; }
+      if (current) { setOverlay(null); return true; }
       return menu.handleEscape();
     },
     setData,
+    setDestinations(list) {
+      menu.setDestinations(list);
+      destBoard.setList(list);
+    },
     setGadget: (g) => hud.setGadget(g || {}),
     setHudVisible(v) { root.classList.toggle('is-hud-hidden', !v); },
     setCameraMode(mode) { firstPerson = mode === 'first'; hud.setCrosshair(firstPerson); },
     // extras
     toggleMap,
-    isMapOpen: () => fullMap.open,
+    toggleDestinations: (force) => toggle('dest', force),
+    toggleConditions: (force) => toggle('cond', force),
+    /** True while ANY pointer-releasing overlay is open (map, destinations, conditions). */
+    isMapOpen: () => !!current,
+    isOverlayOpen: () => !!current,
+    overlay: () => current,
     onMapToggle(cb) { if (typeof cb === 'function') mapCbs.push(cb); },
     openPanel: (id) => menu.openPanel(id),
     closePanel: () => menu.closePanel(),

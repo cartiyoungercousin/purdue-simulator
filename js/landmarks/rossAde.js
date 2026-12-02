@@ -9,6 +9,7 @@
 import {
   THREE, getMats, Bucket, toLocal, toWorld, cleanPoly, orientOut, wallsGeo, capGeo, bandGeos, parapetGeos, frameM,
   boxGeo, cylGeo, xform, polyFace, geoFrom, customTex, nightMat, updateNight, label, beamGeo, facadeWindows, rng, PURDUE_GOLD,
+  weatherize, nightOpacity,
 } from './_sharedB.js';
 
 // ------------------------------------------------------------------ textures
@@ -215,6 +216,8 @@ export function build(ctx, lm) {
         oq(seats, p0, p1, P3(s1, ds, yS), P3(s0, ds, yS), inward, [[0, 0], [Ls, 0], [Ls, 0.33], [0, 0.33]], col);
         oq(seats, P3(s0, ds, yS), P3(s1, ds, yS), P3(s1, dp, yS), P3(s0, dp, yS), [0, 1, 0], [[0, 0.33], [Ls, 0.33], [Ls, 0.55], [0, 0.55]], col);
         oq(seats, P3(s0, dp, yS), P3(s1, dp, yS), P3(s1, dp, yB), P3(s0, dp, yB), inward, [[0, 0.55], [Ls, 0.55], [Ls, 1], [0, 1]], col);
+        oq(seats, P3(s0, dp, yB), P3(s1, dp, yB), P3(s1, dp + 0.07, yB), P3(s0, dp + 0.07, yB), [0, 1, 0], [[0, 0.97], [Ls, 0.97], [Ls, 1], [0, 1]], col); // backrest ridge
+        oq(seats, P3(s0, dp + 0.07, R.y + 0.3), P3(s1, dp + 0.07, R.y + 0.3), P3(s1, dp + 0.07, yB), P3(s0, dp + 0.07, yB), [nx, 0, nz], [[0, 0.6], [Ls, 0.6], [Ls, 0.95], [0, 0.95]], col);
       }
     }
     uRib += Math.hypot(...sub(P3(s1, rows[25].d0, 0), P3(s0, rows[25].d0, 0)));
@@ -282,6 +285,8 @@ export function build(ctx, lm) {
         oq(seats, [ds, R.y, za], [ds, R.y, zb], [ds, yS, zb], [ds, yS, za], inward, [[0, 0], [Ls, 0], [Ls, 0.33], [0, 0.33]], col);
         oq(seats, [ds, yS, za], [ds, yS, zb], [dp, yS, zb], [dp, yS, za], [0, 1, 0], [[0, 0.33], [Ls, 0.33], [Ls, 0.55], [0, 0.55]], col);
         oq(seats, [dp, yS, za], [dp, yS, zb], [dp, yB, zb], [dp, yB, za], inward, [[0, 0.55], [Ls, 0.55], [Ls, 1], [0, 1]], col);
+        oq(seats, [dp, yB, za], [dp, yB, zb], [dp - 0.07, yB, zb], [dp - 0.07, yB, za], [0, 1, 0], [[0, 0.97], [Ls, 0.97], [Ls, 1], [0, 1]], col);
+        oq(seats, [dp - 0.07, R.y + 0.3, za], [dp - 0.07, R.y + 0.3, zb], [dp - 0.07, yB, zb], [dp - 0.07, yB, za], [-1, 0, 0], [[0, 0.6], [Ls, 0.6], [Ls, 0.95], [0, 0.95]], col);
       }
     }
     // top platform, rail, back wall, side walls
@@ -304,7 +309,7 @@ export function build(ctx, lm) {
   // ---- meshes from the raw builders
   const stepsMat = M.concreteLight;
   const seatTex = seatTexture();
-  M.rossSeats = new THREE.MeshStandardMaterial({ map: seatTex, vertexColors: true, roughness: 0.55, metalness: 0.05 });
+  M.rossSeats = weatherize(ctx, new THREE.MeshStandardMaterial({ map: seatTex, vertexColors: true, roughness: 0.55, metalness: 0.05 }));
   const rib = ribbonTexture();
   M.rossRibbon = nightMat(new THREE.MeshStandardMaterial({ map: rib, emissiveMap: rib, emissive: new THREE.Color('#ffffff'), roughness: 0.4 }), 0.7, 1.4);
   const addRaw = (R, mat, cast = true) => { const m = new THREE.Mesh(R.geo(), mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); return m; };
@@ -320,11 +325,13 @@ export function build(ctx, lm) {
 
   // ---- field + surround
   const fieldTex = fieldTexture();
-  M.rossField = nightMat(new THREE.MeshStandardMaterial({ map: fieldTex, emissiveMap: fieldTex, emissive: new THREE.Color('#ffffff'), roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 0, 0.32);
+  M.rossField = nightMat(new THREE.MeshStandardMaterial({ map: fieldTex, emissiveMap: fieldTex, emissive: new THREE.Color('#ffffff'), roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 0, 0.62);
+  weatherize(ctx, M.rossField, { wet: 0.6 });
   const fg = new THREE.PlaneGeometry(109.73, 48.77); fg.rotateX(-Math.PI / 2); fg.translate(0, 0.05, 0);
   const field = new THREE.Mesh(fg, M.rossField); field.receiveShadow = true; field.name = 'rossField'; group.add(field);
   const grassTex = customTex('rossAdeGrass', 256, 256, (g, w, h, r) => { g.fillStyle = '#41802f'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '25,70,20' : '110,165,75'},${0.2 * r()})`; g.fillRect(r() * w, r() * h, 2, 2); } }, { size: [4, 4] });
-  M.rossGrass = nightMat(new THREE.MeshStandardMaterial({ map: grassTex, emissiveMap: grassTex, emissive: new THREE.Color('#ffffff'), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0, 0.25);
+  M.rossGrass = nightMat(new THREE.MeshStandardMaterial({ map: grassTex, emissiveMap: grassTex, emissive: new THREE.Color('#ffffff'), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0, 0.5);
+  weatherize(ctx, M.rossGrass, { wet: 0.6 });
   const sur = [[SS.x0 + 0.1, -WI + 0.1], [XC, -WI + 0.1]];
   for (let k = 1; k < 24; k++) { const ps = (k / 24) * Math.PI; sur.push([XC + (WI - 0.1) * Math.sin(ps), -(WI - 0.1) * Math.cos(ps)]); }
   sur.push([XC, WI - 0.1], [SS.x0 + 0.1, WI - 0.1]);
@@ -337,7 +344,7 @@ export function build(ctx, lm) {
   }
 
   // ---- goal posts (offset slingshot, gold-yellow)
-  M.goalPost = M.goalPost || new THREE.MeshStandardMaterial({ color: '#f2c94c', roughness: 0.4, metalness: 0.3 });
+  M.goalPost = M.goalPost || weatherize(ctx, new THREE.MeshStandardMaterial({ color: '#f2c94c', roughness: 0.4, metalness: 0.3 }));
   for (const sgn of [1, -1]) {
     const xe = sgn * 54.86, xb = sgn * (54.86 + 1.9);
     b.add('goalPost', xform(cylGeo(0.18, 0.2, 3.05, 12), xb, 3.05 / 2, 0));
@@ -444,7 +451,85 @@ export function build(ctx, lm) {
     }
   }
 
-  b.build(group, M, { noCast: ['curtainLit', 'curtainDim', 'storefrontLit', 'storefrontDim', 'lamp', 'paving', 'rossGrass', 'floodlight', 'rossBoard', 'rossFascia', 'rossFasciaW', 'rossBack'] });
+  // ---- end-zone banners on the front walls behind both end zones (lit by the field lights at night)
+  {
+    const bt = customTex('rossAdeBanners', 512, 512, (g, w, h) => {
+      const half = w / 2;
+      g.fillStyle = PURDUE_GOLD; g.fillRect(0, 0, half, h); g.fillStyle = '#111'; g.fillRect(half, 0, half, h);
+      const P = (cx, cy, s, col, hole) => { g.save(); g.translate(cx, cy); g.transform(1, 0, -0.28, 1, 0, 0); g.scale(s, s); g.fillStyle = col; g.beginPath(); g.moveTo(-40, 60); g.lineTo(-40, -60); g.lineTo(18, -60); g.arc(18, -24, 36, -Math.PI / 2, Math.PI / 2); g.lineTo(-6, 12); g.lineTo(-6, 60); g.closePath(); g.fill(); g.fillStyle = hole; g.beginPath(); g.arc(14, -24, 13, 0, Math.PI * 2); g.fill(); g.restore(); };
+      P(half / 2, h * 0.38, 1.4, '#111', PURDUE_GOLD); P(half * 1.5, h * 0.38, 1.4, PURDUE_GOLD, '#111');
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 40px "Arial Black", sans-serif';
+      g.fillStyle = '#111'; g.fillText('BOILER UP!', half / 2, h * 0.8); g.fillStyle = PURDUE_GOLD; g.fillText('PURDUE', half * 1.5, h * 0.8);
+      g.fillStyle = '#fff'; g.fillRect(0, 0, w, 8); g.fillRect(0, h - 8, w, 8);
+    });
+    M.rossBanner = weatherize(ctx, nightMat(new THREE.MeshStandardMaterial({ map: bt, emissiveMap: bt, emissive: new THREE.Color('#ffffff'), roughness: 0.7 }), 0, 0.35), { snow: 0 });
+    const banner = (x, z, ry, k) => {
+      const g = new THREE.PlaneGeometry(2.0, 2.7); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.5 + (k % 2) * 0.5);
+      b.add('rossBanner', xform(g, x, 1.65, z, ry));
+    };
+    for (let k = 0; k < 9; k++) { // north curve
+      const ps = Math.PI / 2 + (k - 4) * 0.2; if (Math.abs(k - 4) < 1) continue; // tunnel mouth at the centre
+      const [x, z, nx, nz] = bowl(Lstr + ps * WI, -0.06); banner(x, z, Math.atan2(-nx, -nz), k);
+    }
+    for (let k = 0; k < 8; k++) banner(SS.x0 + 0.06, -21 + k * 6, Math.PI / 2, k + 1); // south stand front wall
+  }
+
+  // ---- flags on the top rim (waving: vertex shader on uTime)
+  {
+    const ft = customTex('rossAdeFlags', 512, 128, (g, w, h) => {
+      const c = w / 4;
+      g.fillStyle = PURDUE_GOLD; g.fillRect(0, 0, c, h); g.fillStyle = '#111'; g.fillRect(c, 0, c, h); g.fillStyle = '#fff'; g.fillRect(2 * c, 0, c, h);
+      for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? '#fff' : '#b22234'; g.fillRect(3 * c, (i * h) / 13, c, h / 13 + 1); }
+      g.fillStyle = '#3c3b6e'; g.fillRect(3 * c, 0, c * 0.42, h * 0.54);
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 64px "Arial Black", sans-serif';
+      g.fillStyle = '#111'; g.fillText('P', c / 2, h / 2 + 4); g.fillStyle = PURDUE_GOLD; g.fillText('P', 1.5 * c, h / 2 + 4); g.fillStyle = '#1b1b1b'; g.font = '900 46px "Arial Black", sans-serif'; g.fillText('B1G', 2.5 * c, h / 2 + 3);
+    });
+    const fm = new THREE.MeshStandardMaterial({ map: ft, side: THREE.DoubleSide, roughness: 0.8 });
+    const uT = ctx.uniforms?.uTime || { value: 0 };
+    fm.onBeforeCompile = (sh) => {
+      sh.uniforms.uTimeB = uT;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTimeB;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+  { float uL = clamp( fract( uv.x * 4.0 - 0.0005 ) * 1.002, 0.0, 1.0 );
+    float ph = position.x * 0.37 + position.z * 0.23;
+    transformed += normal * ( sin( uL * 7.0 - uTimeB * 5.5 + ph ) * 0.2 * uL ); }`);
+    };
+    fm.customProgramCacheKey = () => 'flagB1';
+    M.rossFlag = fm;
+    const flag = (x, z, nx, nz, cell, ybase) => {
+      b.add('metal', xform(cylGeo(0.05, 0.07, 7.5, 6), x, ybase + 3.75, z));
+      b.add('gold', xform(new THREE.SphereGeometry(0.12, 6, 4), x, ybase + 7.6, z));
+      const g = new THREE.PlaneGeometry(2.4, 1.5, 8, 1); g.translate(1.2, 0, 0); const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, (cell + 0.004 + uv.getX(i) * 0.992) / 4);
+      b.add('rossFlag', xform(g, x, ybase + 6.6, z, Math.atan2(nx, nz) + Math.PI / 2)); // flies parallel to the rim
+    };
+    let k = 0;
+    for (let s = 10; s < Ltot - 5; s += 24, k++) { const [x, z, nx, nz] = bowl(s, D - 0.15); flag(x, z, nx, nz, Math.abs(s - sigT) < 12 ? 3 : (k % 3 === 2 ? 2 : k % 2), YRAIL); }
+    for (const zz of [-20, 0, 20]) flag(SS.x1 + 0.2, zz, -1, 0, zz === 0 ? 3 : 0, SYR);
+  }
+
+  // ---- floodlight cones: additive light shafts from each mast head onto the field (night only)
+  {
+    const R = new Raw(true);
+    for (const [x, z] of masts) {
+      const A = [x, 52.5, z], T = [x * 0.3, 0.1, z * 0.3];
+      const ax = sub(T, A); const L = Math.hypot(...ax); const u = ax.map((v) => v / L);
+      let e1 = cross(u, [0, 1, 0]); const l1 = Math.hypot(...e1); e1 = e1.map((v) => v / l1); const e2 = cross(u, e1);
+      const rb = 24, n = 20;
+      for (let i = 0; i < n; i++) {
+        const t0 = (i / n) * Math.PI * 2, t1 = ((i + 1) / n) * Math.PI * 2;
+        const P0 = [0, 1, 2].map((j) => T[j] + (e1[j] * Math.cos(t0) + e2[j] * Math.sin(t0)) * rb), P1 = [0, 1, 2].map((j) => T[j] + (e1[j] * Math.cos(t1) + e2[j] * Math.sin(t1)) * rb);
+        P0[1] = Math.max(0.1, P0[1]); P1[1] = Math.max(0.1, P1[1]);
+        R.p.push(...A, ...P0, ...P1); R.n.push(0, 1, 0, 0, 1, 0, 0, 1, 0); R.u.push(0.5, 1, 0, 0, 1, 0);
+        R.c.push(1.0, 0.96, 0.86, 0.06, 0.06, 0.05, 0.06, 0.06, 0.05);
+      }
+    }
+    const cm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: true });
+    nightOpacity(cm, 0.16);
+    const cones = new THREE.Mesh(R.geo(), cm); cones.name = 'rossLightCones'; cones.renderOrder = 10; cones.frustumCulled = true; group.add(cones);
+  }
+
+  b.build(group, M, { noCast: ['rossBanner', 'rossFlag', 'curtainLit', 'curtainDim', 'storefrontLit', 'storefrontDim', 'lamp', 'paving', 'rossGrass', 'floodlight', 'rossBoard', 'rossFascia', 'rossFasciaW', 'rossBack'] });
   group.updateMatrixWorld(true);
 
   // ---- colliders (world space): stand segments with walk-in gaps + tunnel

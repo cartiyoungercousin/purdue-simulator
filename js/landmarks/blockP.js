@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import {
   Merger, mat, limestoneTex, graniteTex, noiseBump, flat, fbm3, rng, bronzeMat, buildFigure, textTex, extrudePoly,
-  paverTex, groundMat, polarRing, toWorld,
+  paverTex, groundMat, polarRing, toWorld, addWeather,
 } from './_sharedA.js';
 
 const BASE_H = 0.3;
@@ -113,6 +113,11 @@ export function build(ctx, lm) {
     paver: groundMat(paverTex('brick')),
     plaque: new THREE.MeshStandardMaterial({ map: plaqueTex, metalness: 0.7, roughness: 0.4 }),
   };
+  addWeather(mats.rough, ctx, { wet: 0.5 });
+  addWeather(mats.cleanP, ctx, { wet: 0.45 });
+  addWeather(mats.bronze, ctx, { wet: 0.15 });
+  addWeather(mats.base, ctx, { wet: 0.3 });
+  addWeather(mats.paver, ctx, { wet: 0.45 });
   M.build(mats, { group, noCast: ['paver', 'plaque'] });
 
   // ---------------- colliders + label

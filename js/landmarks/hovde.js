@@ -4,7 +4,7 @@
 import {
   THREE, getMats, Bucket, toLocal, toWorld, cleanPoly, orientOut, edgesOf, wallsGeo, capGeo, corniceGeos, bandGeos,
   quoinGeos, hipRoofGeos, gableRoofGeos, facadeWindows, addWindow, frameM, boxGeo, cylGeo, latheGeo, xform,
-  archGlassGeo, customTex, nightMat, updateNight, label, polyFace, rng,
+  archGlassGeo, customTex, nightMat, updateNight, label, polyFace, rng, beamGeo, geoFrom, weatherize,
 } from './_sharedB.js';
 
 // extrude a side profile [[z,y],...] (CCW in z-y) between x0..x1
@@ -20,6 +20,28 @@ function profilePrism(prof, x0, x1) {
     out.push(polyFace([[x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1]], [0, n[1] * sgn, n[2] * sgn]));
   }
   return out;
+}
+
+// fluted column shaft: profile [[r, y], ...], `flutes` concave channels separated by narrow fillets
+function flutedShaft(profile, flutes = 24) {
+  const seg = flutes * 3; const pos = [], idx = [], uv = [];
+  for (let j = 0; j < profile.length; j++) {
+    const [r, y] = profile[j];
+    for (let i = 0; i <= seg; i++) {
+      const t = (i / seg) * Math.PI * 2; const ph = (i % 3) / 3; // 0 = fillet, 1/3 & 2/3 = channel
+      const rr = r * (ph === 0 ? 1.0 : 0.955);
+      pos.push(Math.cos(t) * rr, y, Math.sin(t) * rr); uv.push((i / seg) * Math.PI * 2 * r, y);
+    }
+  }
+  const row = seg + 1;
+  for (let j = 0; j < profile.length - 1; j++) for (let i = 0; i < seg; i++) {
+    const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
 }
 
 function clockTexture() {
@@ -99,6 +121,18 @@ export function build(ctx, lm) {
     b.box('granite', PCX, top / 2, (SZ1 + z1) / 2, SX1 - SX0, top, z1 - SZ1);
   }
   const ZEND = SZ1 + NSTEP * TREAD;
+  // bronze handrails down the monumental steps (posts + sloped rail + level returns)
+  for (const hx of [PCX - 4.4, PCX + 4.4]) {
+    const top = [hx, SY + 0.95, SZ1 - 0.6], bot = [hx, RISE + 0.95, ZEND - 0.25];
+    b.add('bronze', beamGeo([hx, SY + 0.95, SZ1 - 1.4], top, 0.07, 0.07));
+    b.add('bronze', beamGeo(top, bot, 0.07, 0.07));
+    b.add('bronze', beamGeo(bot, [hx, RISE + 0.95, ZEND + 0.5], 0.07, 0.07));
+    for (let k = 0; k <= NSTEP; k += 3) {
+      const z = SZ1 + k * TREAD + TREAD * 0.5, y0 = Math.max(0, SY - (k + 1) * RISE);
+      b.add('bronze', xform(cylGeo(0.03, 0.03, 0.95, 6), hx, y0 + 0.475, Math.min(z, ZEND - 0.25)));
+    }
+    b.add('bronze', xform(cylGeo(0.03, 0.03, 0.95, 6), hx, SY + 0.475, SZ1 - 1.4));
+  }
   for (const x of [SX0 - 0.55, SX1 + 0.55]) {
     add('lime', profilePrism([[SZ0, 0], [ZEND + 0.3, 0], [ZEND + 0.3, 1.1], [SZ1 + 0.4, SY + 0.95], [SZ0, SY + 0.95]], x - 0.55, x + 0.55));
     b.box('limeSmooth', x, 1.25, ZEND, 1.3, 2.5, 1.3);
@@ -115,11 +149,22 @@ export function build(ctx, lm) {
   const colXs = [];
   for (let i = 0; i < NC; i++) {
     const x = PX0 + 1.0 + i * colSp; colXs.push(x);
-    b.box('limeSmooth', x, SY + 0.12, colZ, 1.45, 0.24, 1.45);
-    b.add('limeSmooth', xform(latheGeo(shaft, 20), x, SY + 0.24, colZ));
-    // capital: volutes + abacus
-    for (const sx of [-1, 1]) b.add('limeSmooth', xform(cylGeo(0.2, 0.2, 1.1, 12), x + sx * 0.52, SY + 0.24 + 9.62, colZ, 0, Math.PI / 2));
-    b.box('limeSmooth', x, SY + 0.24 + 9.88, colZ, 1.3, 0.16, 1.3);
+    b.box('limeUplit', x, SY + 0.12, colZ, 1.45, 0.24, 1.45);
+    // Attic base + capital mouldings (lathe) and a 24-flute shaft with entasis
+    b.add('limeUplit', xform(latheGeo([...shaft.slice(0, 8), [0, 0.62]], 20), x, SY + 0.24, colZ));
+    b.add('limeUplit', xform(latheGeo([[0, 9.3], ...shaft.slice(10)], 20), x, SY + 0.24, colZ));
+    b.add('limeUplit', flutedShaft([[0.54, 0.62], [0.535, 3.2], [0.51, 6.4], [0.46, 9.3]], 24), new THREE.Matrix4().makeTranslation(x, SY + 0.24, colZ));
+    // Ionic capital: bolsters with spiral volutes on both faces, abacus
+    const cy = SY + 0.24 + 9.62;
+    for (const sx of [-1, 1]) {
+      b.add('limeUplit', xform(cylGeo(0.16, 0.16, 1.05, 10), x + sx * 0.5, cy, colZ, 0, Math.PI / 2));
+      for (const sz of [-1, 1]) {
+        b.add('limeUplit', xform(new THREE.TorusGeometry(0.17, 0.045, 4, 14), x + sx * 0.5, cy, colZ + sz * 0.53));
+        b.add('limeUplit', xform(new THREE.TorusGeometry(0.085, 0.035, 4, 10), x + sx * 0.5 + sx * 0.02, cy + 0.02, colZ + sz * 0.55));
+        b.add('limeUplit', xform(new THREE.SphereGeometry(0.04, 6, 4), x + sx * 0.5 + sx * 0.03, cy + 0.03, colZ + sz * 0.56));
+      }
+    }
+    b.box('limeUplit', x, SY + 0.24 + 9.88, colZ, 1.3, 0.16, 1.3);
   }
   const ET = SY + colH + 0.04; // entablature bottom (12.44)
   const EX0 = PX0 - 0.45, EX1 = PX1 + 0.45, EW = EX1 - EX0, EZ0 = PZ, EZ1 = colZ + 0.72;
@@ -134,7 +179,7 @@ export function build(ctx, lm) {
     g.fillStyle = '#cfc4a8'; g.fillRect(0, 0, w, h); g.fillStyle = '#5a5244'; g.font = 'bold 40px "Times New Roman", serif';
     g.textAlign = 'center'; g.textBaseline = 'middle'; try { g.letterSpacing = '10px'; } catch { /* */ } g.fillText('HOVDE HALL OF ADMINISTRATION', w / 2, h / 2 + 2);
   });
-  const inscMat = new THREE.MeshStandardMaterial({ map: insc, roughness: 0.8 });
+  const inscMat = weatherize(ctx, new THREE.MeshStandardMaterial({ map: insc, roughness: 0.8 }), { wash: 0.6 });
   M.hovdeInsc = inscMat;
   b.add('hovdeInsc', xform(new THREE.PlaneGeometry(EW * 0.72, 0.5), PCX, ET + 1.08, EZ1 - 0.04));
   // pediment + portico roof
@@ -148,9 +193,31 @@ export function build(ctx, lm) {
   }
   // acroterion
   b.box('limeSmooth', PCX, EC + rise + 0.45, EZ1 + 0.2, 0.7, 0.6, 0.4);
-  // tympanum oculus
-  b.add('limeSmooth', xform(new THREE.TorusGeometry(0.75, 0.12, 8, 24), PCX, EC + rise * 0.42, EZ1 - 0.15));
-  b.add('sashDim', xform(new THREE.CircleGeometry(0.75, 24), PCX, EC + rise * 0.42, EZ1 - 0.2));
+  // carved tympanum relief (university seal flanked by laurel garlands and torches)
+  {
+    const tw = EW - 0.3, th = (tw / 2) * Math.tan(pitch);
+    const tex = customTex('hovdeTympanum', 1024, 160, (g, w, h, r) => {
+      g.fillStyle = '#d8cdb3'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,250,235' : '90,80,60'},${0.08 * r()})`; g.fillRect(r() * w, r() * h, 2, 2); }
+      const pass = (dx, dy, col) => {
+        g.save(); g.translate(dx, dy); g.strokeStyle = col; g.fillStyle = col; g.lineCap = 'round';
+        g.lineWidth = 7; g.beginPath(); g.arc(w / 2, h * 0.56, h * 0.36, 0, Math.PI * 2); g.stroke();
+        g.lineWidth = 3; g.beginPath(); g.arc(w / 2, h * 0.56, h * 0.27, 0, Math.PI * 2); g.stroke();
+        g.font = 'bold 30px "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('1869', w / 2, h * 0.58);
+        for (const s of [-1, 1]) { // laurel garlands
+          g.lineWidth = 5; g.beginPath(); g.moveTo(w / 2 + s * h * 0.4, h * 0.62); g.quadraticCurveTo(w / 2 + s * w * 0.18, h * 0.95, w / 2 + s * w * 0.36, h * 0.84); g.stroke();
+          for (let k = 1; k < 12; k++) { const t = k / 12, px = w / 2 + s * (h * 0.4 + t * (w * 0.36 - h * 0.4)), py = h * 0.62 + Math.sin(t * Math.PI) * h * 0.24 + t * h * 0.1; g.beginPath(); g.ellipse(px, py - 8, 5, 11, s * 0.6, 0, Math.PI * 2); g.fill(); }
+          g.lineWidth = 8; g.beginPath(); g.moveTo(w / 2 + s * w * 0.4, h * 0.95); g.lineTo(w / 2 + s * w * 0.43, h * 0.68); g.stroke(); // torch
+          g.beginPath(); g.ellipse(w / 2 + s * w * 0.433, h * 0.6, 7, 14, 0, 0, Math.PI * 2); g.fill();
+        }
+        g.restore();
+      };
+      pass(3, 3, 'rgba(105,94,72,0.6)'); pass(-2, -2, 'rgba(252,248,236,0.7)'); pass(0, 0, '#c8bb9b');
+    });
+    M.hovdeTympanum = weatherize(ctx, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }), { wash: 0.6 });
+    const tg = geoFrom([-tw / 2, 0, 0, tw / 2, 0, 0, 0, th, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 0, 1, 0, 0.5, 1]);
+    b.add('hovdeTympanum', tg, new THREE.Matrix4().makeTranslation(PCX, EC + 0.05, EZ1 + 0.01));
+  }
   // portico ceiling (coffered soffit) between entablature and wall
   b.box('limeSmooth', PCX, ET - 0.05, (PZ + EZ1) / 2, EW, 0.1, EZ1 - PZ);
 
@@ -222,7 +289,7 @@ export function build(ctx, lm) {
   for (let i = 0; i < 8; i++) {
     const th = (i * Math.PI) / 4, ap = lr * Math.cos(Math.PI / 8) + 0.02;
     const m = frameM(CX + Math.sin(th) * ap, ly + 0.45, CZ + Math.cos(th) * ap, Math.sin(th), Math.cos(th));
-    b.add('black', archGlassGeo(0.85, 1.9, 'round'), m);
+    b.add('lantern', archGlassGeo(0.85, 1.9, 'round'), m);
     b.add('white', boxGeo(0.12, 2.3, 0.12), m.clone().multiply(new THREE.Matrix4().makeTranslation(0.68, 1.1, 0.03)));
   }
   b.add('white', xform(cylGeo(lr + 0.22, lr + 0.22, 0.28, 8), CX, ly + lh + 0.14, CZ, Math.PI / 8));
@@ -230,7 +297,7 @@ export function build(ctx, lm) {
   b.add('gold', xform(new THREE.SphereGeometry(0.22, 12, 8), CX, ly + lh + 2.75, CZ));
   b.add('gold', xform(cylGeo(0.02, 0.05, 1.2, 6), CX, ly + lh + 2.95, CZ));
 
-  b.build(group, M, { noCast: ['sashLit', 'sashDim', 'hovdeClock', 'hovdeInsc', 'lamp'] });
+  b.build(group, M, { noCast: ['sashLit', 'sashDim', 'hovdeClock', 'hovdeInsc', 'lamp', 'lantern'] });
   group.updateMatrixWorld(true);
 
   // ---- colliders & label (world space)
