@@ -237,9 +237,9 @@ export function getTextures(ctx) {
       const m = clamp01((d - 1.2) / 1.3);
       const h = hash1(id * 97 + 3), h2 = hash1(id * 13 + 11);
       const n = f(x / S, y / S) - 0.5;
-      let R = 0.55 + h * 0.18, G = 0.27 + h * 0.08, B = 0.2 + h * 0.06;
-      if (h2 < 0.15) { R *= 0.65; G *= 0.7; B *= 0.75; }
-      else if (h2 > 0.88) { R = 0.62; G = 0.42; B = 0.3; }
+      let R = 0.6 + h * 0.12, G = 0.57 + h * 0.11, B = 0.52 + h * 0.1;
+      if (h2 < 0.15) { R *= 0.82; G *= 0.82; B *= 0.84; }
+      else if (h2 > 0.86) { R = 0.66; G = 0.56; B = 0.46; }
       const e = 0.85 + 0.15 * clamp01(d / 4);
       const j = 0.58 + n * 0.1;
       p[0] = (R + n * 0.08) * e * m + j * (1 - m);
@@ -257,7 +257,7 @@ export function getTextures(ctx) {
       const n = f(x / S, y / S), n2 = f2(x / S, y / S), c = clump(x / S, y / S);
       const h = hash1(x * 9173 + y * 6029);
       const blade = (h - 0.5) * 0.22 + (hash1((x >> 1) * 31 + (y >> 2) * 1013) - 0.5) * 0.12;
-      let R = 0.31 + (n - 0.5) * 0.12, G = 0.39 + (n - 0.5) * 0.1 + (c - 0.5) * 0.08, B = 0.2 + (c - 0.5) * 0.03;
+      let R = 0.27 + (n - 0.5) * 0.11, G = 0.4 + (n - 0.5) * 0.1 + (c - 0.5) * 0.08, B = 0.17 + (c - 0.5) * 0.03;
       // dry patches / yellowing
       const dry = clamp01((n2 - 0.55) * 3);
       R += dry * 0.13; G += dry * 0.05; B += dry * 0.03;

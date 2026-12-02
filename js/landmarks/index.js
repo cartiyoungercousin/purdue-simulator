@@ -1,7 +1,7 @@
 // Loads every landmark module independently so one failure never breaks the world.
 const KEYS = [
   'bellTower', 'engineeringFountain', 'blockP', 'loebFountain', 'johnPurdue', 'boilermakerSpecial',
-  'memorialUnion', 'hovde', 'elliott', 'armstrong', 'mackey', 'rossAde', 'gateway', 'bookstore',
+  'memorialUnion', 'hovde', 'elliott', 'armstrong', 'mackey', 'rossAde', 'gateway', 'bookstore', 'greek',
 ];
 
 export async function buildLandmarks(ctx) {

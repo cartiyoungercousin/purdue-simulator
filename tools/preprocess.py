@@ -278,6 +278,7 @@ def add_building(e, tags, is_part=False):
             b["m"] = mat
         b["_ring"] = outer
         b["_id"] = e["id"]
+        b["_tags"] = tags
         (parts if is_part else buildings).append(b)
 
 
@@ -482,9 +483,168 @@ if "rossAde" in landmarks and "p" in landmarks["rossAde"]:
         if b["k"] == "stadium" and inside(centroid(b["_ring"]), rr):
             b["lm"] = "rossAde"
 
+# Mackey Arena's 2011 concourse ring is an unnamed OSM building wrapped around the arena; the mackey module models it
+if "mackey" in landmarks:
+    mx, mz = landmarks["mackey"]["x"], landmarks["mackey"]["z"]
+    for b in buildings:
+        if b.get("lm") or b.get("n"):
+            continue
+        cx, cz = centroid(b["_ring"])
+        if math.hypot(cx - mx, cz - mz) < 55 and len(b["_ring"]) > 40:
+            b["lm"] = "mackey"
+
+# ---------- fraternity & sorority chapter houses (hand-modelled by landmarks/greek.js) ----------
+GREEK_WORDS = {
+    "alpha": "Α", "beta": "Β", "gamma": "Γ", "delta": "Δ", "epsilon": "Ε", "zeta": "Ζ", "eta": "Η", "theta": "Θ",
+    "iota": "Ι", "kappa": "Κ", "lambda": "Λ", "mu": "Μ", "nu": "Ν", "xi": "Ξ", "omicron": "Ο", "pi": "Π", "rho": "Ρ",
+    "sigma": "Σ", "tau": "Τ", "upsilon": "Υ", "phi": "Φ", "chi": "Χ", "psi": "Ψ", "omega": "Ω",
+}
+GREEK_SPECIAL = {r"^FarmHouse": ("FarmHouse", "FarmHouse"), r"^Triangle": ("Triangle", "TRIANGLE"), r"^Acacia": ("Acacia", "ACACIA")}
+
+
+def greek_name(n):
+    """(chapter name, letters) if an OSM building name is a Greek chapter, else None."""
+    if not n:
+        return None
+    for pat, res in GREEK_SPECIAL.items():
+        if re.search(pat, n, re.I):
+            return res
+    words = re.findall(r"[A-Za-z]+", n.split(" - ")[0].split(",")[0])
+    gw = []
+    for w in words:
+        if w.lower() in GREEK_WORDS:
+            gw.append(w)
+        elif w.lower() in ("fraternity", "sorority", "house", "chapter", "purdue"):
+            continue
+        else:
+            return None
+    if 2 <= len(gw) <= 3:
+        return " ".join(w.capitalize() for w in gw), "".join(GREEK_WORDS[w.lower()] for w in gw)
+    return None
+
+
+def dist_to_ring(pt, r):
+    if inside(pt, r):
+        return 0.0
+    x, z = pt
+    best = 1e18
+    for i in range(len(r)):
+        x1, z1 = r[i]
+        x2, z2 = r[(i + 1) % len(r)]
+        dx, dz = x2 - x1, z2 - z1
+        L2 = dx * dx + dz * dz or 1e-12
+        t = max(0.0, min(1.0, ((x - x1) * dx + (z - z1) * dz) / L2))
+        best = min(best, math.hypot(x - x1 - t * dx, z - z1 - t * dz))
+    return best
+
+
+GREEK_FILE = next((p for p in (ROOT / "greek_houses.json", ROOT.parent / "purdue-simulator" / "tools" / "greek_houses.json") if p.exists()), None)
+greek_report = {"osm": [], "matched": [], "outside": [], "nofoot": []}
+if GREEK_FILE:
+    houses = json.loads(GREEK_FILE.read_text(encoding="utf8"))
+    bx0 = min(v for b in buildings for v in b["p"][0::2])
+    bx1 = max(v for b in buildings for v in b["p"][0::2])
+    bz0 = min(v for b in buildings for v in b["p"][1::2])
+    bz1 = max(v for b in buildings for v in b["p"][1::2])
+
+    def tag_greek(b, name, letters, style=None):
+        b["lm"] = "greek"
+        b["n"] = name
+        b["g"] = letters
+        if style:
+            b["gs"] = style
+        h = by_name.get(name.lower())
+        if h and h.get("sorority"):
+            b["sorority"] = True
+
+    by_name = {h["name"].lower(): h for h in houses}
+    done = set()
+    # 1) OSM-tagged chapter buildings (by name, or building=fraternity/sorority, amenity=fraternity)
+    for b in buildings:
+        if b.get("lm"):
+            continue
+        t = b.get("_tags") or {}
+        gn = greek_name(b.get("n"))
+        tagged = t.get("building") in ("fraternity", "sorority") or t.get("amenity") in ("fraternity", "sorority")
+        if not gn and not tagged:
+            continue
+        if not gn:  # unnamed fraternity: claim it for the nearest listed house within 80 m, else skip
+            c = centroid(b["_ring"])
+            near = sorted(((math.hypot(c[0] - proj((h["lat"], h["lon"]))[0], c[1] - proj((h["lat"], h["lon"]))[1]), h) for h in houses if h["name"].lower() not in done), key=lambda q: q[0])
+            if not near or near[0][0] > 80:
+                continue
+            h = near[0][1]
+            gn = (h["name"], h["letters"])
+        name, letters = gn
+        h = by_name.get(name.lower())
+        if h and name.lower() in done:
+            continue
+        if h:
+            # the listed (researched) address wins if it is far from the OSM-tagged building (chapter moved)
+            hp = proj((h["lat"], h["lon"]))
+            if dist_to_ring(hp, b["_ring"]) > 120:
+                continue
+            letters = h["letters"]
+        tag_greek(b, name, letters, h.get("styleKey") if h else None)
+        done.add(name.lower())
+        greek_report["osm"].append(name)
+    # 2) researched addresses: footprint containing the geocoded point, else best house-sized building within 35 m
+    for h in houses:
+        if h["name"].lower() in done:
+            greek_report["matched"].append((h["name"], "osm"))
+            continue
+        pt = proj((h["lat"], h["lon"]))
+        if not (bx0 <= pt[0] <= bx1 and bz0 <= pt[1] <= bz1):
+            greek_report["outside"].append((h["name"], h["address"], round(pt[0]), round(pt[1])))
+            continue
+        best, bs = None, 1e9
+        for b in buildings:
+            if b.get("lm") or b["k"] in ("garage", "shed", "parking", "roof", "greenhouse", "stadium", "dorm"):
+                continue
+            if b.get("n"):  # named buildings are something else (centres, co-ops, halls); Greek names were handled above
+                continue
+            a = abs(area(b["_ring"]))
+            if a < 90 or a > 3500:
+                continue
+            d = dist_to_ring(pt, b["_ring"])
+            if d > 35:
+                continue
+            s = d - min(10.0, a / 90.0)  # favour the big chapter house over a neighbouring garage or bungalow
+            if s < bs:
+                best, bs = b, s
+        if best is None:
+            greek_report["nofoot"].append((h["name"], h["address"]))
+            continue
+        tag_greek(best, h["name"], h["letters"], h.get("styleKey"))
+        done.add(h["name"].lower())
+        greek_report["matched"].append((h["name"], round(dist_to_ring(pt, best["_ring"]), 1)))
+    # 3) address interpolation is coarse on long blocks (David Ross Rd): give the leftovers the nearest unclaimed,
+    #    unnamed chapter-house-sized building within 75 m
+    left = []
+    for name, addr in greek_report["nofoot"]:
+        h = by_name[name.lower()]
+        pt = proj((h["lat"], h["lon"]))
+        best, bd = None, 75.0
+        for b in buildings:
+            if b.get("lm") or b.get("n") or b["k"] in ("garage", "shed", "parking", "roof", "greenhouse", "stadium"):
+                continue
+            if not 300 <= abs(area(b["_ring"])) <= 2500:
+                continue
+            d = dist_to_ring(pt, b["_ring"])
+            if d < bd:
+                best, bd = b, d
+        if best is None:
+            left.append((name, addr))
+            continue
+        tag_greek(best, h["name"], h["letters"], h.get("styleKey"))
+        done.add(name.lower())
+        greek_report["matched"].append((name, "~%.0f" % bd))
+    greek_report["nofoot"] = left
+
 for b in buildings:
     b.pop("_ring", None)
     b.pop("_id", None)
+    b.pop("_tags", None)
 
 xs = [v for b in buildings for v in b["p"][0::2]]
 zs = [v for b in buildings for v in b["p"][1::2]]
@@ -511,3 +671,9 @@ print("buildings", len(buildings), "roads", len(roads), "areas", len(areas), "tr
       "lamps", len(lamps) // 2, "pois", len(pois), "rails", len(rails))
 print("landmarks", {k: (v["x"], v["z"], v.get("n")) for k, v in landmarks.items()})
 print("bounds", out["bounds"], "size KB", OUT.stat().st_size // 1024)
+if GREEK_FILE:
+    print("greek houses:", sum(1 for b in buildings if b.get("lm") == "greek"), "tagged |",
+          "OSM-tagged:", greek_report["osm"])
+    print("  matched:", greek_report["matched"])
+    print("  outside bounds:", greek_report["outside"])
+    print("  no footprint:", greek_report["nofoot"])

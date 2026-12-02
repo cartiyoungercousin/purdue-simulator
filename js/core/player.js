@@ -6,7 +6,8 @@ import { STEP } from './collision.js';
 const RADIUS = 0.32, HEIGHT = 1.8, EYE = 1.62;
 const WALK = 4.2, SPRINT = 9.0, ACCEL = 14, AIR = 3, GRAVITY = 22, JUMP = 7.2;
 // jetpack
-const JET_THRUST = 34, JET_VUP = 10, JET_AIR = 12, JET_BOOST = 24, JET_DRAIN = 0.085, JET_REFILL = 0.3, CEILING = 260;
+const JET_THRUST = 56, JET_VUP = 14, JET_VUP_BOOST = 21, JET_KICK = 7, JET_AIR = 16, JET_BOOST = 34;
+const JET_DRAIN = 0.031, JET_BOOST_DRAIN = 1.8, JET_REFILL = 0.45, CEILING = 400; // ~32 s of thrust (18 s boosting)
 // glider
 const GLIDE_SPEED = 15, GLIDE_FAST = 23, GLIDE_SLOW = 9.5, GLIDE_SINK = 1.7, GLIDE_TURN = 1.0, UPDRAFT = 19;
 // skateboard
@@ -37,12 +38,18 @@ export class Player {
     this.gadget = 'walk';
     this.fuel = 1;
     this.thrust = 0;
+    this.jetBoost = 0;            // 1 while Shift-boosting the jetpack (bigger flames)
+    this._jetOn = false;
+    // camera shake (smooth sine noise): sustained amplitude + decaying ignition kick
+    this._shakeAmp = 0; this._shakeKick = 0; this._shakeT = 0;
     this.gliding = false;
     this.gliderOpen = 0;
     this.bank = 0;
     this.followCam = true;
     this.updraftReady = true;
     this.gadgets = null;          // models from gadgets.js (attached later)
+    this.driving = false;         // in the Boilermaker Special (vehicle.js sets these)
+    this.vehicle = null;
     this.events = [];             // 'jump' | 'land:<strength>' | 'deploy' | 'stow' | 'updraft' (drained by main for sounds)
     this._lastVy = 0;
     // photo mode
@@ -72,6 +79,7 @@ export class Player {
   }
 
   setGadget(id) {
+    if (this.driving && GADGETS.includes(id)) this.vehicle?.exit(true); // picking a gadget gets you out of the train
     if (!GADGETS.includes(id) || id === this.gadget) return;
     const wasJetFlying = this.gadget === 'jetpack' && !this.grounded;
     this.gadget = id;
@@ -112,14 +120,14 @@ export class Player {
       this.keys.add(e.code);
       if (e.code === 'Space') {
         e.preventDefault();
-        if (this.photo) return;
+        if (this.photo || this.driving) return;
         if (this.gadget === 'glider') {
           if (this.gliding) this._stow();
           else if (!this.grounded) this._deploy();
         }
       }
       if (e.code === 'KeyV') this.ctx.settings.set('camera', this.mode === 'first' ? 'third' : 'first');
-      if (e.code === 'KeyC') this.followCam = !this.followCam;
+      if (e.code === 'KeyC' && !this.driving) this.followCam = !this.followCam; // (vehicle.js: C = cab view)
       if (e.code === 'Digit1') this.setGadget('walk');
       if (e.code === 'Digit2') this.setGadget('jetpack');
       if (e.code === 'Digit3') this.setGadget('glider');
@@ -185,6 +193,7 @@ export class Player {
   }
 
   spawn(x, z, yaw = 0) {
+    if (this.driving) this.vehicle?.exit(false); // respawn / fast travel leaves the train parked where it is
     const p = this.pos.set(x, 0, z);
     for (let r = 0; r < 60; r += 1.5) {
       let ok = false;
@@ -211,6 +220,7 @@ export class Player {
   update(dt, env) {
     const k = this.keys;
     if (this.photo) { this._updatePhoto(dt); this._animate(dt, env); return; }
+    if (this.driving && this.vehicle) { this.vehicle.update(dt, env, true); this._animate(dt, env); return; }
 
     // input in camera space
     let fx = 0, fz = 0;
@@ -231,6 +241,8 @@ export class Player {
     const inMag = Math.min(1, len);
 
     this.thrust = 0;
+    const wasBoost = this.jetBoost;
+    this.jetBoost = 0;
     const wasGrounded = this.grounded;
 
     if (this.gliding) {
@@ -242,17 +254,25 @@ export class Player {
       // walking / airborne / jetpack
       const jetAir = this.gadget === 'jetpack' && !this.grounded;
       const maxS = jetAir ? (shift ? JET_BOOST : JET_AIR) * inMag : (shift ? SPRINT : WALK) * inMag;
-      const a = this.grounded ? ACCEL : jetAir ? 3.2 : this.gadget === 'board' ? 1.2 : AIR;
+      const jetting = this.gadget === 'jetpack' && space && this.fuel > 0;
+      const a = this.grounded ? ACCEL : jetAir ? (jetting ? (shift ? 6 : 5) : 3.2) : this.gadget === 'board' ? 1.2 : AIR;
       this.vel.x += (wx * maxS - this.vel.x) * Math.min(1, a * dt);
       this.vel.z += (wz * maxS - this.vel.z) * Math.min(1, a * dt);
 
       if (this.gadget === 'jetpack') {
-        if (space && this.fuel > 0) {
+        if (jetting) {
           const ceil = clamp((CEILING - this.pos.y) / 40, 0, 1);
+          if (!this._jetOn) { // ignition: snappy lift-off + camera kick
+            this._shakeKick = 1;
+            if (this.grounded) this.vel.y = Math.max(this.vel.y, JET_KICK);
+          }
           this.thrust = 1;
-          this.vel.y += (JET_THRUST * ceil) * dt;
-          if (this.vel.y > JET_VUP) this.vel.y = JET_VUP;
-          this.fuel = Math.max(0, this.fuel - JET_DRAIN * dt * (shift ? 1.6 : 1));
+          this.jetBoost = shift ? 1 : 0;
+          if (this.jetBoost && !wasBoost) this._shakeKick = Math.max(this._shakeKick, 0.6);
+          this.vel.y += JET_THRUST * (shift ? 1.3 : 1) * ceil * dt;
+          const vup = shift ? JET_VUP_BOOST : JET_VUP;
+          if (this.vel.y > vup) this.vel.y = vup;
+          this.fuel = Math.max(0, this.fuel - JET_DRAIN * dt * (shift ? JET_BOOST_DRAIN : 1));
           this.grounded = false;
         } else if (!this.grounded && this.vel.y < 0 && !space) {
           // gentle hover-drag so falling with a jetpack feels controllable
@@ -271,7 +291,8 @@ export class Player {
 
     if (!this.gliding) this.vel.y -= GRAVITY * dt;
     if (this.grounded && this.gadget === 'jetpack') this.fuel = Math.min(1, this.fuel + JET_REFILL * dt);
-    else if (this.gadget === 'jetpack' && !this.thrust) this.fuel = Math.min(1, this.fuel + 0.02 * dt);
+    else if (this.gadget === 'jetpack' && !this.thrust) this.fuel = Math.min(1, this.fuel + 0.03 * dt);
+    this._jetOn = this.thrust > 0;
 
     // integrate horizontally in sub-steps (avoid tunnelling)
     const steps = Math.max(1, Math.ceil((Math.hypot(this.vel.x, this.vel.z) * dt) / 0.25));
@@ -306,6 +327,7 @@ export class Player {
     }
     this._lastVy = this.vel.y;
     if (this.pos.y < -20) this.spawn(0, 40, 0);
+    if (this.vehicle) { this.vehicle.update(dt, env, false); this.vehicle.pushOut(this.pos, RADIUS); } // parked train: smoke + solid body
 
     this.speed = Math.hypot(this.vel.x, this.vel.z);
     if (!this.gliding && this.gadget !== 'board' && this.speed > 0.3) {
@@ -318,7 +340,24 @@ export class Player {
       this.yaw += angDiff(this.yaw, this.facing) * Math.min(1, dt * 1.6);
       if (this.gliding) this.pitch += (-0.22 - this.pitch) * Math.min(1, dt * 1.2);
     }
+    // jetpack rumble: sustained while thrusting (stronger when boosting) + decaying ignition kick
+    const shTarget = this.thrust ? 0.5 + 0.5 * this.jetBoost : 0;
+    this._shakeAmp += (shTarget - this._shakeAmp) * Math.min(1, dt * 5);
+    this._shakeKick *= Math.exp(-dt * 5);
+    this._shakeT = (this._shakeT + dt) % 1000;
     this._animate(dt, env);
+  }
+
+  // Smooth (sum-of-sines) shake applied in camera space after the camera is placed.
+  _applyShake(camera) {
+    const a = this._shakeAmp + this._shakeKick * 1.4;
+    if (a < 0.002) return;
+    const t = this._shakeT, k = (this.mode === 'first' ? 0.3 : 1) * a; // heavily damped in first person
+    const n1 = Math.sin(t * 23.1) * 0.6 + Math.sin(t * 37.7 + 1.3) * 0.4;
+    const n2 = Math.sin(t * 19.3 + 2.1) * 0.6 + Math.sin(t * 41.9 + 0.7) * 0.4;
+    const n3 = Math.sin(t * 29.7 + 4.2) * 0.5 + Math.sin(t * 13.1) * 0.5;
+    camera.rotateX(n1 * 0.005 * k); camera.rotateY(n2 * 0.005 * k); camera.rotateZ(n3 * 0.003 * k);
+    camera.translateX(n2 * 0.025 * k); camera.translateY(n1 * 0.025 * k);
   }
 
   _updateGlide(dt, fx, fz) {
@@ -375,6 +414,12 @@ export class Player {
 
   _animate(dt, env) {
     const ch = this.character;
+    if (this.driving) { // seated out of sight in the cab; gadgets are stowed (setGadget('walk') on entry)
+      ch.root.visible = false;
+      const sl = this.gadgets?.speedLines;
+      if (sl) { sl.setAmount(this.photo ? 0 : clamp((this.speed - 11) / 12, 0, 0.7)); sl.update(dt, env, env.camera); }
+      return;
+    }
     ch.root.position.copy(this.pos);
     ch.root.rotation.y = this.facing + Math.PI;
     // skate stance: board + feet are built along the character's local x, so turn local x into the travel direction
@@ -382,6 +427,14 @@ export class Player {
     ch.pose = this.gliding ? 'glide' : this.gadget === 'board' ? 'skate' : this.gadget === 'jetpack' && !this.grounded ? 'jetpack' : 'normal';
     ch.lean = this.bank;
     ch.animate(dt, this.gadget === 'board' ? 0 : this.speed, this.grounded || this.gliding, this.vel.y);
+    // tiny body vibration while the jetpack fires (visual only; jetpack + flames ride along)
+    const vib = this._shakeAmp + this._shakeKick;
+    if (vib > 0.01 && this.gadget === 'jetpack' && !this.photo) {
+      const t = this._shakeT;
+      ch.root.position.x += Math.sin(t * 61.0) * 0.006 * vib;
+      ch.root.position.y += Math.sin(t * 47.0 + 1.1) * 0.005 * vib;
+      ch.root.position.z += Math.sin(t * 53.0 + 2.3) * 0.006 * vib;
+    }
     // the character's skate IK plants the feet on the deck top
     if (this.gadgets?.board) ch.skateDeck = this.gadgets.board.deckTop ?? 0.093;
     ch.root.visible = this.mode !== 'first' || this.photo;
@@ -389,7 +442,7 @@ export class Player {
     const g = this.gadgets;
     this.gliderOpen += ((this.gliding ? 1 : 0) - this.gliderOpen) * Math.min(1, dt * (this.gliding ? 5 : 8));
     if (g) {
-      if (g.jetpack) { g.jetpack.setThrust(this.thrust); g.jetpack.update(dt, env); }
+      if (g.jetpack) { g.jetpack.setThrust(this.thrust); g.jetpack.setBoost?.(this.jetBoost); g.jetpack.update(dt, env); }
       if (g.glider) {
         g.glider.group.visible = this.gadget === 'glider' && (this.gliding || (g.glider.openAmount ?? this.gliderOpen) > 0.01);
         g.glider.setOpen(this.gliding ? 1 : 0); g.glider.setBank(-this.bank); g.glider.update(dt, env);
@@ -413,6 +466,7 @@ export class Player {
       camera.lookAt(_t.set(this.photoPos.x - Math.sin(this.yaw) * cp, this.photoPos.y + sp, this.photoPos.z - Math.cos(this.yaw) * cp));
       return;
     }
+    if (this.driving && this.vehicle) { this.vehicle.updateCamera(camera, dt); return; }
     const sp3 = Math.hypot(this.speed, this.vel.y);
     const fov = baseFov + clamp((sp3 - 8) / 20, 0, 1) * 12;
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
@@ -422,6 +476,7 @@ export class Player {
       const bob = this.grounded && this.gadget !== 'board' ? Math.sin(this.character.phase) * 0.035 * Math.min(1, this.speed / 4) : 0;
       camera.position.set(this.pos.x, this.pos.y + (this.gliding ? 1.0 : this.gadget === 'board' ? EYE - 0.15 : EYE) + bob, this.pos.z);
       camera.lookAt(_t.copy(camera.position).add(dir));
+      this._applyShake(camera);
       return;
     }
     // third person: orbit behind, over the right shoulder; pull back when flying
@@ -438,6 +493,7 @@ export class Player {
     camera.position.copy(head).addScaledVector(dir, -this._boomCur);
     if (camera.position.y < 0.25) camera.position.y = 0.25;
     camera.lookAt(_t.copy(head).addScaledVector(dir, 2));
+    this._applyShake(camera);
   }
 }
 const _dir = new THREE.Vector3(), _t = new THREE.Vector3(), _h = new THREE.Vector3(), _r = new THREE.Vector3(), _w = new THREE.Vector3();

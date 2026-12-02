@@ -86,11 +86,13 @@ export function buildConditions(settings) {
   const speed = segmented('pu-cq-speed', [{ value: '1', label: '1×' }, { value: '60', label: '60×' }, { value: '600', label: '600×' }],
     () => g('timeSpeed') ?? 1, (v) => settings.set('timeSpeed', Number(v)));
   widgets.push(speed);
+  const season = segmented('pu-cq-season', [{ value: 'live', label: 'Live' }, { value: 'spring', label: 'Spring' }, { value: 'summer', label: 'Summer' }, { value: 'autumn', label: 'Autumn' }, { value: 'winter', label: 'Winter' }], () => g('season') ?? 'live', (v) => settings.set('season', v));
+  widgets.push(season);
 
   const el = h('div', { class: 'pu-cond' },
     sky,
     h('div', { class: 'pu-cond-grid' },
-      section('Weather', wx.el),
+      section('Weather', wx.el, field('Season', season.el)),
       section('Time of day', live.el, hour.el, field('Presets', presets), field('Time-lapse', speed.el))));
 
   let lastH = NaN;

@@ -1,6 +1,7 @@
 // Destinations (fast travel) board: a second split-flap board, one departure per destination.
 import { h } from './dom.js';
 import { Flaps } from './flaps.js';
+import { createSearchBox } from './search.js';
 
 const COLS = { dest: 22, plat: 2, stat: 7 };
 
@@ -8,10 +9,12 @@ const COLS = { dest: 22, plat: 2, stat: 7 };
  * @param {{ onPick(id: string): void, onHover?(): void }} opts
  * @returns {{ el: HTMLElement, setList(list: Array<{id,name,sub}>): void, reveal(): void, focusFirst(): void, sync(): void }}
  */
-export function buildDestinationsBoard({ onPick, onHover }) {
+export function buildDestinationsBoard({ onPick, onHover, onGo }) {
+  const search = createSearchBox({ onGo });
   const list = h('div', { class: 'pu-dest-rows', role: 'list' });
   const empty = h('div', { class: 'pu-dest-empty', text: 'Timetable pending — destinations appear once the campus has loaded.' });
   const el = h('div', { class: 'pu-dest' },
+    search.el,
     h('div', { class: 'pu-board-cols pu-dest-cols', 'aria-hidden': 'true' },
       h('span', { class: 'c-dest', text: 'DESTINATION' }), h('span', { class: 'c-plat', text: 'PLAT' }), h('span', { class: 'c-stat', text: 'STATUS' })),
     list, empty,
@@ -65,7 +68,8 @@ export function buildDestinationsBoard({ onPick, onHover }) {
 
   return {
     el, setList, reveal,
-    focusFirst() { rows[0]?.btn.focus({ preventScroll: true }); },
+    focusFirst() { search.focus(); },
+    focusRows() { rows[0]?.btn.focus({ preventScroll: true }); },
     sync() {},
   };
 }

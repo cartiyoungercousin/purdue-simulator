@@ -1,7 +1,7 @@
 // Close-range nature: GPU-recycled 3D grass tufts (with clover/wildflowers), fallen leaves under trees, bird flocks.
 import * as THREE from 'three';
-import { rng, hash2 } from './util.js';
-import { patch } from './shaders.js';
+import { rng, hash1, hash2 } from './util.js';
+import { patch, WU } from './shaders.js';
 import { InstanceSet } from './vegetation.js';
 import { layerY } from './ground.js';
 
@@ -65,9 +65,68 @@ function buildMask(data, footprints) {
     for (let i = 0; i < r.p.length / 2 - 1; i++) clearSeg(r.p[2 * i], r.p[2 * i + 1], r.p[2 * i + 2], r.p[2 * i + 3], w / 2 + 0.5);
   }
   for (const rl of data.rails || []) for (let i = 0; i < rl.length / 2 - 1; i++) clearSeg(rl[2 * i], rl[2 * i + 1], rl[2 * i + 2], rl[2 * i + 3], 2.2);
-  const t = new THREE.DataTexture(m, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+  // ---- worn channel (G): desire lines where people cut lawn corners between paths + bare patches under trees
+  const wn = new Uint8Array(N * N);
+  const stamp = (ax, az, bx, bz, r, v) => {
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - x0) * k)), i1 = Math.min(N - 1, Math.ceil((Math.max(ax, bx) + r - x0) * k));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - z0) * k)), j1 = Math.min(N - 1, Math.ceil((Math.max(az, bz) + r - z0) * k));
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    for (let j = j0; j <= j1; j++) {
+      const z = z0 + (j + 0.5) / k;
+      for (let i = i0; i <= i1; i++) {
+        const idx = j * N + i;
+        if (!m[idx]) continue;
+        const x = x0 + (i + 0.5) / k;
+        let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+        if (d >= r) continue;
+        const val = v * (1 - d / r);
+        if (val > wn[idx]) wn[idx] = val;
+      }
+    }
+  };
+  const nodes = new Map();
+  const key = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
+  for (const r of data.roads) {
+    if (!(r.t === 'footway' || r.t === 'path' || r.t === 'cycleway' || r.t === 'pedestrian') || r.fw === 'crossing') continue;
+    const n = r.p.length / 2;
+    for (let i = 0; i < n; i++) {
+      const x = r.p[2 * i], z = r.p[2 * i + 1];
+      const kk = key(x, z);
+      let e = nodes.get(kk);
+      if (!e) nodes.set(kk, (e = { x, z, d: [] }));
+      for (const j of [i - 1, i + 1]) {
+        if (j < 0 || j >= n) continue;
+        const dx = r.p[2 * j] - x, dz = r.p[2 * j + 1] - z, L = Math.hypot(dx, dz);
+        if (L > 0.5) e.d.push([dx / L, dz / L, L]);
+      }
+    }
+  }
+  for (const e of nodes.values()) {
+    if (e.d.length < 2) continue;
+    for (let a = 0; a < e.d.length; a++) for (let b = a + 1; b < e.d.length; b++) {
+      const A = e.d[a], B = e.d[b];
+      const c = A[0] * B[0] + A[1] * B[1];
+      if (c < -0.34 || c > 0.9) continue; // only real corners (25..110 deg)
+      if (hash1(Math.round(e.x * 13) * 31 + Math.round(e.z * 7) + a * 5 + b) > 0.45) continue;
+      const L = Math.min(10, A[2], B[2]);
+      if (L < 4) continue;
+      stamp(e.x + A[0] * L, e.z + A[1] * L, e.x + B[0] * L, e.z + B[1] * L, 1.1, 210);
+    }
+  }
+  const T = data.trees;
+  for (let i = 0; i < T.length; i += 2) {
+    if (hash1(i * 7 + 3) > 0.14) continue;
+    stamp(T[i], T[i + 1], T[i], T[i + 1], 2.0, 170);
+  }
+  const rg = new Uint8Array(N * N * 2);
+  for (let i = 0; i < N * N; i++) { rg[2 * i] = m[i]; rg[2 * i + 1] = wn[i]; }
+  const t = new THREE.DataTexture(rg, N, N, THREE.RGFormat, THREE.UnsignedByteType);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
   t.needsUpdate = true;
+  WU.tGMask.value = t;
+  WU.uGMaskXf.value.set(x0, z0, 1 / size);
+  WU.uGMaskOn.value = 1;
   return { tex: t, x0, z0, size };
 }
 
@@ -75,7 +134,7 @@ function buildMask(data, footprints) {
 function tuftGeo() {
   const r = rng(0.3131);
   const pos = [], col = [];
-  for (let b = 0; b < 10; b++) {
+  for (let b = 0; b < 8; b++) {
     const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.16;
     const cx = Math.cos(a) * d, cz = Math.sin(a) * d;
     const ba = r() * Math.PI, w = 0.022 + r() * 0.014;
@@ -97,8 +156,8 @@ function buildGrass(ctx, parent, mask, tex) {
   const detail = ctx.quality.detail || 'high';
   if (detail === 'low') return null;
   const hi = detail === 'high';
-  const N = Math.round((hi ? 26000 : 12000) * Math.max(0.4, ctx.quality.treeDensity ?? 1));
-  const R = hi ? 45 : 34, S = 2 * R;
+  const N = Math.round((hi ? 19000 : 9000) * Math.max(0.4, ctx.quality.treeDensity ?? 1));
+  const R = hi ? 40 : 30, S = 2 * R;
   const geo = tuftGeo();
   const off = new Float32Array(N * 3);
   const r = rng(0.98765);
@@ -112,7 +171,7 @@ function buildGrass(ctx, parent, mask, tex) {
   const uCenter = { value: new THREE.Vector2() };
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   patch(mat, {
-    key: 'world-grass-v1', world: true, clouds: true,
+    key: 'world-grass-v2', world: true, clouds: true, season: true,
     uniforms: {
       uTime: ctx.uniforms.uTime, uSnow: ctx.uniforms.uSnow, uCenter, uS: { value: S }, uR: { value: R },
       tMask: { value: mask.tex }, uMaskXf: { value: new THREE.Vector3(mask.x0, mask.z0, 1 / mask.size) },
@@ -133,9 +192,9 @@ function buildGrass(ctx, parent, mask, tex) {
       float dens_ = texture2D(tMask, (wxz_ - uMaskXf.xy) * uMaskXf.z).r;
       float dist_ = length(wxz_ - uCenter);
       float fade_ = 1.0 - smoothstep(uR * 0.6, uR, dist_);
-      float keep_ = step(iOff.z, dens_ * 0.98) * fade_;
+      float keep_ = step(iOff.z, dens_ * 0.98 * (1.0 - 0.55 * smoothstep(uR * 0.3, uR, dist_))) * fade_;
       float rnd_ = fract(iOff.z * 91.7);
-      float hgt_ = (0.09 + 0.12 * fract(iOff.z * 13.1)) * keep_ * (1.0 - 0.8 * uSnow);
+      float hgt_ = (0.09 + 0.12 * fract(iOff.z * 13.1)) * keep_ * (1.0 - 0.8 * uSnow) * (1.0 - 0.4 * uSeasonV.w);
       float ang_ = iOff.z * 37.0;
       float ca_ = cos(ang_), sa_ = sin(ang_);
       float sc_ = (0.8 + 0.5 * rnd_) * keep_;
@@ -153,6 +212,7 @@ function buildGrass(ctx, parent, mask, tex) {
           float fl_ = fract(iOff.z * 517.3);
           if (fl_ < 0.035 && position.y > 0.6) vColor = fl_ < 0.012 ? vec3(0.9, 0.88, 0.8) : (fl_ < 0.024 ? vec3(0.85, 0.7, 0.12) : vec3(0.55, 0.3, 0.6));
           else if (fl_ < 0.09) vColor *= vec3(0.75, 1.05, 0.8); // clover tone
+          vColor = mix(vColor, vec3(dot(vColor, vec3(0.3, 0.59, 0.11))) * vec3(1.4, 1.15, 0.6), uSeasonV.w * 0.7);
           vColor = mix(vColor, vec3(0.88, 0.9, 0.95), uSnow * 0.85);
         `,
       },
@@ -181,10 +241,16 @@ function buildLeaves(ctx, parent, helpers) {
   g.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
   patch(mat, {
-    key: 'world-leaf-v1', world: true, clouds: true,
+    key: 'world-leaf-v2', world: true, clouds: true, season: true,
     uniforms: { uSnow: ctx.uniforms.uSnow },
     vertexPars: 'varying vec2 vLUv;',
-    vBegin: 'vLUv = uv;',
+    vBegin: `
+      vLUv = uv;
+      #ifdef USE_INSTANCING
+        float lh_ = fract(sin(dot(vec2(instanceMatrix[3][0], instanceMatrix[3][2]), vec2(12.9898, 78.233))) * 43758.5453);
+        if (lh_ > uLitter) transformed *= 0.0;
+      #endif
+    `,
     fragmentPars: 'uniform float uSnow; varying vec2 vLUv;',
     frag: {
       color_fragment: {

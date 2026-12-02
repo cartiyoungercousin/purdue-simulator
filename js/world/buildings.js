@@ -7,7 +7,7 @@ import {
 } from './util.js';
 import { patch, weatherGLSL } from './shaders.js';
 
-export const CHUNK = 300;
+export const CHUNK = 420;
 
 // style ids (must match the GLSL below)
 const S = { BRICK: 0, STONE: 1, MODERN: 2, SIDING: 3, PARKING: 4, RESBRICK: 5, GREEN: 6, INDUS: 7, TRIM: 8, CONC: 9, RETAIL: 10, METAL: 11, BRICKHOUSE: 12 };
@@ -17,6 +17,7 @@ const BAYW = { 0: 3.1, 1: 3.3, 2: 1.6, 3: 3.4, 4: 7.5, 5: 2.7, 6: 0.8, 7: 4.0, 1
 const BRICKS = ['#b25b3a', '#a9512f', '#bb6640', '#a04a31', '#c4714a', '#a85640', '#94452f', '#b6603f', '#c27a52', '#9c4b37', '#b8583a', '#ad6a4c', '#8a4433'];
 const SIDING = ['#ece8de', '#ddd0b2', '#b5b9b9', '#8d9ca8', '#e3d7a2', '#a9b292', '#f2efe8', '#c9bfae', '#8a4234', '#5f7186'];
 const SHINGLE = ['#3c3c3e', '#4b4541', '#5b5751', '#30333a', '#6b5547', '#4f3b34', '#606368', '#46484c'];
+const TILES = ['#a8553c', '#b5603f', '#9e4b33', '#b8684a', '#a4583f'];
 const FLATROOF = ['#8e8d88', '#a3a29d', '#7a7974', '#b4b2ab', '#6e6d69', '#99938a'];
 const MODERN_RE = /Data Science|Lawson|Wang|Seng-Liang|Flex Lab|Innovation|Bechtel|Convergence|Birck|Bindley|Discovery|Aspire|Hilton|Chaney|Hockmeyer|Krach|Wilmeth|Gateway|Dudley|Lambertus|Herrick|Pao|Niswonger|Neil Armstrong|Drug Discovery|Burton Morgan|Hall for Discovery|Rawls|Agricultural and Biological Eng|Continuum|Hub|Lodge|Rise|Fowler/;
 const STONE_RE = /Stewart Center|Loeb|Memorial|Purdue Memorial Union|Fowler Hall|Krannert Center|Rawls Hall|Hicks|Lilly Hall/;
@@ -116,6 +117,7 @@ const FACADE_GLSL = /* glsl */`
   else if (sti == 10) { fh = 3.6; }
   else if (sti == 11) { wallKind = 4; }
   else if (sti == 12) { fh = 2.9; wr = vec4(0.32, 0.3, 0.68, 0.8); mull = 2; surround = 0.0; frameCol = vec3(0.9, 0.89, 0.86); parH = 0.15; litFrac = 0.45 + 0.3 * seed; }
+  if ((sti == 0 || sti == 1 || sti == 5) && fract(seed * 5.31) < 0.6) { mull = 4; frameCol = mix(frameCol, vec3(0.78, 0.76, 0.7), step(0.5, fract(seed * 3.7))); }
 
   vec3 wallCol;
   float wallRough = 0.88;
@@ -139,6 +141,11 @@ const FACADE_GLSL = /* glsl */`
   if (sti == 8 || sti == 9 || sti == 11) okW = 0.0;
   if (sti == 10 && fl < 0.5) { wr = vec4(0.06, 0.05, 0.94, 0.84); mull = 1; frameCol = vec3(0.08); }
   if (sti == 2 && fl < 0.5) { wr.y = 0.03; }
+  // occasional ground-floor service doors (painted steel) on older / industrial facades
+  float isDoor = 0.0;
+  if ((sti == 0 || sti == 1 || sti == 5 || sti == 7) && fl < 0.5 && okW > 0.5 && far < 0.5 && wHash12(vec2(bi, seedQ) + 3.7) < 0.04) {
+    isDoor = 1.0; wr = vec4(0.32, 0.0, 0.68, min(wr.w, 0.78));
+  }
   vec2 cell = vec2(bx, fy);
   float winA = wBox(cell, wr.xy, wr.zw, cw);
   float avgW = (wr.z - wr.x) * (wr.w - wr.y);
@@ -181,11 +188,14 @@ const FACADE_GLSL = /* glsl */`
   if (mull == 1) frame = max(frame, max(wBand(lc.x, 0.485, 0.515, lw.x), wBand(lc.y, 0.70, 0.725, lw.y)));
   else if (mull == 2) frame = max(frame, max(wBand(lc.x, 0.48, 0.52, lw.x), wBand(lc.y, 0.48, 0.52, lw.y)));
   else if (mull == 3) frame = max(frame, wBand(fract(lc.x * 6.0), 0.0, 0.05, lw.x * 6.0));
+  else if (mull == 4) frame = max(frame, max(max(wBand(lc.x, 0.325, 0.342, lw.x), wBand(lc.x, 0.658, 0.675, lw.x)), max(max(wBand(lc.y, 0.245, 0.258, lw.y), wBand(lc.y, 0.495, 0.508, lw.y)), wBand(lc.y, 0.745, 0.758, lw.y))));
   if (sti == 2) frame = max(frame, wBand(fract(lc.y * 2.0), 0.0, 0.02, lw.y * 2.0));
   if (sti == 6) frame = max(frame, max(wBand(fract(lc.x * 2.0), 0.0, 0.06, lw.x * 2.0), wBand(fract(lc.y * 3.0), 0.0, 0.06, lw.y * 3.0)));
   if (sti == 4) frame = 0.0;
   frame = mix(frame, 0.22, far);
   float glass = win * (1.0 - frame);
+  float doorP = glass * isDoor;
+  glass *= 1.0 - isDoor;
   float frm = win * frame;
 
   // --- per-window variation (lights at night, blinds)
@@ -257,6 +267,46 @@ const FACADE_GLSL = /* glsl */`
     fres = pow(1.0 - abs(dot(Vw, Nw)), 3.0);
   }
 
+  // --- glass reflection: one env-map (PMREM sky) sample along the reflected view vector, Schlick Fresnel,
+  // per-pane waviness + tint. Curtain walls: near-mirror blue-grey. Older multi-pane: darker, softer, wavier.
+  vec3 gRefl = vec3(0.0);
+  float gF = 0.0;
+  if (glass > 0.002 && isPark < 0.5) {
+    vec3 Nw0 = normalize(vec3(vWN.x, 0.0, vWN.z) + vec3(1e-5, 0.0, 0.0));
+    vec3 Tw0 = vec3(-Nw0.z, 0.0, Nw0.x);
+    vec3 Vw0 = normalize(cameraPosition - vWPos);
+    float modern = bigGlass;
+    float wav = mix(0.05, 0.014, modern);
+    vec2 pt = vec2(r1 - 0.5, r2 - 0.5) * wav + (lc - 0.5) * vec2(0.5, 0.8) * wav * (1.0 - modern) * (r3 - 0.35);
+    vec3 Ng = normalize(Nw0 + Tw0 * pt.x + vec3(0.0, pt.y, 0.0));
+    vec3 Rw0 = reflect(-Vw0, Ng);
+    float cosT = clamp(dot(Ng, Vw0), 0.0, 1.0);
+    // Fresnel: F0 ~0.06 (plain glass) / ~0.09 (coated curtain wall), rising quickly toward ~0.9 at grazing
+    float F0g = mix(0.06, 0.09, modern);
+    gF = F0g + (0.92 - F0g) * pow(1.0 - cosT, 3.0);
+    // env sample: scene.environment is already scaled by envMapIntensity (= scene.environmentIntensity, which
+    // carries day/night); nothing else scales it down.
+    vec3 envC;
+    #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
+      envC = textureCubeUV(envMap, envMapRotation * Rw0, mix(0.06, 0.015, modern)).rgb * envMapIntensity;
+    #else
+      envC = mix(vec3(0.75, 0.8, 0.86), vec3(0.3, 0.5, 0.85), clamp(Rw0.y, 0.0, 1.0)) * (1.0 - uNight * 0.93);
+    #endif
+    // the env holds only sky: directions at/below the horizon really see trees & buildings -> blend smoothly
+    // toward a muted grey-green version of the horizon/fog tone (never black)
+    #ifdef USE_FOG
+      vec3 grd_ = fogColor * 0.6 * vec3(0.9, 1.0, 0.88);
+    #else
+      vec3 grd_ = vec3(0.32, 0.36, 0.3) * (1.0 - uNight * 0.9);
+    #endif
+    envC = mix(envC, grd_, smoothstep(0.03, -0.14, Rw0.y));
+    vec3 gTint = modern > 0.5 ? vec3(0.74, 0.86, 0.97) : vec3(0.9, 0.92, 0.9) * (0.88 + 0.1 * r3);
+    gTint *= 0.95 + 0.1 * vec3(r2, r1, r3);
+    float gStr = mix(1.0, 1.25, modern) * (1.0 + 0.3 * uWet) * (1.0 - blind * 0.65);
+    // curtain walls keep a strong mirror floor even head-on; older glass lets the room show head-on
+    gRefl = envC * gTint * gStr * (gF + modern * 0.45 * (1.0 - gF));
+  }
+
   // --- compose
   vec3 col = wallCol;
   col = mix(col, trimCol, stoneM);
@@ -266,8 +316,11 @@ const FACADE_GLSL = /* glsl */`
   float reveal = ((1.0 - smoothstep(0.0, 0.12, 1.0 - lc.y)) * 0.6 + (1.0 - smoothstep(0.0, 0.07, lc.x)) * 0.35) * (1.0 - far) * (1.0 - isPark);
   float aoRing = clamp(wBox(cell, wr.xy - vec2(0.035, 0.03), wr.zw + vec2(0.035, 0.03), cw) - winA, 0.0, 1.0) * okW * (1.0 - far);
   col *= 1.0 - 0.22 * aoRing * (1.0 - stoneM * 0.5);
-  vec3 gcol = mix(glassF0, inside, max(blind, isPark)) * (1.0 - reveal * 0.65);
+  vec3 gcol = mix(vec3(0.028, 0.032, 0.036) + glassF0 * 0.04, inside, max(blind, isPark)) * (1.0 - reveal * 0.65);
   col = mix(col, gcol, glass);
+  col = mix(col, (fract(seed * 9.1) < 0.5 ? vec3(0.32, 0.3, 0.27) : vec3(0.12, 0.2, 0.16)) * (0.85 + 0.15 * step(0.5, fract(lc.y * 6.0))), doorP);
+  // dark plinth band at grade on modern / industrial / concrete buildings
+  if (sti == 2 || sti == 7 || sti == 9) col = mix(col, col * 0.55, 1.0 - smoothstep(0.38 - bw, 0.38 + bw, hy));
   // weathering: vertical streaks + ground splash
   float streak = texture2D(tConc, vec2(fuv.x * 0.07, fuv.y * 0.006)).r;
   col *= (0.86 + 0.18 * streak) * (0.8 + 0.2 * smoothstep(0.0, 0.7, hy));
@@ -287,11 +340,12 @@ const FACADE_GLSL = /* glsl */`
   diffuseColor.rgb = col;
 
   float fRough = mix(mix(wallRough, 0.78, stoneM), 0.45, frm);
-  fRough = mix(fRough, mix(0.06, 0.9, isPark), glass);
+  fRough = mix(fRough, mix(0.32, 0.9, isPark), glass);
   fRough = mix(fRough, 0.72, ivy);
-  float fMetal = glass * (1.0 - isPark) * (1.0 - blind * 0.8) * mix(0.82, mix(0.3, 0.92, fres), useRoom);
-  vec3 roomEmit = room * ((1.0 - uNight) * 0.28 * (1.0 - fres) + uNight * (lit * glow * inten * 1.25 + 0.012)) * (1.0 - blind) * (1.0 - reveal * 0.5);
-  vec3 fEmit = mix(emit * uNight * 1.2 * (1.0 - reveal * 0.45), roomEmit + emit * blind * uNight * 0.9, useRoom) * glass;
+  float fMetal = 0.0; // glass reflection is handled explicitly below (gRefl)
+  vec3 roomEmit = room * ((1.0 - uNight) * 0.09 * (1.0 - gF) + uNight * (lit * glow * inten * 1.25 + 0.012)) * (1.0 - blind) * (1.0 - reveal * 0.5);
+  vec3 fEmit = mix(emit * uNight * 1.2 * (1.0 - reveal * 0.45), roomEmit + emit * blind * uNight * 0.9, useRoom) * glass * (1.0 - gF * 0.75);
+  fEmit += gRefl * glass * (1.0 - reveal * 0.25);
   fEmit += col * 0.012 * uNight;
   if ((sti == 0 || sti == 1 || sti == 10) && seed > 0.3) fEmit += vec3(1.0, 0.72, 0.42) * exp(-hy * 0.42) * 0.14 * uNight * (1.0 - glass) * (0.6 + 0.4 * col.r);
   float fBump = (bump * (1.0 - stoneM) + (tS.a - 1.0) * 0.004 * stoneM) * (1.0 - win) * (1.0 - far) - win * 0.035 * (1.0 - far);
@@ -390,6 +444,31 @@ function addStrip(B, r0, r1, y, up, col, ex) {
     const ax = r0[2 * i], az = r0[2 * i + 1];
     const cyv = (r0[2 * j + 1] - az) * (r1[2 * j] - ax) - (r0[2 * j] - ax) * (r1[2 * j + 1] - az);
     if ((cyv > 0) === up) { B.tri(a, b, c); B.tri(a, c, d); } else { B.tri(a, c, b); B.tri(a, d, c); }
+  }
+}
+
+// sloped band between an outer ring at y0 and an inner (inset) ring at y1 (same vertex count), roof material
+function addSlope(B, r0, r1, y0, y1, col) {
+  const n = r0.length / 2;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const P = [[r0[2 * i], y0, r0[2 * i + 1]], [r0[2 * j], y0, r0[2 * j + 1]], [r1[2 * j], y1, r1[2 * j + 1]], [r1[2 * i], y1, r1[2 * i + 1]]];
+    const ex = P[1][0] - P[0][0], ez = P[1][2] - P[0][2];
+    const L = Math.hypot(ex, ez);
+    if (L < 0.05) continue;
+    const tx = ex / L, tz = ez / L;
+    const ux = P[3][0] - P[0][0], uy = P[3][1] - P[0][1], uz = P[3][2] - P[0][2];
+    let nx = tz * uy - 0 * uz, ny = 0 * ux - (tx * uz - tz * ux) * -1, nz = 0;
+    // n = t x u  (t = edge dir, u = up-slope)
+    nx = 0 * uz - tz * uy; ny = tz * ux - tx * uz; nz = tx * uy - 0 * ux;
+    let flip = false;
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; flip = true; }
+    const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+    const sl = Math.hypot(ux, uy, uz);
+    const UV = [[0, 0], [L, 0], [L, sl], [0, sl]];
+    const o = B.n;
+    for (let k = 0; k < 4; k++) B.vert(P[k][0], P[k][1], P[k][2], nx, ny, nz, UV[k][0], UV[k][1], col, { aRT: [1] });
+    if (!flip) { B.tri(o, o + 1, o + 2); B.tri(o, o + 2, o + 3); } else { B.tri(o, o + 2, o + 1); B.tri(o, o + 3, o + 2); }
   }
 }
 
@@ -495,7 +574,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     const holes = (b.holes || []).map((h) => cw(cleanRing(h))).filter((h) => h.length >= 6);
     const area = Math.abs(signedArea(ring));
     const [cx, cz] = centroid(ring);
-    footprints.push({ p: ring, holes, bb: bbox(ring), h: b.h, lm: !!b.lm, k: b.k, mh: b.mh || 0, area, named: !!b.n });
+    footprints.push({ p: ring, holes, bb: bbox(ring), h: b.h, lm: !!b.lm, k: b.k, mh: b.mh || 0, area, named: !!b.n, n: b.n || null });
     if (b.lm) continue;
 
     const base = b.mh || 0;
@@ -632,7 +711,8 @@ export async function buildBuildings(ctx, tex, parent, lod) {
 
     // ---- flat roof buildings
     const H = top - base;
-    const parapet = (style === S.BRICK || style === S.STONE || style === S.RESBRICK || style === S.RETAIL || style === S.MODERN || style === S.PARKING || style === S.INDUS) && H > 4 && area > 60;
+    const tileRoof = detail !== 'low' && (style === S.BRICK || style === S.STONE) && H > 6 && area > 250 && !holes.length && hash2(cz * 1.37, cx * 0.71) < 0.45;
+    const parapet = !tileRoof && (style === S.BRICK || style === S.STONE || style === S.RESBRICK || style === S.RETAIL || style === S.MODERN || style === S.PARKING || style === S.INDUS) && H > 4 && area > 60;
     const roofY = parapet ? top - (style === S.PARKING ? 1.1 : style === S.MODERN ? 0.6 : 0.9) : top;
     const o = { base, H, sw, tint, bayW };
     const rings = [ring, ...holes];
@@ -646,7 +726,30 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     if (style === S.PARKING) { roofCol = lin('#8f8c86'); rt = 2; }
     else if (isRes) { roofCol = lin(SHINGLE[Math.floor(r() * SHINGLE.length)], 0.1, r); rt = 0; }
     else roofCol = lin(FLATROOF[Math.floor(r() * FLATROOF.length)], 0.08, r);
-    addFlat(RB, ring, holes, roofY, true, roofCol, { aRT: [rt] });
+    if (!tileRoof) addFlat(RB, ring, holes, roofY, true, roofCol, { aRT: [rt] });
+
+    // ---- red clay-tile hipped roof (Hovde-era Purdue academic buildings): limestone cornice, then a sloped
+    // tile band from the eave ring up to an inset ring, flat (hidden) top inside.
+    if (tileRoof) {
+      const ob = obb(ring);
+      const hw = ob ? (ob.v1 - ob.v0) / 2 : 6;
+      const d = Math.max(2, Math.min(5.5, hw * 0.7));
+      const rise = d * 0.42;
+      const to = { base, H, sw: encSW(S.TRIM, seed), tint: TRIM_TINT, bayW: 0 };
+      const tc = lin(TILES[Math.floor(r() * TILES.length)], 0.08, r);
+      const y0 = top + 0.1, y1 = y0 + rise;
+      const inners = [];
+      for (const rg of rings) {
+        const out = offsetRing(rg, 0.4, 2);
+        const yb = top - 0.45;
+        addWallRing(WB, out, yb, y0, to);
+        addStrip(WB, rg, out, yb, false, TRIM_TINT, { aFac: [-1, yb - base, H, to.sw] });
+        const inner = offsetRing(rg, -d, 1.6);
+        addSlope(RB, out, inner, y0, y1, tc);
+        inners.push(inner);
+      }
+      addFlat(RB, inners[0], inners.slice(1), y1, true, tc, { aRT: [1] });
+    }
 
     if (parapet) {
       const corn = style === S.BRICK || style === S.STONE || style === S.RESBRICK || style === S.RETAIL;
@@ -678,7 +781,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     }
 
     // ---- rooftop clutter
-    if (detail !== 'low' && !isRes && style !== S.PARKING && style !== S.GREEN && area > 250 && H > 5) {
+    if (detail !== 'low' && !tileRoof && !isRes && style !== S.PARKING && style !== S.GREEN && area > 250 && H > 5) {
       const [x0, z0, x1, z1] = bbox(ring);
       // main axis from obb
       const ob = obb(ring);

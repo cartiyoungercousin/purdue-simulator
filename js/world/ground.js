@@ -1,7 +1,7 @@
 // Ground: base lawn plane + landuse areas (grass, woods, sports, water, parking with stall lines, plazas).
 import * as THREE from 'three';
 import { ccw, cw, cleanRing, triangulate, ChunkedBatches, Batch, hash2, yieldFrame } from './util.js';
-import { patch, weatherGLSL, puddleGLSL } from './shaders.js';
+import { patch, weatherGLSL, puddleGLSL, WU } from './shaders.js';
 
 // Real height (m) per draw layer. Depth bias (aLayer) + polygonOffset are backups; these offsets are what
 // keeps grazing views clean. Paths/roads/paint stay <= ~9 cm so feet at y=0 don't visibly sink.
@@ -22,13 +22,46 @@ const TERRAIN_GLSL = /* glsl */`
   vec3 mac2 = texture2D(tMacro, wp / 61.0).rgb;
   float tRough = 0.95;
   vec3 c;
+  float pEdge = 0.0;
   if (vT < 0.5 || vT > 3.5) {
     vec3 g1 = texture2D(tGrass, wp * 0.25).rgb;
     vec3 g2 = texture2D(tGrass, wp * 0.0613 + 0.37).rgb;
     c = mix(g1, g2, 0.35);
     c *= mix(vec3(0.74, 0.8, 0.74), vec3(1.16, 1.1, 0.94), smoothstep(0.2, 0.8, mac.r));
     c *= 0.9 + 0.2 * mac2.r;
-    c = mix(c, c * vec3(1.2, 1.06, 0.78), smoothstep(0.55, 0.8, mac2.g) * 0.55);
+    c = mix(c, c * vec3(1.2, 1.06, 0.78), smoothstep(0.55, 0.8, mac2.g) * 0.45);
+    // mowing stripes (alternating 4.5 m passes), anti-aliased and faded with distance
+    {
+      float sp_ = dot(wp, vec2(0.8, 0.6)) / 9.0;
+      float fw_ = fwidth(sp_);
+      float st_ = smoothstep(0.5 - fw_, 0.5 + fw_, fract(sp_)) * (1.0 - smoothstep(0.08, 0.3, fw_));
+      c *= mix(1.0, mix(0.93, 1.07, st_ ), vT < 0.5 ? 1.0 : 0.0) * mix(1.0, 1.0 - 0.04 * uSeasonV.w, 1.0);
+    }
+    {
+      float lum_ = dot(c, vec3(0.3, 0.59, 0.11));
+      vec3 straw_ = vec3(lum_) * vec3(1.34, 1.12, 0.6);
+      c = mix(c, mix(c * vec3(1.06, 0.93, 0.72), straw_, 0.6), uSeasonV.w * 0.72);
+      c *= mix(vec3(1.0), vec3(1.05, 1.12, 0.9), uSeasonV.z);
+      c = mix(c, c * vec3(1.35, 0.86, 0.55), uLitter * smoothstep(0.55, 0.78, mac2.r) * 0.5 * (1.0 - uSeasonV.z));
+    }
+    // ground-detail mask: darker/worn strips along path edges, desire lines, bare patches, clover, litter drifts
+    if (uGMaskOn > 0.5) {
+      vec2 gm_ = texture2D(tGMask, (wp - uGMaskXf.xy) * uGMaskXf.z).rg;
+      pEdge = (1.0 - smoothstep(0.42, 0.78, gm_.r)) * step(0.02, gm_.r);
+      float worn_ = gm_.g * (0.75 + 0.5 * texture2D(tDirt, wp * 0.9).r - 0.25);
+      vec3 dirt_ = texture2D(tDirt, wp * 0.5).rgb * vec3(0.55, 0.45, 0.33);
+      c *= 1.0 - 0.16 * pEdge;
+      c = mix(c, c * vec3(1.15, 1.0, 0.72), pEdge * 0.35);
+      c = mix(c, mix(c * vec3(1.2, 1.05, 0.75), dirt_, 0.55), clamp(worn_ * 1.25, 0.0, 0.85));
+      c = mix(c, c * vec3(1.45, 0.82, 0.48), uLitter * pEdge * (0.4 + 0.6 * mac2.g) * (1.0 - uSeasonV.z));
+    }
+    {
+      vec2 cg_ = wp * 2.6;
+      float fc_ = 1.0 - smoothstep(0.12, 0.35, fwidth(cg_.x));
+      float ch_ = wHash12(floor(cg_));
+      float cl_ = step(ch_, 0.055) * (1.0 - smoothstep(0.12, 0.3, length(fract(cg_) - 0.5))) * fc_;
+      c = mix(c, (ch_ < 0.004 && uSeasonV.x > 0.5) ? mix(c, vec3(0.7, 0.7, 0.62), 0.6) : c * vec3(0.72, 0.98, 0.78), cl_ * (1.0 - uSeasonV.w * 0.7));
+    }
     if (vT > 3.5) {
       vec3 lit_ = texture2D(tDirt, wp * 0.21).rgb * vec3(0.52, 0.4, 0.27);
       c = mix(c * 0.75, lit_, 0.45 + 0.35 * mac2.r);
@@ -90,18 +123,18 @@ export function makeGroundMaterials(ctx, tex) {
   const U = ctx.uniforms;
   const terrain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   patch(terrain, {
-    key: 'world-terrain-v2', world: true, layerBias: true, clouds: true,
-    uniforms: { tGrass: { value: tex.grass }, tDirt: { value: tex.dirt }, tFine: { value: tex.fine }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
+    key: 'world-terrain-v4', world: true, layerBias: true, clouds: true, season: true,
+    uniforms: { tGrass: { value: tex.grass }, tDirt: { value: tex.dirt }, tFine: { value: tex.fine }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, tGMask: WU.tGMask, uGMaskXf: WU.uGMaskXf, uGMaskOn: WU.uGMaskOn },
     vertexPars: 'attribute float aT; varying float vT;',
     vBegin: 'vT = aT;',
-    fragmentPars: 'uniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tFine; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; varying float vT;',
+    fragmentPars: 'uniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tFine; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; uniform sampler2D tGMask; uniform vec3 uGMaskXf; uniform float uGMaskOn; varying float vT;',
     frag: {
       color_fragment: { replace: TERRAIN_GLSL },
       roughnessmap_fragment: { after: 'roughnessFactor = tRough;' },
       lights_physical_fragment: {
         before: `
         {
-          float sn_ = clamp(uSnow * 1.6 - mac2.b * 0.6, 0.0, 1.0);
+          float sn_ = clamp(uSnow * 1.6 - mac2.b * 0.6 + pEdge * uSnow * 0.5, 0.0, 1.0); // plowed drifts along path edges
           diffuseColor.rgb *= 1.0 - uWet * 0.28 * (1.0 - sn_);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96), sn_);
         }`,

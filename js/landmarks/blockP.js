@@ -48,7 +48,7 @@ export function build(ctx, lm) {
 
   // ---------------- rough limestone block (front face calmer where the P sits)
   const pMask = (v) => (Math.abs(v.x - 0.0) < 1.1 && v.y > -1.0 ? 0.45 : 1.0);
-  M.add('rough', roughBox(BW, BH, BD, 9, 0.12, 3.1, pMask), mat(0, BASE_H + BH / 2, 0), LS);
+  M.add('rough', roughBox(BW, BH, BD, 7, 0.12, 3.1, pMask), mat(0, BASE_H + BH / 2, 0), LS);
   // broken top crest and a raw lump still covering the space under the bowl
   M.add('rough', roughBox(1.3, 0.45, 0.9, 10, 0.1, 7.7), mat(0.7, BASE_H + BH + 0.12, -0.15, 0, 0.3, 0.08), LS);
   M.add('rough', roughBox(1.1, 1.3, 0.55, 12, 0.07, 5.5), mat(0.25, BASE_H + 0.65, BD / 2 + 0.06), LS);

@@ -242,8 +242,8 @@ function buildJetpack(ctx, hi) {
     mesh.name = 'jetpack-' + k; group.add(mesh); meshes[k] = mesh;
   }
 
-  // --- flames: two nested lathe cones per nozzle, additive noise shader
-  const R = hi ? 11 : 8, RAD = hi ? 12 : 10;
+  // --- flames: three nested lathe cones per nozzle (outer flame, white-blue core with shock diamonds, faint halo)
+  const R = hi ? 12 : 8, RAD = hi ? 12 : 9;
   const prof = [];
   for (let i = 0; i <= R; i++) {
     const t = 1 - i / R;
@@ -251,29 +251,37 @@ function buildJetpack(ctx, hi) {
     prof.push(new THREE.Vector2(r, -t));
   }
   const flameParts = [];
-  for (let n = 0; n < 2; n++) for (let layer = 0; layer < 2; layer++) {
-    const r0 = layer ? 0.03 : 0.05;
-    const fg = new THREE.LatheGeometry(prof, RAD).scale(r0, 1, r0);
+  for (let n = 0; n < 2; n++) for (let layer = 0; layer < 3; layer++) {
+    const r0 = layer === 0 ? 0.05 : layer === 1 ? 0.028 : 0.082;
+    const fg = new THREE.LatheGeometry(prof, layer === 2 ? Math.max(8, RAD - 2) : RAD).scale(r0, 1, r0);
     const pa = fg.attributes.position, info = new Float32Array(pa.count * 3);
     for (let i = 0; i < pa.count; i++) { info[i * 3] = -pa.getY(i); info[i * 3 + 1] = layer; info[i * 3 + 2] = n; }
     fg.setAttribute('aInfo', new THREE.BufferAttribute(info, 3));
     tag(fg, 'aOff', [(n ? 1 : -1) * TX, NOZ_Y + 0.025, TZ]);
     flameParts.push(fg);
   }
-  const fU = { uTime, uThrust: { value: 0 }, uLen: { value: 0.3 } };
+  const fU = { uTime, uThrust: { value: 0 }, uLen: { value: 0.3 }, uBoost: { value: 0 } };
   const flameMat = new THREE.ShaderMaterial({
-    uniforms: fU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    // premultiplied: mostly additive glow, but each layer also dims what is behind it a little so the colours
+    // (blue root, gold body, mach rings) still read against a bright daytime sky instead of washing out to white
+    uniforms: fU, transparent: true, depthWrite: false, fog: false,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: `
-      uniform float uTime, uThrust, uLen;
+      uniform float uTime, uThrust, uLen, uBoost;
       attribute vec3 aInfo; attribute vec3 aOff;
       varying float vT, vLayer, vFres, vSeed, vAng;
       void main(){
         float t = aInfo.x, layer = aInfo.y, seed = aInfo.z;
-        float flick = 1.0 + 0.09 * sin(uTime * 41.0 + seed * 7.0) + 0.06 * sin(uTime * 67.0 + seed * 3.0);
-        float L = uLen * flick * mix(1.0, 0.55, layer);
+        float flick = 1.0 + 0.08 * sin(uTime * 41.0 + seed * 7.0) + 0.05 * sin(uTime * 67.0 + seed * 3.0) + 0.035 * sin(uTime * 113.0 + seed);
+        float L = uLen * flick * (layer < 0.5 ? 1.0 : layer < 1.5 ? 0.64 : 0.74);
         vec3 p = position;
         p.y *= L;
-        p.xz *= mix(0.75, 1.12, uThrust) * (1.0 + 0.12 * sin(uTime * 53.0 + t * 9.0 + seed * 5.0) * t);
+        float w = mix(0.75, 1.1, uThrust) * (1.0 + 0.12 * uBoost);
+        if (layer > 0.5 && layer < 1.5) {               // core pinches at the shock-diamond nodes
+          float dm = 0.5 + 0.5 * cos(t * 21.99);
+          w *= 1.0 - 0.34 * uThrust * (1.0 - dm) * (1.0 - t);
+        }
+        p.xz *= w * (1.0 + 0.12 * sin(uTime * 53.0 + t * 9.0 + seed * 5.0) * t);
         p.x += sin(uTime * 23.0 + t * 6.0 + seed * 11.0) * 0.014 * t * L;
         p.z += cos(uTime * 19.0 + t * 5.0 + seed * 13.0) * 0.014 * t * L;
         vec4 mv = modelViewMatrix * vec4(p + aOff, 1.0);
@@ -283,24 +291,33 @@ function buildJetpack(ctx, hi) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
-      uniform float uTime, uThrust;
+      uniform float uTime, uThrust, uBoost;
       varying float vT, vLayer, vFres, vSeed, vAng;
       ${NOISE}
       void main(){
         float t = vT;
-        vec2 q = vec2(vAng * 1.6 + vSeed * 10.0, t * 5.0 - uTime * 14.0);
+        vec2 q = vec2(vAng * 1.6 + vSeed * 10.0, t * 5.0 - uTime * (14.0 + 8.0 * uBoost));
         float n = gNoise(q) * 0.6 + gNoise(q * 2.3 + 7.0) * 0.4;
-        float body = (1.0 - smoothstep(0.5, 1.0, t + (n - 0.5) * 0.6)) * smoothstep(0.0, 0.04, t + 0.02);
-        float a = body * pow(vFres, mix(1.3, 2.4, vLayer));
-        vec3 col = mix(vec3(1.0, 0.66, 0.28), vec3(1.0, 0.42, 0.07), smoothstep(0.0, 0.4, t));
-        col = mix(col, vec3(0.75, 0.13, 0.03), smoothstep(0.4, 0.95, t));
-        if (vLayer > 0.5) {
-          col = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.7, 0.3), t);
-          float d = 0.5 + 0.5 * cos(t * 18.85 - 1.0);              // shock diamonds
-          a *= mix(1.0, 0.5 + 1.0 * d, uThrust);
+        float body = (1.0 - smoothstep(0.45, 1.0, t + (n - 0.5) * 0.6)) * smoothstep(0.0, 0.04, t + 0.02);
+        vec3 col; float a, I;
+        if (vLayer < 0.5) {                               // outer flame: blue root -> gold -> orange -> red tips
+          col = mix(vec3(0.6, 0.78, 1.15), vec3(1.0, 0.74, 0.32), smoothstep(0.0, 0.26, t));
+          col = mix(col, vec3(1.0, 0.42, 0.08), smoothstep(0.3, 0.7, t));
+          col = mix(col, vec3(0.7, 0.12, 0.03), smoothstep(0.7, 1.0, t));
+          a = body * pow(vFres, 1.4);
+          I = mix(0.5, 0.95, uThrust) * (1.0 + 0.2 * uBoost);
+        } else if (vLayer < 1.5) {                        // white-blue core with mach rings
+          col = mix(vec3(0.85, 0.94, 1.15), vec3(1.0, 0.86, 0.56), smoothstep(0.25, 1.0, t));
+          float dm = smoothstep(0.55, 1.0, 0.5 + 0.5 * cos(t * 21.99));
+          a = body * pow(vFres, 2.0) * mix(1.0, 0.12 + 2.1 * dm, uThrust * (1.0 - 0.4 * t));
+          I = mix(0.7, 1.45, uThrust) * (1.0 + 0.3 * uBoost);
+        } else {                                          // soft heat halo
+          col = mix(vec3(0.55, 0.65, 1.0), vec3(1.0, 0.5, 0.16), smoothstep(0.0, 0.35, t));
+          a = body * vFres * 0.22;
+          I = mix(0.3, 0.7, uThrust) * (1.0 + 0.4 * uBoost);
         }
-        float I = mix(0.8, 1.8, uThrust) * (0.7 + 0.6 * n) * mix(0.85, 1.0, vLayer);
-        gl_FragColor = vec4(col * a * I, 1.0);
+        I *= 0.7 + 0.6 * n;
+        gl_FragColor = vec4(col * a * I, clamp(a * 0.45, 0.0, 0.6));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -309,22 +326,30 @@ function buildJetpack(ctx, hi) {
   flames.name = 'jetpack-flames'; flames.frustumCulled = false; flames.visible = false; flames.renderOrder = 6;
   group.add(flames);
 
-  // --- heat glow sprites
+  // --- heat glow sprites (bloom picks them up)
   const gc = makeCanvas(128, 128), gg = gc.getContext('2d');
   const grad = gg.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.22, 'rgba(255,222,160,0.85)');
-  grad.addColorStop(0.55, 'rgba(255,140,40,0.28)'); grad.addColorStop(1, 'rgba(255,90,0,0)');
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.18, 'rgba(230,240,255,0.9)'); grad.addColorStop(0.32, 'rgba(255,214,150,0.7)');
+  grad.addColorStop(0.6, 'rgba(255,140,40,0.24)'); grad.addColorStop(1, 'rgba(255,90,0,0)');
   gg.fillStyle = grad; gg.fillRect(0, 0, 128, 128);
   const glowTex = canvasTex(gc, ctx);
   const sprites = [];
   for (const sx of [-1, 1]) {
-    const sm = new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.5, 0.85, 0.38), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: 0.2 });
-    const sp = new THREE.Sprite(sm); sp.position.set(sx * TX, NOZ_Y - 0.02, TZ); sp.renderOrder = 7;
+    const sm = new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.5, 0.9, 0.45), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: 0.2 });
+    const sp = new THREE.Sprite(sm); sp.position.set(sx * TX, NOZ_Y - 0.03, TZ); sp.renderOrder = 7;
     group.add(sp); sprites.push(sp);
   }
+  // One small flickering light, high quality only. It stays in the scene permanently (intensity 0 when idle),
+  // so equipping / hiding the jetpack never changes the light count (which would recompile every shader).
+  let light = null;
+  if (ctx.quality?.detail === 'high' && ctx.scene) {
+    light = new THREE.PointLight(0xff9a48, 0, 6, 2);
+    light.castShadow = false; light.name = 'jetpack-light';
+    ctx.scene.add(light);
+  }
 
-  // --- world-space particle trail (sparks + smoke), premultiplied alpha so both share one draw call
-  const PN = hi ? 300 : 160;
+  // --- world-space particles: ember sparks (additive), smoke and ground dust (premultiplied), one draw call
+  const PN = hi ? 360 : 180;
   const pPos = new Float32Array(PN * 3), pDat = new Float32Array(PN * 4), pVel = new Float32Array(PN * 3);
   const pAge = new Float32Array(PN), pLife = new Float32Array(PN), pFloor = new Float32Array(PN);
   for (let i = 0; i < PN; i++) pDat[i * 4] = 1;
@@ -338,14 +363,14 @@ function buildJetpack(ctx, hi) {
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: `
       uniform float uViewH;
-      attribute vec4 aData;            // life 0..1, type (0 spark / 1 smoke), size (m), seed
+      attribute vec4 aData;            // life 0..1, type (0 spark / 1 smoke / 2 dust), size (m), seed
       varying vec4 vData;
       void main(){
         vData = aData;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float life = aData.x;
-        float size = aData.z * (aData.y > 0.5 ? mix(0.5, 3.0, sqrt(life)) : (1.0 - 0.6 * life));
-        gl_PointSize = life >= 1.0 ? 0.0 : clamp(size * uViewH * 0.5 * projectionMatrix[1][1] / max(0.1, -mv.z), 0.0, 220.0);
+        float size = aData.z * (aData.y > 1.5 ? mix(0.6, 3.4, sqrt(life)) : aData.y > 0.5 ? mix(0.5, 3.0, sqrt(life)) : (1.0 - 0.6 * life));
+        gl_PointSize = life >= 1.0 ? 0.0 : clamp(size * uViewH * 0.5 * projectionMatrix[1][1] / max(0.1, -mv.z), 0.0, 240.0);
         gl_Position = life >= 1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv;
       }`,
     fragmentShader: `
@@ -359,13 +384,14 @@ function buildJetpack(ctx, hi) {
         float life = vData.x;
         if (vData.y < 0.5) {
           float a = pow(1.0 - d, 2.0) * (1.0 - life);
-          vec3 col = mix(vec3(1.0, 0.72, 0.36), vec3(1.0, 0.28, 0.04), smoothstep(0.0, 0.5, life)) * mix(2.4, 0.9, life);
-          gl_FragColor = vec4(col * a, 0.0);                 // additive
+          vec3 col = mix(vec3(1.0, 0.8, 0.45), vec3(1.0, 0.3, 0.04), smoothstep(0.0, 0.5, life)) * mix(2.8, 0.9, life);
+          gl_FragColor = vec4(col * a, 0.0);                 // additive embers
         } else {
+          float dust = step(1.5, vData.y);
           float n = gNoise(c * 4.0 + vData.w * 17.0 + life * 1.5);
-          float a = (1.0 - smoothstep(0.15, 1.0, d)) * (0.45 + 0.55 * n) * smoothstep(0.0, 0.06, life) * pow(1.0 - life, 1.5) * 0.5;
-          vec3 base = mix(vec3(0.42, 0.42, 0.44), vec3(0.04, 0.045, 0.06), uNight);
-          vec3 col = base + vec3(0.9, 0.35, 0.08) * (1.0 - smoothstep(0.0, 0.15, life));
+          float a = (1.0 - smoothstep(0.15, 1.0, d)) * (0.45 + 0.55 * n) * smoothstep(0.0, 0.06, life) * pow(1.0 - life, mix(1.5, 1.2, dust)) * mix(0.5, 0.7, dust);
+          vec3 base = mix(mix(vec3(0.42, 0.42, 0.44), vec3(0.56, 0.49, 0.39), dust), vec3(0.04, 0.045, 0.06), uNight);
+          vec3 col = base + vec3(0.9, 0.35, 0.08) * (1.0 - smoothstep(0.0, 0.15, life)) * (1.0 - dust);
           gl_FragColor = vec4(col * a, a);                   // premultiplied "over"
         }
         #include <tonemapping_fragment>
@@ -379,36 +405,47 @@ function buildJetpack(ctx, hi) {
   // --- state
   const NOZ = [new THREE.Vector3(-TX, NOZ_Y, TZ), new THREE.Vector3(TX, NOZ_Y, TZ)];
   const prev = [new THREE.Vector3(), new THREE.Vector3()];
-  const cur = new THREE.Vector3(), dir = new THREE.Vector3(), nv = new THREE.Vector3(), vh = new THREE.Vector2();
+  const cur = new THREE.Vector3(), dir = new THREE.Vector3(), nv = new THREE.Vector3(), mid = new THREE.Vector3(), vh = new THREE.Vector2();
   // hot scalar state lives in typed arrays (closure doubles would be boxed = per-frame garbage)
-  const J = new Float64Array(6); // 0 thrustT, 1 thrust, 2 time, 3 floorY, 4 floorTimer, 5 flame length
+  // 0 thrustT, 1 thrust, 2 time, 3 floorY, 4 floorTimer, 5 flame length, 6 boost, 7 previous thrust, 8 boostT, 9 dustAcc, 10 dust power
+  const J = new Float64Array(11);
   const sparkAcc = new Float64Array(2), smokeAcc = new Float64Array(2);
   let havePrev = false, head = 0, alive = 0;
 
+  function slot() { const i = head; head = (head + 1) % PN; if (pDat[i * 4] >= 1) alive++; return i; }
   function spawn(type, n) { // doubles via J[] and rnd(): boxed double args and Math.random() both allocate in V8
     const f = rnd(), flameLen = J[5];
-    const i = head; head = (head + 1) % PN;
-    if (pDat[i * 4] >= 1) alive++;
+    const i = slot();
     const along = type ? flameLen * (0.75 + rnd() * 0.4) : flameLen * rnd() * 0.3;
     const j = i * 3;
     pPos[j] = prev[n].x + (cur.x - prev[n].x) * f + dir.x * along + (rnd() - 0.5) * 0.03;
     pPos[j + 1] = prev[n].y + (cur.y - prev[n].y) * f + dir.y * along + (rnd() - 0.5) * 0.03;
     pPos[j + 2] = prev[n].z + (cur.z - prev[n].z) * f + dir.z * along + (rnd() - 0.5) * 0.03;
-    const sp = type ? 2.2 + rnd() * 2 : (6 + rnd() * 6) * (0.6 + 0.4 * J[1]);
-    const spread = type ? 0.9 : 1.8, inh = type ? 0.1 : 0.15;
+    const sp = type ? 2.2 + rnd() * 2 : (6 + rnd() * 7) * (0.6 + 0.4 * J[1]) * (1 + 0.3 * J[6]);
+    const spread = type ? 0.9 : 2.0, inh = type ? 0.1 : 0.15;
     pVel[j] = dir.x * sp + (rnd() - 0.5) * spread + nv.x * inh;
     pVel[j + 1] = dir.y * sp + (rnd() - 0.5) * spread + nv.y * inh;
     pVel[j + 2] = dir.z * sp + (rnd() - 0.5) * spread + nv.z * inh;
-    pAge[i] = 0; pLife[i] = type ? 1.1 + rnd() * 0.9 : 0.3 + rnd() * 0.4;
+    pAge[i] = 0; pLife[i] = type ? 1.1 + rnd() * 0.9 : 0.35 + rnd() * 0.6;
     pFloor[i] = J[3];
-    pDat[i * 4] = 0; pDat[i * 4 + 1] = type; pDat[i * 4 + 2] = type ? 0.17 + rnd() * 0.12 : 0.02 + rnd() * 0.022; pDat[i * 4 + 3] = rnd();
+    pDat[i * 4] = 0; pDat[i * 4 + 1] = type; pDat[i * 4 + 2] = type ? 0.17 + rnd() * 0.12 : 0.02 + rnd() * (rnd() < 0.15 ? 0.05 : 0.022); pDat[i * 4 + 3] = rnd();
+  }
+  function spawnDust(k, total) { // radial ground ring under the nozzles
+    const i = slot(), j = i * 3;
+    const a = total > 0 ? (k / total) * Math.PI * 2 + rnd() * 0.25 : rnd() * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a), r = 0.25 + rnd() * 0.3;
+    pPos[j] = mid.x + ca * r; pPos[j + 1] = J[3] + 0.08; pPos[j + 2] = mid.z + sa * r;
+    const sp = (4.0 + rnd() * 3.5) * J[10];
+    pVel[j] = ca * sp; pVel[j + 1] = 0.3 + rnd() * 0.9; pVel[j + 2] = sa * sp;
+    pAge[i] = 0; pLife[i] = 0.8 + rnd() * 0.7; pFloor[i] = J[3];
+    pDat[i * 4] = 0; pDat[i * 4 + 1] = 2; pDat[i * 4 + 2] = 0.34 + rnd() * 0.24; pDat[i * 4 + 3] = rnd();
   }
 
   function simulate(dt) {
     if (alive <= 0) { alive = 0; if (points.visible) points.visible = false; return; }
     dt = Math.min(dt, 0.1);
     points.visible = true;
-    const dSpark = Math.exp(-1.4 * dt), dSmoke = Math.exp(-2.6 * dt);
+    const dSpark = Math.exp(-1.4 * dt), dSmoke = Math.exp(-2.6 * dt), dDust = Math.exp(-2.4 * dt);
     let live = 0;
     for (let i = 0; i < PN; i++) {
       const k = i * 4;
@@ -418,15 +455,15 @@ function buildJetpack(ctx, hi) {
       if (f >= 1) { pDat[k] = 1; continue; }
       live++;
       pDat[k] = f;
-      const j = i * 3, smoke = pDat[k + 1] > 0.5;
-      const d = smoke ? dSmoke : dSpark;
+      const j = i * 3, type = pDat[k + 1];
+      const d = type > 1.5 ? dDust : type > 0.5 ? dSmoke : dSpark;
       pVel[j] *= d; pVel[j + 2] *= d;
-      pVel[j + 1] = pVel[j + 1] * d + (smoke ? 1.1 : -7.5) * dt;
+      pVel[j + 1] = pVel[j + 1] * d + (type > 1.5 ? -1.2 : type > 0.5 ? 1.1 : -7.5) * dt;
       pPos[j] += pVel[j] * dt; pPos[j + 1] += pVel[j + 1] * dt; pPos[j + 2] += pVel[j + 2] * dt;
-      const fl = pFloor[i] + (smoke ? 0.1 : 0.02);
+      const fl = pFloor[i] + (type > 0.5 ? 0.08 : 0.02);
       if (pPos[j + 1] < fl) {
         pPos[j + 1] = fl;
-        if (smoke) { pVel[j + 1] = Math.max(0, pVel[j + 1]); pVel[j] *= 1.02; pVel[j + 2] *= 1.02; }
+        if (type > 0.5) { pVel[j + 1] = Math.max(0, pVel[j + 1]); pVel[j] *= 1.02; pVel[j + 2] *= 1.02; }
         else { pVel[j + 1] = -pVel[j + 1] * 0.35; pVel[j] *= 0.6; pVel[j + 2] *= 0.6; }
       }
     }
@@ -439,17 +476,20 @@ function buildJetpack(ctx, hi) {
   function update(dt, env) {
     dt = Math.min(dt || 0, 0.1);
     J[2] = (J[2] + dt) % 3600;
-    J[1] += (J[0] - J[1]) * (1 - Math.exp(-dt * (J[0] > J[1] ? 14 : 7)));
-    const th = J[1] < 0.004 ? 0 : J[1], time = J[2];
-    const fl = 0.9 + 0.1 * Math.sin(time * 47) * Math.sin(time * 31 + 1.3);
+    J[1] += (J[0] - J[1]) * (1 - Math.exp(-dt * (J[0] > J[1] ? 16 : 7)));
+    J[6] += ((J[0] > 0 ? J[8] : 0) - J[6]) * (1 - Math.exp(-dt * 6));
+    const th = J[1] < 0.004 ? 0 : J[1], time = J[2], boost = J[6];
+    const ignite = J[7] < 0.25 && th >= 0.25;
+    J[7] = th;
+    const fl = 0.88 + 0.12 * Math.sin(time * 47) * Math.sin(time * 31 + 1.3);
     flames.visible = th > 0.01;
-    fU.uThrust.value = th;
-    const flameLen = 0.18 + 0.62 * th;
+    fU.uThrust.value = th; fU.uBoost.value = boost;
+    const flameLen = (0.2 + 0.68 * th) * (1 + 0.45 * boost);
     fU.uLen.value = flameLen; J[5] = flameLen;
-    M.glow.emissiveIntensity = (0.35 + th * 9) * (th > 0 ? fl : 1) * (1 + 0.6 * (ctx.uniforms.uNight?.value || 0) * (1 - th));
+    M.glow.emissiveIntensity = (0.35 + th * (9 + 4 * boost)) * (th > 0 ? fl : 1) * (1 + 0.6 * (ctx.uniforms.uNight?.value || 0) * (1 - th));
     for (const sp of sprites) {
-      const s = 0.09 + 0.3 * th * fl;
-      sp.scale.set(s, s * 1.2, 1);
+      const s = 0.1 + 0.34 * th * fl * (1 + 0.5 * boost);
+      sp.scale.set(s, s * 1.25, 1);
       sp.material.opacity = 0.14 + 0.86 * th;
     }
     if (ctx.renderer?.getDrawingBufferSize) pU.uViewH.value = ctx.renderer.getDrawingBufferSize(vh).y || 720;
@@ -459,8 +499,11 @@ function buildJetpack(ctx, hi) {
       const mw = group.matrixWorld;
       dir.set(0, -1, 0).transformDirection(mw);
       J[4] -= dt;
+      if (ignite) J[4] = 0;
+      mid.set(0, 0, 0);
       for (let n = 0; n < 2; n++) {
         cur.copy(NOZ[n]).applyMatrix4(mw);
+        mid.addScaledVector(cur, 0.5);
         if (!havePrev || cur.distanceToSquared(prev[n]) > 25) prev[n].copy(cur);
         if (n === 0 && J[4] <= 0) {
           J[4] = 0.25;
@@ -468,13 +511,26 @@ function buildJetpack(ctx, hi) {
           J[3] = col?.groundAt ? col.groundAt(cur.x, cur.z, cur.y, 0.2) : 0;
         }
         nv.subVectors(cur, prev[n]).divideScalar(Math.max(dt, 1e-3));
-        sparkAcc[n] += dt * 75 * th; smokeAcc[n] += dt * 38 * th;
+        sparkAcc[n] += dt * 90 * th; smokeAcc[n] += dt * (38 + 18 * boost) * th;
         while (sparkAcc[n] >= 1) { sparkAcc[n] -= 1; spawn(0, n); }
         while (smokeAcc[n] >= 1) { smokeAcc[n] -= 1; spawn(1, n); }
         prev[n].copy(cur);
       }
+      // ground dust: a ring burst on ignition plus a steady wash while hovering low (< 3 m)
+      const h = mid.y - J[3];
+      if (h < 3) {
+        J[10] = (1 - Math.max(0, h) / 4) * 1.25;
+        if (ignite) for (let k = 0; k < 28; k++) spawnDust(k, 28);
+        J[10] *= 0.8;
+        J[9] += dt * 40 * th * (1 - Math.max(0, h) / 3);
+        while (J[9] >= 1) { J[9] -= 1; spawnDust(0, 0); }
+      } else J[9] = 0;
+      if (light) { light.position.copy(mid).addScaledVector(dir, 0.7); light.intensity = th * (1.6 + 1.4 * boost) * fl; }
       havePrev = true;
-    } else { havePrev = false; sparkAcc[0] = sparkAcc[1] = smokeAcc[0] = smokeAcc[1] = 0; }
+    } else {
+      havePrev = false; sparkAcc[0] = sparkAcc[1] = smokeAcc[0] = smokeAcc[1] = 0;
+      if (light && light.intensity !== 0) light.intensity = 0;
+    }
     if (!ownSim) simulate(dt);
   }
 
@@ -482,7 +538,9 @@ function buildJetpack(ctx, hi) {
     group,
     meshes, // { shell, steel, gold, straps, glow } — e.g. hide meshes.straps if they clip the character
     trail: points,
+    light,  // PointLight on high quality (null otherwise)
     setThrust(t) { J[0] = Math.min(1, Math.max(0, +t || 0)); },
+    setBoost(b) { J[8] = Math.min(1, Math.max(0, +b || 0)); }, // Shift boost: longer, hotter flames
     update,
   };
 }

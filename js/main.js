@@ -9,6 +9,7 @@ import { WeatherFX } from './core/weather.js';
 import { Collectibles } from './core/collectibles.js';
 import { Audio } from './core/audio.js';
 import { Cinematic } from './core/cinematic.js';
+import { createSurfaceMap } from './core/surface.js';
 import { localHour, formatClock, LiveWeather } from './core/env.js';
 
 const PALETTE = {
@@ -103,7 +104,7 @@ async function loadData() {
   return JSON.parse(new TextDecoder().decode(buf));
 }
 
-let sky, player, post, weather, collectibles, audio, liveWeather, worldRes, landmarksRes;
+let sky, player, post, weather, collectibles, audio, liveWeather, worldRes, landmarksRes, surface, traffic = null;
 let ready = false, playing = false, cinematic = null, photo = false, captureNext = false;
 
 async function boot() {
@@ -137,7 +138,10 @@ async function boot() {
   ui.setCollectibles(collectibles.count, collectibles.total);
   ui.markCollectibles(collectibles.markers());
 
+  surface = ctx.surface = createSurfaceMap(ctx.data);
   player = new Player(ctx, collision, renderer.domElement);
+  // footsteps: the character calls onStep at each visible foot plant (falls back to gait phase if it doesn't)
+  if (player.character) player.character.onStep = (foot, k = 1) => { stepByCallback = performance.now(); playStep(foot, k); };
   const bt = ctx.data.landmarks.bellTower || { x: 0, z: 0 };
   player.spawn(bt.x + 4, bt.z + 34, 0.12);
   env.player = new THREE.Vector3().copy(player.pos); // LOD/shadow focus (player in game, shot target in menu)
@@ -149,6 +153,8 @@ async function boot() {
     player.attachGadgets(createGadgets(ctx));
   } catch (e) { console.warn('[gadgets] unavailable', e); }
   ui.setGadget?.({ active: 'walk', fuel: 1, flying: false });
+  // drivable Boilermaker Special — optional module
+  try { const { createVehicle } = await import('./core/vehicle.js'); createVehicle(ctx, player); } catch (e) { console.warn('[vehicle] unavailable', e); }
   cinematic = new Cinematic(ctx, document.getElementById('fade'));
   weather.onLightning = (delay, strength) => setTimeout(() => audio.thunder(strength * 0.7), delay * 1000);
 
@@ -162,12 +168,15 @@ async function boot() {
     ['blockP', 'Unfinished Block P', 'Sculpture'], ['loebFountain', 'Loeb Fountain', 'Memorial Mall'],
     ['johnPurdueStatue', 'John Purdue Statue', 'Memorial Mall'], ['armstrong', 'Neil Armstrong Hall', 'Engineering'],
     ['mackey', 'Mackey Arena', 'Basketball'], ['rossAde', 'Ross–Ade Stadium', 'Football'],
+    ['greek', 'Greek Houses', 'Waldron St · fraternities & sororities'],
     ['@sky', 'Sky View', '250 m above campus — bring a glider'],
   ].filter(([id]) => id === 'spawn' || id === 'boilermaker' || id === '@sky' || L[id]);
   ui.setDestinations?.(DEST.map(([id, name, sub]) => ({ id, name, sub })));
 
   post = new Post(ctx);
   Object.assign(ctx, { player, sky, post, weather, collectibles, collision }); // debugging handles
+  // moving traffic, cyclists, scooters, squirrels — optional module
+  try { const { buildTraffic } = await import('./world/traffic.js'); traffic = ctx.traffic = buildTraffic(ctx); } catch (e) { console.warn('[traffic] unavailable', e); }
 
   // Bell Tower interaction
   ctx.interact.add({ x: bt.x, z: bt.z, r: 9, prompt: '[E] Ring the Bell Tower', action: () => { audio.bell(0.6); ui.toast('🔔 The Purdue Bells ring out across campus'); } });
@@ -220,7 +229,8 @@ settings.onChange((k, v) => {
   if (k === 'weather') applyWeatherSetting();
   if (k === 'quality') {
     quality = ctx.quality = QUALITY[v];
-    renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatio));
+    dyn.scale = 1; dyn.cool = 3;
+    applyPixelRatio();
     onResize();
     sky?.setShadows(quality);
     post?.apply(quality);
@@ -235,13 +245,37 @@ ui.onPlay(() => {
   audio.unlock();
   ui.hideMenu();
   cinematic?.stop();
+  softPaused = false; resumeEl?.classList.remove('on');
   playing = true;
   player.enabled = true;
   renderer.domElement.focus();
   if (!matchMedia('(pointer: coarse)').matches) lockPointer();
   if (!boot.welcomed) { boot.welcomed = true; ui.toast('Welcome to Purdue! Find all 12 golden Boilermaker Specials. Controls are on the right (H to hide).', 6); }
 });
+// Light pause: losing mouse capture (a stall, a notification, alt-tab, one Esc) no longer throws you back to the
+// station menu. The campus keeps rendering, and any click or key picks up where you left off. Esc again = full menu.
+let softPaused = false;
+const resumeEl = document.getElementById('resume');
+function softPause() {
+  if (!playing || softPaused) return;
+  softPaused = true;
+  player.enabled = false;
+  player.keys.clear();
+  resumeEl?.classList.add('on');
+}
+function resume() {
+  if (!softPaused) return;
+  softPaused = false;
+  player.enabled = true;
+  resumeEl?.classList.remove('on');
+  audio.unlock();
+  renderer.domElement.focus();
+  if (!matchMedia('(pointer: coarse)').matches && document.pointerLockElement !== renderer.domElement) lockPointer();
+}
+resumeEl?.addEventListener('pointerdown', (e) => { e.preventDefault(); resume(); });
 function pause() {
+  softPaused = false;
+  resumeEl?.classList.remove('on');
   if (!playing) return;
   playing = false;
   player.enabled = false;
@@ -272,10 +306,44 @@ function travelTo(id) {
   player.spawn(x, z, look);
   ui.toast?.(`Arrived: ${DEST_NAMES[id] || id}`, 2.2);
 }
-const DEST_NAMES = { gateway: 'Gateway to the Future', bookstore: 'University Book Store', engineeringFountain: 'Engineering Fountain', hovde: 'Hovde Hall', elliott: 'Elliott Hall of Music', memorialUnion: 'Purdue Memorial Union', boilermaker: 'Boilermaker Special', blockP: 'Unfinished Block P', loebFountain: 'Loeb Fountain', johnPurdueStatue: 'John Purdue Statue', armstrong: 'Neil Armstrong Hall', mackey: 'Mackey Arena', rossAde: 'Ross–Ade Stadium' };
+const DEST_NAMES = { greek: 'Greek houses · Waldron St', gateway: 'Gateway to the Future', bookstore: 'University Book Store', engineeringFountain: 'Engineering Fountain', hovde: 'Hovde Hall', elliott: 'Elliott Hall of Music', memorialUnion: 'Purdue Memorial Union', boilermaker: 'Boilermaker Special', blockP: 'Unfinished Block P', loebFountain: 'Loeb Fountain', johnPurdueStatue: 'John Purdue Statue', armstrong: 'Neil Armstrong Hall', mackey: 'Mackey Arena', rossAde: 'Ross–Ade Stadium' };
 addEventListener('ui:travel', (e) => {
   if (!ready) return;
   travelTo(e.detail?.id);
+  if (softPaused) resume();
+  if (!playing) { cinematic?.stop(); ui.hideMenu(); playing = true; player.enabled = true; audio.unlock(); if (!matchMedia('(pointer: coarse)').matches) lockPointer(); }
+});
+
+// go to a searched address / building: nearest open ground, facing the target
+function gotoPoint(x, z, name) {
+  if (photo) togglePhoto();
+  const free = (px, pz) => !collision.solidAt(px, 1.0, pz) && !collision.solidAt(px, 1.8, pz) && collision.groundAt(px, pz, 2) < 0.6;
+  // open = free here and in a ring around, so you don't arrive wedged against a wall or in a hedge
+  const open = (px, pz, rr = 2.5) => free(px, pz) && [0, 1, 2, 3, 4, 5].every((k) => free(px + Math.cos(k * 1.047) * rr, pz + Math.sin(k * 1.047) * rr));
+  let sx = x, sz = z;
+  if (!open(x, z)) {
+    // walk outward on 24 rays; on each, find where the building ends, then stand ~12 m beyond it
+    let best = null, bestR = 1e9;
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+      let edge = -1;
+      for (let r = 2; r <= 120; r += 2) if (free(x + cx * r, z + cz * r)) { edge = r; break; }
+      if (edge < 0) continue;
+      for (const back of [12, 9, 6, 15, 3]) {
+        const r = edge + back, px = x + cx * r, pz = z + cz * r;
+        if (open(px, pz)) { if (r < bestR) { bestR = r; best = [px, pz]; } break; }
+      }
+    }
+    if (best) [sx, sz] = best;
+  }
+  const dx = x - sx, dz = z - sz;
+  player.spawn(sx, sz, Math.hypot(dx, dz) > 0.5 ? Math.atan2(-dx, -dz) : player.yaw);
+  ui.toast?.(`Arrived: ${name}`, 2.5);
+}
+addEventListener('ui:goto', (e) => {
+  if (!ready || !e.detail) return;
+  gotoPoint(+e.detail.x, +e.detail.z, e.detail.name || 'destination');
+  if (softPaused) resume();
   if (!playing) { cinematic?.stop(); ui.hideMenu(); playing = true; player.enabled = true; audio.unlock(); if (!matchMedia('(pointer: coarse)').matches) lockPointer(); }
 });
 
@@ -288,15 +356,19 @@ function togglePhoto() {
   if (!photo) ui.toast?.('Photo mode off', 1.5);
 }
 document.addEventListener('pointerlockchange', () => {
-  if (document.pointerLockElement !== renderer.domElement && playing && !ui.isMapOpen?.() && !matchMedia('(pointer: coarse)').matches) pause();
+  const locked = document.pointerLockElement === renderer.domElement;
+  if (locked) { if (softPaused) resume(); return; }
+  if (playing && !photo && !ui.isMapOpen?.() && !ui.isMenuOpen?.() && !matchMedia('(pointer: coarse)').matches) softPause();
 });
 addEventListener('keydown', (e) => {
+  if (e.target?.matches?.('input, textarea, select') && e.code !== 'Escape') return;   // typing in a field
   if (e.code === 'Escape') {
     if (ui.handleEscape?.()) return;
     if (playing) pause();
     return;
   }
   if (!playing) return;
+  if (softPaused) { if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && e.code !== 'Tab') resume(); return; }
   if (e.code === 'KeyT') {
     const h = settings.get('timeMode') === 'fixed' ? settings.get('fixedHour') : Math.floor(localHour());
     settings.set('timeMode', 'fixed');
@@ -307,7 +379,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyP') togglePhoto();
   if (e.code === 'KeyR' && !photo) travelTo('spawn');
   if (e.code === 'Enter' && photo) captureNext = true;
-  if (e.code === 'KeyE' && currentInteract) currentInteract.action();
+  if (e.code === 'KeyE' && currentInteract && !player.driving) currentInteract.action();
 });
 
 addEventListener('ui:mapchange', (e) => {
@@ -325,6 +397,29 @@ function onResize() {
   post?.ao?.setSize?.(s.x, s.y);
 }
 addEventListener('resize', onResize);
+
+// ---------- adaptive resolution ----------
+// Holds the frame rate up on slower GPUs by lowering the internal render resolution a step at a time (down to 55%),
+// and raising it again when there is headroom. Measured from real frame times while playing.
+const dyn = { scale: 1, acc: 0, n: 0, cool: 3, slow: 0 };
+function basePixelRatio() { return Math.min(devicePixelRatio, quality.pixelRatio); }
+function applyPixelRatio() {
+  const pr = Math.max(0.5, basePixelRatio() * dyn.scale);
+  if (Math.abs(renderer.getPixelRatio() - pr) < 0.01) return;
+  renderer.setPixelRatio(pr);
+  post?.composer?.setPixelRatio(pr);
+  onResize();
+}
+function adaptResolution(rawDt) {
+  if (!playing || softPaused || document.hidden || rawDt > 0.5) return;   // ignore hitches from tab switches/loading
+  dyn.acc += rawDt; dyn.n++;
+  dyn.cool -= rawDt;
+  if (dyn.acc < 1) return;
+  const f = dyn.n / dyn.acc; dyn.acc = 0; dyn.n = 0;
+  if (dyn.cool > 0) return;
+  if (f < 48 && dyn.scale > 0.55) { dyn.scale = Math.max(0.55, dyn.scale - (f < 30 ? 0.15 : 0.08)); dyn.cool = 1.5; applyPixelRatio(); }
+  else if (f > 58 && dyn.scale < 1) { dyn.scale = Math.min(1, dyn.scale + 0.05); dyn.cool = 4; applyPixelRatio(); }
+}
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
@@ -353,7 +448,7 @@ function autoTune() {
   const avg = tune.frames / secs;
   const order = ['low', 'medium', 'high', 'ultra'];
   let i = order.indexOf(settings.get('quality'));
-  if (avg < 20 && i > 0) i = Math.max(0, i - (avg < 11 ? 2 : 1));
+  if (avg < 26 && i > 0) i = Math.max(0, i - (avg < 13 ? 2 : 1));
   settings.set('autoTuned', true);
   if (order[i] !== settings.get('quality')) {
     settings.set('quality', order[i]);
@@ -363,7 +458,9 @@ function autoTune() {
 
 function frame() {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, clock.getDelta());
+  const rawDt = clock.getDelta();
+  const dt = Math.min(0.05, rawDt);
+  adaptResolution(rawDt);
   env.elapsed += dt;
   ctx.uniforms.uTime.value = env.elapsed;
   fpsAcc += dt; fpsFrames++;
@@ -374,6 +471,7 @@ function frame() {
   env.overcast = weather.state.overcast;
   if (playing) {
     player.update(dt, env);
+    if (traffic && !player.driving) traffic.pushOut(player.pos, 0.32);
     player.updateCamera(camera, dt);
     env.player.copy(player.pos);
     drainPlayerEvents();
@@ -387,6 +485,15 @@ function frame() {
   weather.update(dt, env);
   sky.update(dt, env, simDate(), weather.state);
   worldRes?.update?.(dt, env);
+  if (traffic) {
+    traffic.update(dt, env);
+    const ev = ctx.trafficEvents;
+    if (ev && ev.length) {
+      const h = traffic.lastHorn, d = h ? Math.hypot(h.x - camera.position.x, h.z - camera.position.z) : 30;
+      if (playing && !softPaused) audio.horn?.(0.1 * Math.max(0, 1 - d / 120), !!h?.bus);
+      ev.length = 0;
+    }
+  }
   landmarksRes?.update?.(dt, env);
   for (const u of updaters) u(dt, env);
 
@@ -401,15 +508,17 @@ function frame() {
         ? '🏆 All 12 Boilermaker Specials found! Boiler Up!'
         : `Found a golden Boilermaker Special ${got.hint} — ${collectibles.count}/${collectibles.total}`, 4.5);
     }
-    // footsteps
-    if (player.grounded && player.speed > 1) {
+    // footsteps (fallback when the character doesn't report foot plants)
+    if (player.grounded && player.speed > 1 && performance.now() - stepByCallback > 1500) {
       const ph = Math.floor(player.character.phase / Math.PI);
-      if (ph !== lastStepPhase && player.gadget !== 'board') { lastStepPhase = ph; audio.step(player.speed > 6 ? 0.07 : 0.045, env.snow > 0.3 ? 'snow' : player.pos.y > 0.3 ? 'stone' : 'stone'); }
+      if (ph !== lastStepPhase) { lastStepPhase = ph; playStep(ph & 1 ? 'R' : 'L', 1); }
     }
     const sp3 = Math.hypot(player.speed, player.vel.y);
     audio.setGadgetSound?.(player.thrust, Math.max(0, Math.min(1, (sp3 - 9) / 18)) * (player.grounded ? 0.4 : 1), player.gadget === 'board' && player.grounded ? Math.min(1, player.speed / 12) : 0);
-    if (player.gadget !== 'walk') ui.setGadget?.({ active: player.gadget, fuel: player.fuel, flying: !player.grounded, gliding: player.gliding, grounded: player.grounded });
+    if (player.driving !== wasDriving) { wasDriving = player.driving; ui.setGadget?.({ active: player.driving ? 'drive' : player.gadget }); }
+    if (player.gadget !== 'walk' && !player.driving) ui.setGadget?.({ active: player.gadget, fuel: player.fuel, flying: !player.grounded, gliding: player.gliding, grounded: player.grounded });
   } else audio.setGadgetSound?.(0, 0, 0);
+  { const e = player?.vehicle?.engine; audio.setEngine?.(e?.rpm || 0, e?.throttle || 0, !!(playing && !softPaused && player.driving && e?.on !== false)); }
   audio.update?.(dt, env);
   // fountains: water noise by distance
   {
@@ -457,12 +566,31 @@ function frame() {
   if (captureNext) { captureNext = false; savePhoto(); }
 }
 
+let stepByCallback = -1e9, wasDriving = false;
+function playStep(foot, k = 1) {
+  if (!playing || softPaused || !player.grounded || player.gadget === 'board' || player.driving) return;
+  const run = Math.max(0, Math.min(1, (player.speed - 3) / 4));
+  let s = surface ? surface.at(player.pos.x, player.pos.z, player.pos.y) : 'concrete';
+  if (env.snow > 0.3 && s !== 'stone') s = 'snow';
+  else if (env.wet > 0.35 && s !== 'grass') {
+    // puddles: a stable pattern on the ground, more of them the wetter it is
+    const h = Math.sin(Math.floor(player.pos.x / 1.7) * 12.9898 + Math.floor(player.pos.z / 1.7) * 78.233) * 43758.5453;
+    if (h - Math.floor(h) < env.wet * 0.5) s = 'wet';
+  }
+  audio.step((0.11 + run * 0.07) * Math.max(0.4, Math.min(1.2, k)), s, run, foot);
+}
+
 function drainPlayerEvents() {
   for (const ev of player.events) {
     if (ev === 'jump') audio.jump();
     else if (ev.startsWith('land:')) audio.land(+ev.slice(5));
     else if (ev === 'deploy') audio.deploy();
     else if (ev === 'stow') audio.stow();
+    else if (ev === 'enter') { audio.trainDoor?.(true); ui.toast?.('All aboard! W/S throttle · A/D steer · Space brake · G whistle · B bell · C camera · E get out', 6); }
+    else if (ev === 'exit') audio.trainDoor?.(false);
+    else if (ev === 'whistle') audio.whistle();
+    else if (ev === 'bell') audio.trainBell?.();
+    else if (ev.startsWith('crash:')) audio.land(0.6 + 1.4 * +ev.slice(6));
     else if (ev === 'updraft') { audio.updraft(); ui.toast?.('Updraft! Glide with WASD — A/D to bank', 2.5); }
   }
   player.events.length = 0;

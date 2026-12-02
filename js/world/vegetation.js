@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, hash1, hash2, Grid, ccw, cleanRing, signedArea, pointInPoly, bbox, yieldFrame, Batch } from './util.js';
 import { layerY } from './ground.js';
-import { patch, weatherGLSL } from './shaders.js';
+import { patch, weatherGLSL, WU } from './shaders.js';
 
 const tmpC = new THREE.Color();
 const lin = (h) => { tmpC.set(h); return [tmpC.r, tmpC.g, tmpC.b]; };
@@ -151,7 +151,16 @@ const LEAF_LIGHT = /* glsl */`
 // leafy breakup: clustered bump + noisy alpha cut where the surface turns away (ragged, leafy silhouettes)
 const LEAF_CUT = /* glsl */`
   normal = wBump(normal, lf_ * (0.03 + 0.17 * vLeaf), -vViewPosition);
+  if (vLeaf > 0.5 && (vSp < 2.5 || vSp > 3.5)) {
+    // deciduous: seasonal foliage density; oaks keep some brown leaves through winter
+    float dens_ = vSp < 0.5 ? max(uSeasonV.x, 0.2 * (1.0 - uSeasonV.z)) : uSeasonV.x;
+    float fine_ = 1.0 - smoothstep(0.35, 0.8, dens_); // sparse foliage -> small specks instead of clumps
+    float dn_ = mix(leafN(vLP * 2.7 + 11.0) * 0.6 + leafN(vLP * 7.0 + vTreeH * 13.0) * 0.4, leafN(vLP * 9.5 + 11.0) * 0.5 + leafN(vLP * 21.0 + vTreeH * 13.0) * 0.5, fine_);
+    if (dn_ > mix(-0.05, 1.05, dens_)) discard;
+  }
   if (vLeaf > 0.5) {
+    float cdl_ = length(vViewPosition);
+    if (cdl_ < 3.0 && wHash12(floor(gl_FragCoord.xy)) > smoothstep(1.0, 3.0, cdl_)) discard;
     vec3 gN_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
     float rim_ = 1.0 - abs(dot(normalize(vViewPosition), gN_));
     float cut_ = leafN(vLP * 9.0 + 1.3) * 0.55 + leafN(vLP * 19.0) * 0.3 + leafN(vLP * 37.0) * 0.15;
@@ -159,7 +168,25 @@ const LEAF_CUT = /* glsl */`
   }
 `;
 
-const BARK = lin('#4a3a2c');
+const SEASON_COLOR = /* glsl */`
+  if (vLeaf > 0.5 && (vSp < 2.5 || vSp > 3.5)) {
+    vec3 base_ = diffuseColor.rgb;
+    vec3 au_;
+    if (vSp < 0.5) au_ = mix(vec3(0.36, 0.16, 0.06), vec3(0.5, 0.27, 0.09), vTreeH);
+    else if (vSp < 1.5) au_ = vTreeH < 0.45 ? vec3(0.95, 0.32, 0.04) : (vTreeH < 0.8 ? vec3(0.8, 0.09, 0.04) : vec3(0.95, 0.62, 0.07));
+    else if (vSp < 2.5) au_ = vec3(0.86, 0.66, 0.1);
+    else au_ = vec3(0.66, 0.16, 0.12);
+    float var_ = leafN(vLP * 2.3 + vTreeH * 9.0);
+    float autT_ = clamp(uSeasonV.y * (0.7 + 0.6 * var_), 0.0, 1.0);
+    diffuseColor.rgb = mix(base_, au_ * (0.5 + 0.7 * lf_), autT_);
+    diffuseColor.rgb = mix(diffuseColor.rgb, base_ * vec3(1.18, 1.32, 0.78), uSeasonV.z * 0.6);
+    if (vSp > 3.5) diffuseColor.rgb = mix(diffuseColor.rgb, vTreeH < 0.5 ? vec3(0.96, 0.93, 0.95) : vec3(0.93, 0.52, 0.72), uSeasonV.z * step(0.44, var_));
+  }
+  // summer: a touch deeper and lusher
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.94, 1.04, 0.9), vLeaf * smoothstep(0.6, 1.0, uSeasonV.x) * (1.0 - uSeasonV.y));
+`;
+
+const BARK = lin('#5a4b3e');
 
 function makeSpecies(lo) {
   const r = rng(lo ? 0.23 : 0.61);
@@ -223,7 +250,7 @@ function makeSpecies(lo) {
     crown(parts, C, 2.3, 1.9, 2.3, lo ? 0 : 5, 1.0, 1.35, lin('#5f7d3a'), lo ? 0 : det, r, 0.9);
     sp.push({ geo: mergeGeometries(parts), refH: 6 });
   }
-  for (const s of sp) { s.geo.computeBoundingSphere(); }
+  sp.forEach((s, i) => { s.geo.setAttribute('aSp', new THREE.BufferAttribute(new Float32Array(s.geo.attributes.position.count).fill(i), 1)); s.geo.computeBoundingSphere(); });
   return sp;
 }
 
@@ -232,8 +259,120 @@ function makeBush() {
   const parts = [];
   crown(parts, new THREE.Vector3(0, 0.6, 0), 0.75, 0.55, 0.75, 3, 0.45, 0.6, lin('#3e5c2c'), 0, r, 0.85);
   const g = mergeGeometries(parts);
+  g.setAttribute('aSp', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(3), 1));
   g.computeBoundingSphere();
   return g;
+}
+
+// ---------------------------------------------------------------- bare-tree branch cards
+let BRANCH_TEX = null;
+function branchTexture() {
+  if (BRANCH_TEX) return BRANCH_TEX;
+  // 512 px silhouette with fine twigs; custom mip chain keeps twig coverage at distance (no thinning to nothing)
+  const S = 512;
+  const a = new Float32Array(S * S);
+  const sh = new Float32Array(S * S); // 0 = thick limb, 1 = twig (twigs a little lighter/greyer)
+  const r = rng(0.7373);
+  const stamp = (x, y, rad, tw) => {
+    const R = Math.ceil(rad + 1);
+    for (let oy = -R; oy <= R; oy++) for (let ox = -R; ox <= R; ox++) {
+      const ix = Math.round(x) + ox, iy = Math.round(y) + oy;
+      if (ix < 0 || iy < 0 || ix >= S || iy >= S) continue;
+      const v = Math.min(1, Math.max(0, rad + 0.5 - Math.hypot(ox, oy)));
+      const k = iy * S + ix;
+      if (v > a[k]) { a[k] = v; sh[k] = tw; }
+    }
+  };
+  const branch = (x, y, ang, len, w, depth) => {
+    const steps = Math.max(2, Math.ceil(len / 1.2));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      ang += (r() - 0.5) * 0.07;
+      stamp(x + Math.sin(ang) * len * t, y - Math.cos(ang) * len * t, Math.max(0.45, w * (1 - 0.3 * t)) / 2, Math.min(1, 2.2 / Math.max(w, 0.5)));
+    }
+    const ex = x + Math.sin(ang) * len, ey = y - Math.cos(ang) * len;
+    if (depth <= 0 || w < 0.7) return;
+    const n = 2 + (r() < 0.4 ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      const spread = (k - (n - 1) / 2) * (0.45 + r() * 0.35) + (r() - 0.5) * 0.25;
+      branch(ex, ey, ang * 0.85 + spread, len * (0.66 + r() * 0.12), w * 0.62, depth - 1);
+    }
+  };
+  for (const a0 of [-0.6, -0.2, 0.15, 0.55]) branch(S / 2 + a0 * 18, S - 1, a0, 118 + r() * 26, 9, 8);
+  // base level RGBA (light grey-brown bark; twigs greyer), flipped so row 0 = bottom
+  const levels = [];
+  let lw = S, lh = S;
+  let col = new Float32Array(S * S * 4);
+  for (let i = 0; i < S * S; i++) {
+    const v = 0.37 + (hash1(i * 7) - 0.5) * 0.06 + sh[i] * 0.05;
+    const px = i % S, py = (i / S) | 0, o = ((S - 1 - py) * S + px) * 4;
+    col[o] = v; col[o + 1] = v * 0.87; col[o + 2] = v * 0.74; col[o + 3] = a[i];
+  }
+  const toBytes = (f) => { const b = new Uint8Array(f.length); for (let i = 0; i < f.length; i++) b[i] = Math.min(255, Math.max(0, f[i] * 255)); return b; };
+  levels.push({ data: toBytes(col), width: lw, height: lh });
+  while (lw > 1) {
+    const nw = lw >> 1, nh = lh >> 1, nc = new Float32Array(nw * nh * 4);
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+      let ar = 0, ag = 0, ab = 0, aa = 0;
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+        const o = ((2 * y + dy) * lw + (2 * x + dx)) * 4;
+        const al = col[o + 3];
+        ar += col[o] * al; ag += col[o + 1] * al; ab += col[o + 2] * al; aa += al;
+      }
+      const o = (y * nw + x) * 4;
+      const w = aa > 1e-4 ? 1 / aa : 0;
+      nc[o] = aa > 1e-4 ? ar * w : 0.43; nc[o + 1] = aa > 1e-4 ? ag * w : 0.39; nc[o + 2] = aa > 1e-4 ? ab * w : 0.34;
+      nc[o + 3] = Math.min(1, (aa / 4) * 1.55); // coverage-preserving alpha
+    }
+    col = nc; lw = nw; lh = nh;
+    levels.push({ data: toBytes(col), width: lw, height: lh });
+  }
+  const t = new THREE.DataTexture(levels[0].data, S, S, THREE.RGBAFormat);
+  t.mipmaps = levels;
+  t.generateMipmaps = false;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  BRANCH_TEX = t;
+  return t;
+}
+function branchCardGeo() {
+  // 2 crossed vertical planes (fewer overlapping layers) sized for a 13 m reference tree (crown ~3.6 m to ~13 m)
+  const parts = [];
+  for (let k = 0; k < 2; k++) {
+    const g = new THREE.PlaneGeometry(10.5, 9.6);
+    g.translate(0, 3.6 + 4.8, 0);
+    g.rotateY((k * Math.PI) / 2 + 0.3);
+    parts.push(g);
+  }
+  const g = mergeGeometries(parts);
+  g.computeBoundingSphere();
+  return g;
+}
+function branchMaterial(ctx) {
+  const m = new THREE.MeshStandardMaterial({ map: branchTexture(), alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.92, metalness: 0 });
+  patch(m, {
+    key: 'world-branch-v2', world: true, clouds: true, season: true,
+    uniforms: { uSnow: ctx.uniforms.uSnow, uNight: ctx.uniforms.uNight },
+    fragmentPars: 'uniform float uSnow; uniform float uNight;',
+    frag: {
+      // seasonal visibility + soft dithered fade when the camera is within ~2-6 m (never a wall of branches)
+      color_fragment: { after: `
+        diffuseColor.a *= uBare;
+        float cd_ = length(vWPos - cameraPosition);
+        float fade_ = smoothstep(2.0, 6.0, cd_);
+        if (fade_ < 0.999 && wHash12(floor(gl_FragCoord.xy)) > fade_) discard;
+        // cards seen nearly edge-on smear into streaks: dither them out
+        float eo_ = smoothstep(0.1, 0.32, abs(dot(normalize(cross(dFdx(vWPos), dFdy(vWPos))), normalize(cameraPosition - vWPos))));
+        if (eo_ < 0.999 && wHash12(floor(gl_FragCoord.xy) + 7.0) > eo_) discard;
+      ` },
+      // soften lighting: bend normals toward up so the sky/hemisphere fill reaches them like a canopy would
+      normal_fragment_maps: { after: 'normal = normalize(normal * 0.45 + (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz * 0.55);' },
+      emissivemap_fragment: { after: 'totalEmissiveRadiance += diffuseColor.rgb * 0.06 * (1.0 - uNight * 0.85);' },
+      lights_physical_fragment: { before: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.87, 0.9), uSnow * 0.35);' },
+    },
+  });
+  return m;
 }
 
 // ---------------------------------------------------------------- instance LOD set
@@ -304,12 +443,13 @@ export async function buildVegetation(ctx, parent, helpers) {
 
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   patch(mat, {
-    key: 'world-tree-v2', world: true, clouds: true,
+    key: 'world-tree-v3', world: true, clouds: true, season: true,
     uniforms: { uTime: ctx.uniforms.uTime, uSnow: ctx.uniforms.uSnow, uWet: ctx.uniforms.uWet, uWind: windU, uNight: ctx.uniforms.uNight },
-    vertexPars: 'uniform float uTime; uniform float uWind; varying vec3 vLP; attribute float aLeaf; varying float vLeaf;',
+    vertexPars: 'uniform float uTime; uniform float uWind; varying vec3 vLP; attribute float aLeaf; varying float vLeaf; attribute float aSp; varying float vSp; varying float vTreeH;',
     vBegin: `
       vLP = position;
       vLeaf = aLeaf;
+      vSp = aSp;
       float hgt_ = max(transformed.y - 1.5, 0.0);
       #ifdef USE_INSTANCING
         vec3 ip_ = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
@@ -317,14 +457,15 @@ export async function buildVegetation(ctx, parent, helpers) {
         vec3 ip_ = vec3(0.0);
       #endif
       float ph_ = ip_.x * 0.071 + ip_.z * 0.053;
+      vTreeH = fract(sin(dot(ip_.xz, vec2(12.9898, 78.233))) * 43758.5453);
       float sw_ = sin(uTime * 1.1 + ph_) * 0.6 + sin(uTime * 2.3 + ph_ * 1.7) * 0.3;
       transformed.x += sw_ * 0.0016 * hgt_ * hgt_ * uWind;
       transformed.z += cos(uTime * 0.9 + ph_) * 0.0011 * hgt_ * hgt_ * uWind;
       transformed += normal * sin(uTime * 4.5 + dot(transformed, vec3(2.1, 1.7, 2.9)) + ph_) * 0.035 * step(2.5, hgt_) * uWind;
     `,
-    fragmentPars: 'uniform float uSnow; uniform float uWet; uniform float uNight; varying vec3 vLP; varying float vLeaf;' + LEAF_NOISE,
+    fragmentPars: 'uniform float uSnow; uniform float uWet; uniform float uNight; varying vec3 vLP; varying float vLeaf; varying float vSp; varying float vTreeH;' + LEAF_NOISE,
     frag: {
-      color_fragment: { after: 'float lf_ = leafN(vLP * 1.6) * 0.5 + leafN(vLP * 3.9 + 7.1) * 0.3 + leafN(vLP * 9.0 + 3.3) * 0.2; diffuseColor.rgb *= mix(0.85 + 0.3 * lf_, 0.5 + 0.8 * lf_, vLeaf);' },
+      color_fragment: { after: 'float lf_ = leafN(vLP * 1.6) * 0.5 + leafN(vLP * 3.9 + 7.1) * 0.3 + leafN(vLP * 9.0 + 3.3) * 0.2; diffuseColor.rgb *= mix(0.85 + 0.3 * lf_, 0.5 + 0.8 * lf_, vLeaf);' + SEASON_COLOR },
       normal_fragment_maps: { after: LEAF_CUT },
       emissivemap_fragment: { after: LEAF_LIGHT },
       lights_physical_fragment: { before: weatherGLSL(0.9, 0.15, 0.2) },
@@ -367,6 +508,9 @@ export async function buildVegetation(ctx, parent, helpers) {
   ctx.progress(0.4, 'Planting trees');
 
   const sets = hiSp.map((s, i) => new InstanceSet(s.geo, loSp[i].geo, mat, nAll));
+  // bare-season branch cards (3 crossed planes with a procedural branch silhouette), one instanced mesh
+  const cards = new InstanceSet(branchCardGeo(), null, branchMaterial(ctx), nAll);
+  const WHITE_C = new THREE.Color(1, 1, 1);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pv = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   const col = new THREE.Color();
   let kept = 0;
@@ -392,15 +536,15 @@ export async function buildVegetation(ctx, parent, helpers) {
     m4.compose(pv, q, sc);
     const v = 0.85 + r() * 0.3;
     col.setRGB(v * (0.95 + r() * 0.1), v, v * (0.9 + r() * 0.15));
-    if (sp === 0 && r() < 0.2) col.setRGB(1.55, 1.0, 0.55); // pin oaks holding bronze leaves in December
-    else if (sp === 2 && r() < 0.35) col.setRGB(1.3, 1.12, 0.62); // golden locust
-    else if (sp === 4 && r() < 0.25) col.setRGB(1.25, 0.9, 0.85);
+    r(); // keep the random sequence stable
     sets[sp].add(m4, col, x, z);
+    if (sp !== 3) { const cs = targetH / 13; sc.set(cs, cs * (sy / s), cs); cards.add(m4.compose(pv, q, sc), WHITE_C, x, z); }
     ctx.collide.addCircle(x, z, sp === 4 ? 0.25 : 0.4, 0, 4);
     kept++;
   }
   const castHi = !!quality.shadows && detail !== 'low';
   for (const s of sets) s.finalize(parent, castHi);
+  cards.finalize(parent, false);
 
   // ---- shrubs & foundation hedges
   let bushes = null;
@@ -511,8 +655,8 @@ export async function buildVegetation(ctx, parent, helpers) {
     }
   }
 
-  const hiD = detail === 'high' ? 240 : detail === 'med' ? 180 : 110;
-  const bushD = detail === 'high' ? 230 : 150;
+  const hiD = detail === 'high' ? 215 : detail === 'med' ? 180 : 110;
+  const bushD = detail === 'high' ? 170 : 120;
   let lastX = Infinity, lastZ = Infinity, timer = 0;
   return {
     count: kept,
@@ -526,8 +670,10 @@ export async function buildVegetation(ctx, parent, helpers) {
         lastX = px; lastZ = pz; timer = 0;
         const loD = Math.min(ctx.quality.drawDistance || 1600, 2400);
         for (const s of sets) s.update(px, pz, hiD, loD);
+        cards.update(px, pz, Math.min(loD, 900), 0);
         if (bushes) bushes.update(px, pz, bushD, 0);
       }
+      if (cards.hi) cards.hi.visible = WU.uBare.value > 0.02;
       const w = env.weather;
       const target = w === 'rain' || w === 'snow' ? 1.8 : w === 'cloudy' ? 1.25 : 1.0;
       windU.value += (target - windU.value) * Math.min(1, dt * 0.5);

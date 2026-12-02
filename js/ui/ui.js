@@ -6,6 +6,7 @@ import { createHUD } from './hud.js';
 import { Minimap, FullMap } from './minimap.js';
 import { buildCampusModel, prerenderCampus } from './campusMap.js';
 import { buildDestinationsBoard } from './destinations.js';
+import { setSearchData } from './search.js';
 import { buildConditions } from './conditions.js';
 import { CLOSE_ICON } from './icons.js';
 import { createControlsCard, createHintStrip } from './guides.js';
@@ -49,6 +50,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       setOverlay(null);
     },
     onHover: sfxHover,
+    onGo: () => { sfx('click'); setOverlay(null); },
   });
   const destShell = overlayShell({ cls: 'pu-ovl-dest', plat: '5', title: 'Destinations', sub: 'FAST TRAVEL · CHOOSE A PLATFORM', body: destBoard.el, onClose: () => setOverlay(null) });
   const cond = buildConditions(settings);
@@ -76,6 +78,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
     }
   }
   function setData(d) {
+    try { setSearchData(d); } catch (e) { console.warn('[search]', e); }
     if (!d || d === campusData) return;
     campusData = d; model = null; pre = null;
     // build when the main thread is idle (or on first need)
@@ -97,7 +100,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
   settings.onChange?.((k, v) => {
     if (k === 'camera') firstPerson = v === 'first';
     applySettings();
-    if (k === 'weather' || k === 'timeMode' || k === 'fixedHour' || k === 'timeSpeed') cond.sync();
+    if (k === 'weather' || k === 'season' || k === 'timeMode' || k === 'fixedHour' || k === 'timeSpeed') cond.sync();
   });
   applySettings();
   hud.setGadget({ active: 'walk', fuel: 1, flying: false });

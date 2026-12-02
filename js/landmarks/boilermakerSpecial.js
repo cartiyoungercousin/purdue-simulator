@@ -1,5 +1,7 @@
 // The Boilermaker Special — Purdue's official mascot: a black-and-gold replica steam locomotive built on a
-// truck chassis (rubber tyres). createBoilermakerSpecial() is also used for the gold collectible trains.
+// truck chassis (rubber tyres). Matched to a photo of the Boilermaker Special VII: gold "7" plate on the
+// smokebox door, big gold-spoked wheels, twin round lamps low on the front beam, gold canopy fascia.
+// createBoilermakerSpecial() is also used for the gold collectible trains. build() uses a far LOD.
 import * as THREE from 'three';
 import { Merger, mat, lathe, canvasTex, PAL, makeNightList, addWeather } from './_sharedA.js';
 
@@ -35,10 +37,21 @@ function textAtlas() {
     g.fillStyle = '#cfb991'; g.beginPath(); g.arc(1152, 256, 124, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#111'; g.beginPath(); g.arc(1152, 256, 108, 0, Math.PI * 2); g.fill();
     txt('P', 1152, 262, 150, 200, 'Georgia, serif');
-    // D: 1869 plate (1280,128)-(1536,384)
+    // D: "7" number plate (1280,128)-(1536,384)
     g.fillStyle = '#cfb991'; g.beginPath(); g.arc(1408, 256, 124, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#141414'; g.beginPath(); g.arc(1408, 256, 110, 0, Math.PI * 2); g.fill();
-    txt('1869', 1408, 262, 70, 200, 'Georgia, serif');
+    txt('7', 1408, 266, 170, 200, 'Georgia, serif');
+    // F: gold spoked wheel (1536,128)-(1792,384), transparent between the spokes
+    const wc = 1664, wcy = 256;
+    g.strokeStyle = '#cfb991'; g.lineWidth = 22; g.beginPath(); g.arc(wc, wcy, 104, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#a5874d'; g.lineWidth = 4; g.beginPath(); g.arc(wc, wcy, 92, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#d8c28f'; g.lineWidth = 11;
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      g.beginPath(); g.moveTo(wc + Math.cos(a) * 24, wcy + Math.sin(a) * 24); g.lineTo(wc + Math.cos(a) * 96, wcy + Math.sin(a) * 96); g.stroke();
+    }
+    g.fillStyle = '#cfb991'; g.beginPath(); g.arc(wc, wcy, 30, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#7d6436'; g.beginPath(); g.arc(wc, wcy, 10, 0, Math.PI * 2); g.fill();
     // E: PURDUE UNIVERSITY (0,384)-(2048,512)
     txt('PURDUE UNIVERSITY', 1024, 450, 100, 1900);
   }, { repeat: false });
@@ -67,7 +80,7 @@ function getMats() {
 }
 
 // atlas regions in canvas pixels [x0, y0, x1, y1]
-const REG = { A: [0, 0, 2048, 128], B: [0, 128, 1024, 384], C: [1024, 128, 1280, 384], D: [1280, 128, 1536, 384], E: [0, 384, 2048, 512] };
+const REG = { A: [0, 0, 2048, 128], B: [0, 128, 1024, 384], C: [1024, 128, 1280, 384], D: [1280, 128, 1536, 384], E: [0, 384, 2048, 512], F: [1536, 128, 1792, 384] };
 function regionUV(geo, r) {
   const uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
@@ -91,10 +104,10 @@ const alongZ = (g) => g.rotateX(Math.PI / 2);    // axis y -> +z
 // ---------------------------------------------------------------- high detail
 function buildHigh(M) {
   // chassis + running gear
-  for (const z of [-0.55, 0.55]) M.box('steel', 9.8, 0.3, 0.16, -0.4, 0.86, z, 0, 1);
-  M.box('steel', 0.2, 0.3, 1.3, 4.5, 0.86, 0, 0, 1);
+  for (const z of [-0.55, 0.55]) M.box('black', 9.8, 0.3, 0.16, -0.4, 0.86, z, 0, 1);
+  M.box('black', 0.2, 0.3, 1.3, 4.5, 0.86, 0, 0, 1);
   // tyres: front singles at x 3.3, rear duals at -2.3 / -3.7
-  const tire = lathe([0.3, -0.13, 0.46, -0.13, 0.5, -0.11, TIRE_R, -0.06, TIRE_R, 0.06, 0.5, 0.11, 0.46, 0.13, 0.3, 0.13], 28);
+  const tire = lathe([0.3, -0.13, 0.46, -0.13, 0.5, -0.11, TIRE_R, -0.06, TIRE_R, 0.06, 0.5, 0.11, 0.46, 0.13, 0.3, 0.13], 18);
   const wheels = [];
   for (const s of [-1, 1]) {
     wheels.push([3.3, s * 1.1, s]);
@@ -102,14 +115,12 @@ function buildHigh(M) {
   }
   for (const [x, z, outer] of wheels) {
     M.add('rubber', alongZ(tire.clone()), mat(x, TIRE_R, z), 'keep');
-    M.add('steel', alongZ(new THREE.CylinderGeometry(0.31, 0.31, 0.22, 20)), mat(x, TIRE_R, z), 'keep');
+    M.add('black', alongZ(new THREE.CylinderGeometry(0.31, 0.31, 0.22, 12)), mat(x, TIRE_R, z), 'keep');
     if (outer) {
       const zo = z + outer * 0.135;
-      M.add('gold', alongZ(lathe([0.001, 0.0, 0.3, 0, 0.3, 0.02, 0.24, 0.04, 0.12, 0.05, 0.08, 0.09, 0.001, 0.1], 24)).rotateY(outer > 0 ? 0 : Math.PI), mat(x, TIRE_R, zo), 'keep');
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        M.add('chrome', alongZ(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 6)), mat(x + Math.cos(a) * 0.18, TIRE_R + Math.sin(a) * 0.18, zo + outer * 0.04), 'keep');
-      }
+      // gold spoked wheel face (decal) + hub
+      M.add('decal', regionUV(new THREE.CircleGeometry(0.49, 20), REG.F).rotateY(outer > 0 ? 0 : Math.PI), mat(x, TIRE_R, zo + outer * 0.006), 'keep');
+      M.add('gold', alongZ(lathe([0.001, 0.0, 0.11, 0, 0.1, 0.05, 0.05, 0.09, 0.001, 0.1], 10)).rotateY(outer > 0 ? 0 : Math.PI), mat(x, TIRE_R, zo), 'keep');
     }
   }
   // steam cylinders, crossheads, main + side rods (gold)
@@ -118,15 +129,19 @@ function buildHigh(M) {
     M.add('black', alongX(new THREE.CylinderGeometry(0.26, 0.26, 0.9, 20)), mat(2.0, 0.78, z), 'keep');
     for (const x of [1.58, 2.42]) M.add('gold', alongX(new THREE.CylinderGeometry(0.275, 0.275, 0.05, 20)), mat(x, 0.78, z), 'keep');
     M.add('gold', alongX(new THREE.CylinderGeometry(0.04, 0.04, 0.9, 8)), mat(1.1, 0.78, s * 1.36), 'keep');
-    M.box('goldDark', 0.3, 0.16, 0.1, 0.62, 0.78, s * 1.38, 0, 1);
+    M.box('gold', 0.3, 0.16, 0.1, 0.62, 0.78, s * 1.38, 0, 1);
     const pinA = V(-2.3 + 0.2, TIRE_R + 0.12, s * 1.41), pinB = V(-3.7 + 0.2, TIRE_R + 0.12, s * 1.41);
     M.add('gold', rodGeo(V(0.62, 0.78, s * 1.41), pinA, 0.045), null, 'keep');
     M.add('gold', rodGeo(pinA, pinB, 0.04), null, 'keep');
-    for (const p of [pinA, pinB]) M.add('goldDark', alongZ(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 10)), mat(p.x, p.y, p.z + s * 0.03), 'keep');
+    for (const p of [pinA, pinB]) M.add('gold', alongZ(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 10)), mat(p.x, p.y, p.z + s * 0.03), 'keep');
   }
 
   // pilot (cowcatcher) + buffer beam
   M.box('black', 0.18, 0.42, 2.5, 4.62, 1.06, 0, 0, 1);
+  for (const s of [-1, 1]) {   // twin round lamps low on the front beam
+    M.add('lamp', new THREE.CircleGeometry(0.13, 14).rotateY(Math.PI / 2), mat(4.725, 1.07, s * 0.82), 'keep');
+    M.add('chrome', alongX(new THREE.TorusGeometry(0.14, 0.025, 5, 14).rotateX(Math.PI / 2)), mat(4.72, 1.07, s * 0.82), 'keep');
+  }
   M.box('gold', 0.02, 0.05, 2.5, 4.72, 1.24, 0, 0, 1);
   M.box('gold', 0.02, 0.05, 2.5, 4.72, 0.88, 0, 0, 1);
   M.box('chrome', 0.4, 0.16, 0.22, 4.85, 1.0, 0, 0, 1);        // coupler
@@ -204,7 +219,7 @@ function buildHigh(M) {
   roofG.translate(0, 0, -(cl + 0.5) / 2).rotateY(Math.PI / 2);
   M.add('black', roofG, mat(cx, CY1, 0), 'keep');
   for (const s of [-1, 1]) {
-    M.box('gold', cl + 0.5, 0.04, 0.03, cx, CY1 + 0.02, s * (RW - 0.01), 0, 1);
+    M.box('gold', cl + 0.5, 0.13, 0.03, cx, CY1 + 0.07, s * (RW - 0.01), 0, 1);   // gold canopy fascia
     const zf = s * (HALF_W + 0.006);
     for (const wx of [-2.72, -1.65]) {
       M.add('glass', new THREE.PlaneGeometry(0.62, 0.72).rotateY(s > 0 ? 0 : Math.PI), mat(wx, 2.82, zf), 'keep');
@@ -259,11 +274,11 @@ function buildLow(M, allGold) {
   M.add(B, new THREE.CylinderGeometry(0.34, 0.24, 1.1, 8, 1), mat(STACK_X, 3.4, 0), 'keep');
   M.add('gold', new THREE.SphereGeometry(0.4, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), mat(1.8, 2.8, 0), 'keep');
   M.add('gold', new THREE.ConeGeometry(1.2, 0.95, 4, 1).rotateY(Math.PI / 4).rotateZ(-Math.PI / 2).scale(1, 0.55, 1), mat(5.0, 0.6, 0), 'keep');
-  M.box('lamp', 0.42, 0.42, 0.42, 4.3, 3.25, 0, 0, 1);
+  M.box('gold', 0.42, 0.42, 0.42, 4.3, 3.25, 0, 0, 1);
   for (const x of [-0.85, 1.25, 3.1]) M.add('gold', alongX(new THREE.CylinderGeometry(BOILER_R + 0.03, BOILER_R + 0.03, 0.1, 12, 1, true)), mat(x, BOILER_Y, 0), 'keep');
   M.box('gold', 9.8, 0.06, 2.62, 0, 1.36, 0, 0, 1);
   for (const x of [3.3, -2.3, -3.7]) for (const s of [-1, 1]) {
-    M.add('rubber', alongZ(new THREE.CylinderGeometry(TIRE_R, TIRE_R, 0.3, 10, 1)), mat(x, TIRE_R, s * 1.08), 'keep');
+    M.add(B, alongZ(new THREE.CylinderGeometry(TIRE_R, TIRE_R, 0.3, 10, 1)), mat(x, TIRE_R, s * 1.08), 'keep');
     M.add('gold', alongZ(new THREE.CylinderGeometry(0.3, 0.3, 0.32, 8, 1)), mat(x, TIRE_R, s * 1.08), 'keep');
   }
 }
@@ -352,7 +367,12 @@ export function build(ctx) {
   // Parked on the paved walk between Stewart Center and the Purdue Memorial Union, nose to the north.
   const spot = { x: 188.0, z: 218.0, rotY: Math.PI / 2 };
   void L;
-  const train = createBoilermakerSpecial({ scale: 1, detail: 'high' });
+  const high = createBoilermakerSpecial({ scale: 1, detail: 'high' });
+  const train = new THREE.LOD();
+  train.name = 'boilermakerSpecialLOD';
+  train.addLevel(high, 0);
+  train.addLevel(createBoilermakerSpecial({ scale: 1, detail: 'low', allGold: false }), 140);
+  train.userData.stackTop = high.userData.stackTop;
   train.position.set(spot.x, 0, spot.z);
   train.rotation.y = spot.rotY;
   const mats = getMats();
@@ -371,7 +391,7 @@ export function build(ctx) {
 
   const smoke = createSmoke(ctx, train.userData.stackTop);
   smoke.points.renderOrder = 3;
-  train.add(smoke.points);
+  high.add(smoke.points);
 
   // collider + label + whistle interaction
   ctx.collide.addBox(spot.x, spot.z, LEN + 0.3, 2.75, spot.rotY, 0, 4.1);

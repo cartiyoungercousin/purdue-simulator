@@ -21,6 +21,14 @@
     #osm-credit { position: fixed; right: 6px; bottom: 3px; z-index: 50; font: 9px/1.2 ui-monospace, Menlo, Consolas, monospace;
       color: rgba(207,185,145,0.55); text-decoration: none; letter-spacing: 0.04em; }
     #osm-credit:hover { color: #CFB991; }
+    #resume { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; cursor: pointer;
+      background: radial-gradient(ellipse at center, rgba(8,8,9,0.1), rgba(8,8,9,0.4)); opacity: 0; visibility: hidden;
+      transition: opacity .25s ease, visibility 0s linear .25s; }
+    #resume.on { opacity: 1; visibility: visible; transition: opacity .25s ease, visibility 0s; }
+    #resume .pill { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 26px; border-radius: 14px;
+      background: rgba(12,12,13,0.72); border: 1px solid rgba(207,185,145,0.35); backdrop-filter: blur(6px);
+      color: #f3ead8; font: 600 17px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif; letter-spacing: .02em; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+    #resume .pill small { font: 12px/1.3 ui-monospace, Menlo, Consolas, monospace; color: rgba(207,185,145,0.85); font-weight: 400; }
   </style>
   <script type="importmap">
   {
@@ -35,6 +43,7 @@
   <div id="game"></div>
   <div id="fade"></div>
   <div id="ui"></div>
+  <div id="resume" role="button" aria-label="Click to continue"><div class="pill">Click anywhere to continue<small>or press any key · Esc for the menu</small></div></div>
   <div id="fatal"></div>
   <a id="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
   <noscript><p style="color:#CFB991;font-family:monospace;padding:2rem">Purdue Simulator needs JavaScript and WebGL.</p></noscript>

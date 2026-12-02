@@ -77,6 +77,8 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
   widgets.push(wx);
   const speed = segmented('pu-speed', [{ value: '1', label: '1×' }, { value: '60', label: '60×' }, { value: '600', label: '600×' }], () => g('timeSpeed') ?? 1, (v) => settings.set('timeSpeed', Number(v)));
   widgets.push(speed);
+  const season = segmented('pu-season', [{ value: 'live', label: 'Live' }, { value: 'spring', label: 'Spring' }, { value: 'summer', label: 'Summer' }, { value: 'autumn', label: 'Autumn' }, { value: 'winter', label: 'Winter' }], () => g('season') ?? 'live', (v) => settings.set('season', v));
+  widgets.push(season);
 
   const body = h('div', { class: 'pu-settings' },
     h('div', { class: 'pu-col' },
@@ -89,7 +91,7 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
         add(toggle('Invert Y axis', 'Push forward to look down', () => g('invertY'), st('invertY'))))),
     h('div', { class: 'pu-col' },
       section('Time of day', field('Clock', timeSeg.el), h('div', { class: 'pu-hour-wrap' }, hour.el, liveNote), field('Time-lapse speed', speed.el)),
-      section('Weather', field('Conditions', wx.el)),
+      section('Weather', field('Conditions', wx.el), field('Season', season.el)),
       section('Interface',
         add(toggle('Minimap', 'Bottom-left site plan', () => g('showMinimap'), st('showMinimap'))),
         add(toggle('Building labels', 'Names fade in as you approach', () => g('showLabels'), st('showLabels'))),

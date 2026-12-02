@@ -72,10 +72,10 @@ export function buildHorizon(ctx, parent, groundMats) {
     if (n0 < 0) { const ix = g.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } g.computeVertexNormals(); }
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
     patch(m, {
-      key: 'world-hills-v1', world: true, clouds: true,
+      key: 'world-hills-v2', world: true, clouds: true, season: true,
       uniforms: { uSnow: ctx.uniforms.uSnow },
       fragmentPars: 'uniform float uSnow;',
-      frag: { lights_physical_fragment: { before: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.9, 0.94), uSnow * 0.9);' } },
+      frag: { lights_physical_fragment: { before: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))) * vec3(1.25, 1.1, 0.75), uSeasonV.w * 0.6); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.9, 0.94), uSnow * 0.9);' } },
     });
     const mesh = new THREE.Mesh(g, m);
     mesh.matrixAutoUpdate = false;
@@ -129,10 +129,10 @@ export function buildHorizon(ctx, parent, groundMats) {
     tg.computeBoundingSphere();
     const tm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
     patch(tm, {
-      key: 'world-treeline-v1', world: true, clouds: true,
+      key: 'world-treeline-v2', world: true, clouds: true, season: true,
       uniforms: { uSnow: ctx.uniforms.uSnow },
       fragmentPars: 'uniform float uSnow;',
-      frag: { lights_physical_fragment: { before: '{ vec3 wn_ = inverseTransformDirection(normal, viewMatrix); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.88, 0.92), uSnow * 0.7 * smoothstep(0.4, 0.9, wn_.y)); }' } },
+      frag: { lights_physical_fragment: { before: '{ float l_ = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l_) * vec3(1.15, 1.0, 0.88), (1.0 - uSeasonV.x) * 0.75); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l_) * vec3(1.7, 1.05, 0.45), uSeasonV.y * uSeasonV.x * 0.6); } { vec3 wn_ = inverseTransformDirection(normal, viewMatrix); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.88, 0.92), uSnow * 0.7 * smoothstep(0.4, 0.9, wn_.y)); }' } },
     });
     const tmesh = new THREE.Mesh(tg, tm);
     tmesh.matrixAutoUpdate = false;

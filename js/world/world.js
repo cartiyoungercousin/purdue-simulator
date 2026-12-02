@@ -10,7 +10,9 @@ import { buildLife } from './life.js';
 import { buildNature } from './nature.js';
 import { buildHorizon } from './horizon.js';
 import { buildSignals } from './signals.js';
+import { buildDetail } from './detail.js';
 import { initWorldUniforms, updateWorldUniforms } from './shaders.js';
+import { initSeasons } from './seasons.js';
 import { Grid, LodRegistry, pointInPoly, segDist2, yieldFrame } from './util.js';
 
 const VEH = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'service', 'primary_link', 'secondary_link', 'tertiary_link', 'track']);
@@ -50,6 +52,7 @@ export async function buildWorld(ctx) {
   await yieldFrame();
   const tex = getTextures(ctx);
   initWorldUniforms(ctx, tex);
+  const seasons = initSeasons(ctx);
   ctx.progress(0.08, 'Surveying the ground');
   await yieldFrame();
 
@@ -96,6 +99,7 @@ export async function buildWorld(ctx) {
   const life = buildLife(sub(0.97, 0.99), root, helpers);
   const nature = buildNature(ctx, root, helpers);
   const signals = buildSignals(ctx, root, helpers);
+  const detailW = buildDetail(ctx, root, helpers);
   root.updateMatrixWorld(true);
 
   const env0 = ctx.env || { player: new THREE.Vector3(), night: 0 };
@@ -103,17 +107,20 @@ export async function buildWorld(ctx) {
   props.update(0, env0);
   life.update(0, env0, true);
   nature.update(0, env0, true);
+  detailW.update(0, env0, true);
   lod.update(env0.player ? env0.player.x : 0, env0.player ? env0.player.z : 0, ctx.quality.drawDistance || 1600);
   ctx.progress(1, 'World ready');
-  if (typeof console !== 'undefined') console.info(`[world] built in ${Math.round(performance.now() - t0)} ms: ${veg.count} trees, ${veg.bushCount} shrubs, ${props.lamps} lamps, ${life.cars} cars, ${life.bikes} bikes, ${life.people} people, ${life.doors} doors, ${nature.grass} grass tufts, ${nature.leaves} leaves, ${nature.birds} birds, ${signals.junctions} signalised junctions (${signals.heads} heads, ${signals.signs} name signs, State/Grant paint: ${signals.stateGrant})`);
+  if (typeof console !== 'undefined') console.info(`[world] built in ${Math.round(performance.now() - t0)} ms: ${veg.count} trees, ${veg.bushCount} shrubs, ${props.lamps} lamps, ${life.cars} cars, ${life.bikes} bikes, ${life.people} people, ${life.doors} doors, ${nature.grass} grass tufts, ${nature.leaves} leaves, ${nature.birds} birds, ${signals.junctions} signalised junctions (${signals.heads} heads, ${signals.signs} name signs, State/Grant paint: ${signals.stateGrant}); detail ${JSON.stringify(detailW.stats)}`);
 
   let lodTimer = 0;
   return {
     group: root,
     update(dt, env) {
       updateWorldUniforms(env);
+      seasons.update(dt);
       veg.update(dt, env);
       nature.update(dt, env);
+      detailW.update(dt, env);
       props.update(dt, env);
       life.update(dt, env);
       lodTimer += dt;

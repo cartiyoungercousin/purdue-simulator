@@ -1,15 +1,15 @@
-// Ross–Ade Stadium — walk-in football stadium fitted to OSM (Rohrman Field pitch polygon + stand pieces).
-// Local frame: x = along the field toward the NORTH end zone, z = across toward the EAST stands, y up.
-//  * horseshoe bowl (west + east stands joined by the curved north end) with ~49 rows of concrete steps,
-//    black/gold seat sections with radial aisles, an LED ribbon fascia on the cross-aisle, exterior frame
-//  * south end-zone stand, video scoreboard behind it, open corners (walk-in gaps) + a north tunnel
-//  * west press-box tower (glass club/suite/press levels) over the OSM west building
-//  * natural grass field (CanvasTexture): mowing stripes, yard lines, hashes, numbers, motion-P at midfield,
-//    black end zones with PURDUE / BOILERMAKERS, goal posts, benches, 4 floodlight masts (emissive at night)
+// Ross-Ade Stadium - walk-in football stadium fitted to OSM (Rohrman Field pitch polygon + stand pieces), matched
+// to Commons photos. Local frame: x = along the field toward the NORTH end zone, z = across toward the EAST stands.
+//  * horseshoe bowl: khaki lower bowl / aluminium upper bowl seat rows with radial aisles, LED ribbon on the cross-
+//    aisle, exposed dark steel frame behind, black "ROHRMAN FIELD / ROSS-ADE STADIUM" rim band with P logos
+//  * south end-zone stand, big black video board (PURDUE) behind it, open corners (walk-in gaps) + a north tunnel
+//  * west press box: tall white block, four glass bands, "PURDUE UNIVERSITY" / "ROSS-ADE STADIUM" signs, light bar
+//  * natural grass field (CanvasTexture): mowing stripes, yard lines, hashes, numbers, motion P at midfield, green end
+//    zones with PURDUE / BOILERMAKERS, goal posts, benches; east-side light rack (emissive + light cones at night)
 import {
   THREE, getMats, Bucket, toLocal, toWorld, cleanPoly, orientOut, wallsGeo, capGeo, bandGeos, parapetGeos, frameM,
   boxGeo, cylGeo, xform, polyFace, geoFrom, customTex, nightMat, updateNight, label, beamGeo, facadeWindows, rng, PURDUE_GOLD,
-  weatherize, nightOpacity,
+  weatherize, nightOpacity, lodify, stripAlong,
 } from './_sharedB.js';
 
 // ------------------------------------------------------------------ textures
@@ -23,15 +23,15 @@ function fieldTexture() {
     for (let i = 0; i < 26000; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '20,60,15' : '120,170,80'},${0.12 * rnd()})`; g.fillRect(rnd() * W, rnd() * H, 2, 2); }
     g.setTransform(sx, 0, 0, sy, 0, 0);
     // end zones (black) with lettering
-    g.fillStyle = '#121212'; g.fillRect(0, 0, 10, 53.34); g.fillRect(110, 0, 10, 53.34);
+    g.fillStyle = 'rgba(20,40,10,0.18)'; g.fillRect(0, 0, 10, 53.34); g.fillRect(110, 0, 10, 53.34);
     const text = (t, x, y, h, rot, fill, stroke, font = '"Arial Black", Impact, sans-serif', spacing = 0) => {
       g.save(); g.translate(x, y); g.rotate(rot); g.scale(h / 100, h / 100); g.font = `900 100px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle';
       try { g.letterSpacing = spacing + 'px'; } catch { /* */ }
       if (stroke) { g.strokeStyle = stroke; g.lineWidth = 9; g.lineJoin = 'round'; g.strokeText(t, 0, 0); }
       g.fillStyle = fill; g.fillText(t, 0, 0); g.restore();
     };
-    text('PURDUE', 115, 26.67, 6.2, Math.PI / 2, PURDUE_GOLD, '#ffffff', undefined, 18);
-    text('BOILERMAKERS', 5, 26.67, 4.6, -Math.PI / 2, PURDUE_GOLD, '#ffffff', undefined, 6);
+    text('PURDUE', 115, 26.67, 6.2, Math.PI / 2, PURDUE_GOLD, '#111111', undefined, 18);
+    text('BOILERMAKERS', 5, 26.67, 4.6, -Math.PI / 2, PURDUE_GOLD, '#111111', undefined, 6);
     // lines
     g.fillStyle = '#ffffff';
     const lw = 0.13;
@@ -100,8 +100,8 @@ function scoreboardTexture() {
     g.fillStyle = '#050505'; g.beginPath(); g.arc(14, -24, 13, 0, Math.PI * 2); g.fill(); g.restore();
     // score line
     g.fillStyle = '#151515'; g.fillRect(8, h * 0.66, w - 16, h * 0.32);
-    g.font = '900 44px "Arial Black", sans-serif'; g.fillStyle = PURDUE_GOLD; g.fillText('PURDUE', w * 0.16, h * 0.74); g.fillText('GUEST', w * 0.84, h * 0.74);
-    g.fillStyle = '#ffb000'; g.font = '900 80px "Courier New", monospace'; g.fillText('28', w * 0.16, h * 0.89); g.fillText('14', w * 0.84, h * 0.89);
+    g.font = '900 44px "Arial Black", sans-serif'; g.fillStyle = PURDUE_GOLD; g.fillText('PURDUE', w * 0.16, h * 0.74); g.fillText('INDIANA', w * 0.84, h * 0.74);
+    g.fillStyle = '#ffb000'; g.font = '900 80px "Courier New", monospace'; g.fillText('44', w * 0.16, h * 0.89); g.fillText('3', w * 0.84, h * 0.89);
     g.fillStyle = '#ff3b2f'; g.font = '900 64px "Courier New", monospace'; g.fillText('4TH  2:00', w * 0.5, h * 0.8);
     g.fillStyle = '#ffffff'; g.font = '700 30px Arial, sans-serif'; g.fillText('1ST & 10   BALL ON P 35', w * 0.5, h * 0.93);
   });
@@ -175,7 +175,7 @@ export function build(ctx, lm) {
   aisles.sort((p, q) => p - q);
   const AW = 0.65;
   const samp = new Set([0, Lstr, Lstr + Lcur, Ltot, sigT - TW, sigT + TW, sigT - TWB, sigT + TWB]);
-  for (let s = 0; s < Lstr; s += 6) { samp.add(s); samp.add(Ltot - s); }
+  for (let s = 0; s < Lstr; s += 9) { samp.add(s); samp.add(Ltot - s); }
   for (let k = 0; k <= 36; k++) samp.add(Lstr + (k / 36) * Lcur);
   for (const a of aisles) { samp.add(a - AW); samp.add(a + AW); }
   const S = [...samp].filter((s) => s >= 0 && s <= Ltot).sort((p, q) => p - q).filter((s, i, arr) => i === 0 || s - arr[i - 1] > 0.05);
@@ -185,6 +185,7 @@ export function build(ctx, lm) {
 
   // ---- steps, seats, walls
   const steps = new Raw(), seats = new Raw(true), ribbon = new Raw(), black = new Raw(), outer = new Raw(), brickR = new Raw();
+  const KHK = new THREE.Color('#bba87a').convertSRGBToLinear(), KHK2 = new THREE.Color('#ad9a6c').convertSRGBToLinear(), ALU = new THREE.Color('#b8bcc0').convertSRGBToLinear(), ALU2 = new THREE.Color('#a8acb1').convertSRGBToLinear();
   const GOLD = new THREE.Color(PURDUE_GOLD).convertSRGBToLinear(), BLK = new THREE.Color('#1e1e1e').convertSRGBToLinear(), GRY = new THREE.Color('#5b5b5b').convertSRGBToLinear();
   let uRib = 0;
   for (let i = 0; i < S.length - 1; i++) {
@@ -210,14 +211,13 @@ export function build(ctx, lm) {
       }
       // seats (not in aisles)
       if (R.seat && !aisle) {
-        const col = (R.lower ? (sec % 4 === 1 ? GOLD : BLK) : (r >= 47 ? GOLD : (sec % 2 ? BLK : GRY))).toArray();
+        const col = (R.lower ? (sec % 2 ? KHK : KHK2) : (sec % 2 ? ALU : ALU2)).toArray();
         const ds = R.d0 + 0.2, dp = R.d1 - 0.2, yS = R.y + 0.42, yB = R.y + 0.82;
         const p0 = P3(s0, ds, R.y), p1 = P3(s1, ds, R.y); const Ls = Math.hypot(...sub(p1, p0)) / 0.5;
         oq(seats, p0, p1, P3(s1, ds, yS), P3(s0, ds, yS), inward, [[0, 0], [Ls, 0], [Ls, 0.33], [0, 0.33]], col);
         oq(seats, P3(s0, ds, yS), P3(s1, ds, yS), P3(s1, dp, yS), P3(s0, dp, yS), [0, 1, 0], [[0, 0.33], [Ls, 0.33], [Ls, 0.55], [0, 0.55]], col);
         oq(seats, P3(s0, dp, yS), P3(s1, dp, yS), P3(s1, dp, yB), P3(s0, dp, yB), inward, [[0, 0.55], [Ls, 0.55], [Ls, 1], [0, 1]], col);
         oq(seats, P3(s0, dp, yB), P3(s1, dp, yB), P3(s1, dp + 0.07, yB), P3(s0, dp + 0.07, yB), [0, 1, 0], [[0, 0.97], [Ls, 0.97], [Ls, 1], [0, 1]], col); // backrest ridge
-        oq(seats, P3(s0, dp + 0.07, R.y + 0.3), P3(s1, dp + 0.07, R.y + 0.3), P3(s1, dp + 0.07, yB), P3(s0, dp + 0.07, yB), [nx, 0, nz], [[0, 0.6], [Ls, 0.6], [Ls, 0.95], [0, 0.95]], col);
       }
     }
     uRib += Math.hypot(...sub(P3(s1, rows[25].d0, 0), P3(s0, rows[25].d0, 0)));
@@ -242,7 +242,8 @@ export function build(ctx, lm) {
   // exterior frame columns + concourse bands around the bowl
   for (let s = 3; s < Ltot; s += 9) {
     const [x, z, nx, nz] = bowl(s, D + 0.45); const m = frameM(x, 0, z, nx, nz);
-    b.add('concreteLight', xform(boxGeo(1.1, YRAIL + 0.3, 0.9), 0, (YRAIL + 0.3) / 2, 0), m);
+    b.add('metalDark', xform(boxGeo(0.7, YRAIL + 0.3, 0.7), 0, (YRAIL + 0.3) / 2, 0), m);
+    b.add('metalDark', beamGeo([0, 0.4, 0.2], [0, YRAIL - 3.6, -4.5], 0.4, 0.5), m);
   }
   // cross-aisle railing on the walkway (front edge)
   // (thin metal rail following the walkway at d = rows[25].d0 + 0.1)
@@ -280,13 +281,12 @@ export function build(ctx, lm) {
       const edges = [zl(R.d0) + 0.6, ...zcuts.flatMap((z) => [z - 0.65, z + 0.65]), zr(R.d0) - 0.6];
       for (let k = 0; k + 1 < edges.length; k += 2) {
         const za = edges[k], zb = edges[k + 1]; if (zb - za < 0.6) continue;
-        const nsec = edges.length / 2, mid = Math.floor(nsec / 2); const col = ((k / 2) === mid || r >= srows.length - 2 ? GOLD : BLK).toArray();
+        const col = (r < srows.length - 10 ? ((k / 2) % 2 ? KHK : KHK2) : ALU).toArray();
         const ds = sx(R.d0 + 0.2), dp = sx(R.d1 - 0.2), yS = R.y + 0.42, yB = R.y + 0.82, Ls = (zb - za) / 0.5;
         oq(seats, [ds, R.y, za], [ds, R.y, zb], [ds, yS, zb], [ds, yS, za], inward, [[0, 0], [Ls, 0], [Ls, 0.33], [0, 0.33]], col);
         oq(seats, [ds, yS, za], [ds, yS, zb], [dp, yS, zb], [dp, yS, za], [0, 1, 0], [[0, 0.33], [Ls, 0.33], [Ls, 0.55], [0, 0.55]], col);
         oq(seats, [dp, yS, za], [dp, yS, zb], [dp, yB, zb], [dp, yB, za], inward, [[0, 0.55], [Ls, 0.55], [Ls, 1], [0, 1]], col);
         oq(seats, [dp, yB, za], [dp, yB, zb], [dp - 0.07, yB, zb], [dp - 0.07, yB, za], [0, 1, 0], [[0, 0.97], [Ls, 0.97], [Ls, 1], [0, 1]], col);
-        oq(seats, [dp - 0.07, R.y + 0.3, za], [dp - 0.07, R.y + 0.3, zb], [dp - 0.07, yB, zb], [dp - 0.07, yB, za], [-1, 0, 0], [[0, 0.6], [Ls, 0.6], [Ls, 0.95], [0, 0.95]], col);
       }
     }
     // top platform, rail, back wall, side walls
@@ -313,8 +313,27 @@ export function build(ctx, lm) {
   const rib = ribbonTexture();
   M.rossRibbon = nightMat(new THREE.MeshStandardMaterial({ map: rib, emissiveMap: rib, emissive: new THREE.Color('#ffffff'), roughness: 0.4 }), 0.7, 1.4);
   const addRaw = (R, mat, cast = true) => { const m = new THREE.Mesh(R.geo(), mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); return m; };
-  addRaw(steps, stepsMat); addRaw(seats, M.rossSeats, false); addRaw(ribbon, M.rossRibbon, false);
-  addRaw(black, M.black); addRaw(outer, M.concrete); addRaw(brickR, M.brickDark);
+  M.rossBackWall = M.rossBackWall || weatherize(ctx, new THREE.MeshStandardMaterial({ map: M.concrete.map, color: '#8d8f92', roughness: 0.9 }), { wash: 0.3 });
+  const stepsMesh = addRaw(steps, stepsMat), seatsMesh = addRaw(seats, M.rossSeats, false); addRaw(ribbon, M.rossRibbon, false);
+  const blackMesh = addRaw(black, M.black), outerMesh = addRaw(outer, M.rossBackWall); addRaw(brickR, M.brickDark);
+  const fb = new Raw();
+  for (let i = 0; i < S.length - 1; i += 2) { const s0 = S[i], s1 = S[Math.min(i + 2, S.length - 1)]; oq(fb, P3(s0, 0, FW), P3(s1, 0, FW), P3(s1, D, YTOP), P3(s0, D, YTOP), [0, 1, 0]); }
+  oq(fb, [SS.x0, SS.fw, zl(0)], [SS.x0, SS.fw, zr(0)], [sx(SD), SYT, zr(SD)], [sx(SD), SYT, zl(SD)], [1, 1, 0]);
+  M.rossFarBowl = M.rossFarBowl || new THREE.MeshStandardMaterial({ color: '#a9a38c', roughness: 0.85 });
+  const farBowl = new THREE.Mesh(fb.geo(), M.rossFarBowl); farBowl.name = 'rossFarBowl'; farBowl.castShadow = true;
+  {
+    const rim = customTex('rossAdeRim', 2048, 128, (g, w, h) => {
+      g.fillStyle = '#0c0c0c'; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = PURDUE_GOLD; g.font = '900 34px "Arial Black", sans-serif'; try { g.letterSpacing = '8px'; } catch { /* */ } g.fillText('ROHRMAN FIELD', w / 2, h * 0.26);
+      g.font = '900 66px "Arial Black", sans-serif'; g.fillText('ROSS–ADE STADIUM', w / 2, h * 0.66);
+      for (const x of [w * 0.12, w * 0.88]) { g.save(); g.translate(x, h / 2); g.transform(1, 0, -0.28, 1, 0, 0); g.scale(0.7, 0.7); g.fillStyle = PURDUE_GOLD; g.beginPath(); g.moveTo(-40, 60); g.lineTo(-40, -60); g.lineTo(18, -60); g.arc(18, -24, 36, -Math.PI / 2, Math.PI / 2); g.lineTo(-6, 12); g.lineTo(-6, 60); g.closePath(); g.fill(); g.fillStyle = '#0c0c0c'; g.beginPath(); g.arc(14, -24, 13, 0, Math.PI * 2); g.fill(); g.restore(); }
+    });
+    M.rossRim = M.rossRim || weatherize(ctx, nightMat(new THREE.MeshStandardMaterial({ map: rim, emissiveMap: rim, emissive: new THREE.Color('#ffffff'), roughness: 0.5 }), 0.05, 0.9), { snow: 0, wet: 0.5 });
+    const Q = S.map((sg) => bowl(sg, D + 0.08)).map(([x, z]) => [x, z]).reverse();
+    const g = stripAlong(Q, YRAIL - 3.4, YRAIL - 0.1, 0); const uv = g.attributes.uv; let Lq = 0; for (let i = 0; i < Q.length - 1; i++) Lq += Math.hypot(Q[i + 1][0] - Q[i][0], Q[i + 1][1] - Q[i][1]);
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * Lq / 75);
+    b.add('rossRim', g);
+  }
   // gold stripe on top of the front wall (bowl)
   {
     const keep = S.filter((s) => !(s > sigT - TW + 1e-6 && s < sigT + TW - 1e-6));
@@ -376,7 +395,7 @@ export function build(ctx, lm) {
     const Lp = W2L(bd.p); const bb = Lp.reduce((acc, [x, z]) => ({ zmin: Math.min(acc.zmin, z), zmax: Math.max(acc.zmax, z) }), { zmin: Infinity, zmax: -Infinity });
     if (bb.zmax < -70 && bb.zmin < -90) pressBase = { P: orientOut(cleanPoly(Lp)), h: bd.h || 18.3, flat: bd.p };
   }
-  const PBX0 = -46, PBX1 = 44, PZ0 = -100, PZ1 = -60, PY0 = 22.0;
+  const PBX0 = -46, PBX1 = 44, PZ0 = -100, PZ1 = -60, PY0 = 22.0; let PRESS_TOP = 42;
   {
     if (pressBase) {
       const Q = pressBase.P, hb = pressBase.h;
@@ -391,26 +410,34 @@ export function build(ctx, lm) {
       b.box('concreteLight', x, PY0 / 2, -98.5, 1.4, PY0, 1.4);
       b.add('metalDark', beamGeo([x, 15.5, -80.3], [x, PY0, -63], 0.5, 0.7));
     }
-    // levels: club (glass), suites (glass, set back), press (glass, slanted) + slabs
-    const lv = [[PY0, 4.8, -60], [PY0 + 4.8, 4.6, -61.2], [PY0 + 9.4, 4.4, -59.6]];
-    b.box('white', (PBX0 + PBX1) / 2, PY0 - 0.35, (PZ0 + PZ1) / 2, PBX1 - PBX0 + 1, 0.7, PZ1 - PZ0 + 1); // soffit slab
-    for (const [y, h, zf] of lv) {
-      const len = PBX1 - PBX0;
-      const g = new THREE.PlaneGeometry(len, h - 0.5); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * len / 3.2, uv.getY(i) * (h - 0.5) / 4.6);
-      b.add('curtainLit', xform(g, (PBX0 + PBX1) / 2, y + 0.25 + (h - 0.5) / 2, zf, 0, zf > -60 ? -0.12 : 0));
-      b.box('silver', (PBX0 + PBX1) / 2, y + h - 0.12, zf - 0.2, len + 0.6, 0.35, 1.2);
-      b.box('concreteLight', (PBX0 + PBX1) / 2, y + h / 2, (PZ0 + zf) / 2 - 0.4, len, h, zf - PZ0 - 1.0); // enclosed volume behind the glass
-      for (let x = PBX0; x <= PBX1 + 0.01; x += 3.2) b.box('metalDark', x, y + h / 2, zf + 0.06, 0.12, h, 0.12);
+    // four storeys: glass bands between white panel bands (photo "Ross-Ade stadium.jpg"), signage band on top
+    const len = PBX1 - PBX0, cx = (PBX0 + PBX1) / 2, zf = -60, LH = 4.4;
+    b.box('white', cx, PY0 - 0.35, (PZ0 + PZ1) / 2, len + 1, 0.7, PZ1 - PZ0 + 1); // soffit slab
+    b.box('concreteLight', cx, PY0 + 2 * LH, (PZ0 + zf) / 2 - 0.4, len, 4 * LH, zf - PZ0 - 1.0); // enclosed volume behind the glass
+    for (let k = 0; k < 4; k++) {
+      const y = PY0 + k * LH;
+      const g = new THREE.PlaneGeometry(len, 2.8); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * len / 3.2, uv.getY(i) * 2.8 / 4.6);
+      b.add('curtainLit', xform(g, cx, y + 0.2 + 1.4, zf));
+      b.box('white', cx, y + 3.0 + 0.7, zf + 0.05, len + 0.4, 1.4, 0.4);
+      for (let x = PBX0; x <= PBX1 + 0.01; x += 3.2) b.box('metalDark', x, y + 1.6, zf + 0.06, 0.12, 2.8, 0.12);
     }
-    const PYT = PY0 + 13.8;
-    b.box('white', (PBX0 + PBX1) / 2, PYT + 0.5, (PZ0 + PZ1) / 2 + 1, PBX1 - PBX0 + 3, 1.0, PZ1 - PZ0 + 4); // roof canopy
-    const sign = customTex('rossAdeFascia', 2048, 96, (g, w, h) => { g.fillStyle = '#0d0d0d'; g.fillRect(0, 0, w, h); g.fillStyle = PURDUE_GOLD; g.font = '900 74px "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; try { g.letterSpacing = '30px'; } catch { /* */ } g.fillText('ROSS–ADE STADIUM', w / 2, h / 2 + 3); }, { clamp: true });
+    const PYT = PY0 + 4 * LH + 2.6; PRESS_TOP = PYT;
+    b.box('white', cx, PYT - 1.3, (PZ0 + zf) / 2 - 0.2, len + 0.6, 2.6, zf - PZ0 - 0.4);
+    b.box('white', cx, PYT + 0.3, (PZ0 + PZ1) / 2 + 0.6, len + 1.6, 0.6, PZ1 - PZ0 + 2.4); // roof slab
+    const sign = customTex('rossAdeFascia2', 2048, 96, (g, w, h) => { g.fillStyle = '#0d0d0d'; g.fillRect(0, 0, w, h); g.fillStyle = '#e8e2cf'; g.font = 'italic 900 58px "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; try { g.letterSpacing = '8px'; } catch { /* */ } g.fillText('PURDUE UNIVERSITY', w / 4, h / 2 + 3); g.fillText('ROSS–ADE STADIUM', w * 0.75, h / 2 + 3); }, { clamp: true });
     M.rossFascia = nightMat(new THREE.MeshStandardMaterial({ map: sign, emissiveMap: sign, emissive: new THREE.Color('#ffffff'), roughness: 0.4 }), 0.1, 1.1);
-    b.add('rossFascia', xform(new THREE.PlaneGeometry(60, 0.95), (PBX0 + PBX1) / 2, PYT + 0.5, PZ1 + 3.02));
+    for (const [dx, u0] of [[-24, 0], [24, 0.5]]) { const g = new THREE.PlaneGeometry(30, 2.0); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, u0 + uv.getX(i) * 0.5); b.add('rossFascia', xform(g, cx + dx, PYT - 1.3, zf + 0.03)); }
+    // roof light bar facing the field
+    b.box('metalDark', cx, PYT + 2.4, zf + 0.5, len - 6, 0.5, 0.6);
+    for (let x = PBX0 + 6; x <= PBX1 - 6; x += 7) {
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, PYT + 3.2, zf + 0.9), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, 0, 0)), new THREE.Vector3(1, 1, 1));
+      b.add('metalDark', boxGeo(4.0, 2.0, 0.4), m);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) b.add('floodlight', xform(new THREE.CircleGeometry(0.4, 8), -1.35 + i * 0.9, -0.45 + j * 0.9, 0.22), m);
+    }
     const signW = customTex('rossAdeFasciaW', 1024, 96, (g, w, h) => { g.fillStyle = '#0d0d0d'; g.fillRect(0, 0, w, h); g.fillStyle = PURDUE_GOLD; g.font = '900 78px "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; try { g.letterSpacing = '40px'; } catch { /* */ } g.fillText('PURDUE', w / 2, h / 2 + 3); }, { clamp: true });
     M.rossFasciaW = nightMat(new THREE.MeshStandardMaterial({ map: signW, emissiveMap: signW, emissive: new THREE.Color('#ffffff'), roughness: 0.4 }), 0.1, 1.1);
     b.add('rossFasciaW', xform(new THREE.PlaneGeometry(36, 1.9), (PBX0 + PBX1) / 2, PYT - 2.2, PZ0 - 0.42, Math.PI));
-    b.box('brickDark', (PBX0 + PBX1) / 2, PY0 + 6.8, PZ0 + 0.4, PBX1 - PBX0, 13.6, 0.8);
+    b.box('white', (PBX0 + PBX1) / 2, PY0 + 9.9, PZ0 + 0.4, PBX1 - PBX0, 19.8, 0.8);
     // stair / elevator cores at both ends
     for (const x of [PBX0 - 4, PBX1 + 4]) {
       b.box('concreteLight', x, (PYT + 2) / 2, -88, 7, PYT + 2, 12);
@@ -421,22 +448,21 @@ export function build(ctx, lm) {
     for (const x of [-30, 0, 28]) { b.add('metal', xform(cylGeo(0.08, 0.12, 6, 6), x, PYT + 1, -90)); b.box('white', x + 4, PYT + 1.6, -88, 2.4, 1.2, 2.4); }
   }
 
-  // ---- floodlight masts (4)
+  // ---- east-side light rack (aerial photo): a row of tall poles behind the east stand joined by a truss
   M.floodlight = nightMat(new THREE.MeshStandardMaterial({ color: '#f4f6ff', emissive: new THREE.Color('#eef3ff'), roughness: 0.3 }), 0.05, 4.0);
-  const masts = [];
+  const masts = [], HM = 44, ZM = WI + D + 1.6;
   {
-    const R = WI + D + 7;
-    const ps = [[XC + R * Math.sin(0.72), -R * Math.cos(0.72)], [XC + R * Math.sin(Math.PI - 0.72), -R * Math.cos(Math.PI - 0.72)], [XS - 8, -(WI + D + 6)], [XS - 8, WI + D + 6]];
-    for (const [x, z] of ps) {
-      const HM = 50; masts.push([x, z]);
-      b.add('metal', xform(cylGeo(0.45, 1.0, HM, 10), x, HM / 2, z));
-      b.add('concrete', xform(cylGeo(1.6, 1.8, 1.2, 10), x, 0.6, z));
-      const ang = Math.atan2(-x, -z); // face the field centre
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, HM + 2.5, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, ang, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
-      b.add('metalDark', boxGeo(11, 6.5, 0.6), m);
-      for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) b.add('floodlight', xform(new THREE.CircleGeometry(0.62, 10), -4.4 + i * 1.76, -2.3 + j * 1.53, 0.32), m);
+    for (let x = -45; x <= 45.01; x += 15) {
+      masts.push([x, ZM]);
+      b.add('metalDark', xform(cylGeo(0.35, 0.6, HM, 8), x, HM / 2, ZM));
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, HM + 1.4, ZM - 0.4), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.45, Math.PI, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
+      b.add('metalDark', boxGeo(7, 3.2, 0.5), m);
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) b.add('floodlight', xform(new THREE.CircleGeometry(0.42, 8), -2.6 + i * 1.04, -1.0 + j * 1.0, 0.27), m);
     }
+    b.box('metalDark', 0, HM - 0.6, ZM, 92, 0.8, 0.8);
+    b.box('metalDark', 0, HM - 3.6, ZM, 92, 0.4, 0.4);
   }
+
 
   // ---- concourse plaza paving under the open south end & gates
   {
@@ -511,8 +537,8 @@ export function build(ctx, lm) {
   // ---- floodlight cones: additive light shafts from each mast head onto the field (night only)
   {
     const R = new Raw(true);
-    for (const [x, z] of masts) {
-      const A = [x, 52.5, z], T = [x * 0.3, 0.1, z * 0.3];
+    for (const [x, y, z] of [[-27, HM + 1.4, ZM], [27, HM + 1.4, ZM], [-24, PRESS_TOP + 3, -60], [22, PRESS_TOP + 3, -60]]) {
+      const A = [x, y, z], T = [x * 0.3, 0.1, z * 0.3];
       const ax = sub(T, A); const L = Math.hypot(...ax); const u = ax.map((v) => v / L);
       let e1 = cross(u, [0, 1, 0]); const l1 = Math.hypot(...e1); e1 = e1.map((v) => v / l1); const e2 = cross(u, e1);
       const rb = 24, n = 20;
@@ -529,7 +555,9 @@ export function build(ctx, lm) {
     const cones = new THREE.Mesh(R.geo(), cm); cones.name = 'rossLightCones'; cones.renderOrder = 10; cones.frustumCulled = true; group.add(cones);
   }
 
-  b.build(group, M, { noCast: ['rossBanner', 'rossFlag', 'curtainLit', 'curtainDim', 'storefrontLit', 'storefrontDim', 'lamp', 'paving', 'rossGrass', 'floodlight', 'rossBoard', 'rossFascia', 'rossFasciaW', 'rossBack'] });
+  const meshes = b.build(group, M, { noCast: ['rossBanner', 'rossFlag', 'curtainLit', 'curtainDim', 'storefrontLit', 'storefrontDim', 'lamp', 'paving', 'rossGrass', 'floodlight', 'rossBoard', 'rossFascia', 'rossFasciaW', 'rossBack'] });
+  lodify(group, meshes, ['white', 'concreteLight', 'curtainLit', 'rossBoard', 'brickDark', 'roofFlat', 'rossRim'], { dist: 330, extraFar: [farBowl, outerMesh, blackMesh, field] });
+  void seatsMesh; void stepsMesh;
   group.updateMatrixWorld(true);
 
   // ---- colliders (world space): stand segments with walk-in gaps + tunnel
@@ -554,7 +582,7 @@ export function build(ctx, lm) {
   for (const x of [PBX0 - 4, PBX1 + 4]) { const [px, pz] = L2W([[x, -88]]); ctx.collide.addBox(px, pz, 7, 12, -AF, 0, PY0 + 16); }
   for (const sgn of [1, -1]) { const [px, pz] = L2W([[sgn * (54.86 + 1.9), 0]]); ctx.collide.addCircle(px, pz, 0.5, 0, 3.1); }
   for (const sz of [-9, 9]) { const [px, pz] = L2W([[SS.x1 - 5, sz]]); ctx.collide.addCircle(px, pz, 1.0, 0, 30); }
-  for (const [x, z] of masts) { const [px, pz] = L2W([[x, z]]); ctx.collide.addCircle(px, pz, 1.8, 0, 50); }
+  for (const [x, z] of masts) { const [px, pz] = L2W([[x, z]]); ctx.collide.addCircle(px, pz, 0.8, 0, HM); }
 
   label(ctx, 'Ross–Ade Stadium', lm ? lm.x : CX, lm ? lm.z : CZ, 190);
   void rnd; void W2L;

@@ -123,3 +123,10 @@ persisted to localStorage. Keys are listed in that file.
 - `js/world/life.js`: pedestrians, parked cars, bikes, banners and planters.
 - `js/ui/flaps.js`: the split-flap departure board on the "West Lafayette Station" landing page.
 - UI additions: `ui.setGadget({active, fuel, flying})`, `ui.setHudVisible(bool)`, the `ui:gadget` window event, and `altitude`/`speed` in `updateHUD`.
+- `js/core/vehicle.js`: the drivable Boilermaker Special (`createVehicle(ctx, player)`); `player.driving` / `player.vehicle`, engine state in `player.vehicle.engine`, events `enter|exit|whistle|bell|crash:<0..1>` in `player.events`.
+- `js/core/surface.js`: `createSurfaceMap(data).at(x, z, y)` → `'concrete'|'brick'|'asphalt'|'grass'|'stone'` (footstep sounds). `character.onStep(foot, intensity)` fires on each visible foot plant.
+- `js/world/traffic.js`: moving cars, CityBus buses, cyclists, scooters and squirrels around `env.player` (`buildTraffic(ctx)` → `{ update, pushOut }`; horn events in `ctx.trafficEvents`).
+- `js/world/seasons.js` + `ctx.uniforms.uSeason` (0 winter, 0.25 spring, 0.5 summer, 0.75 autumn) driven by `settings.season` ('live' follows the real date). `js/world/detail.js`: ground decals and street furniture.
+- `js/landmarks/greek.js`: fraternity and sorority houses (buildings tagged `lm: 'greek'` with `g` = Greek letters, from `tools/greek_houses.json`); publishes `ctx.greekSpots` for the crowd in `life.js`.
+- `js/ui/search.js`: address/building search at the top of the Destinations board; dispatches `ui:goto` `{x, z, name}` (main.js finds open ground nearby). Street addresses go to Nominatim on Enter (≤ 1 request/s, cached).
+- Pausing: losing pointer lock shows a light "click to continue" overlay (`#resume`) instead of the menu; Esc again opens the menu. main.js also scales the render resolution between 55% and 100% to hold the frame rate.

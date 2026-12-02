@@ -5,6 +5,7 @@ import { rng, hash1, hash2, Grid, ccw, cleanRing, pointInPoly, bbox, segDist2 } 
 import { patch } from './shaders.js';
 import { InstanceSet } from './vegetation.js';
 import { layerY } from './ground.js';
+import { pedestrianGeometry, pedestrianGeometryFar } from '../core/character.js';
 
 const tmpC = new THREE.Color();
 const lin = (h) => { tmpC.set(h); return [tmpC.r, tmpC.g, tmpC.b]; };
@@ -166,37 +167,6 @@ function planterGeo() {
   return g;
 }
 
-// pedestrian (local +x forward). aPart: 0 static, 1/2 legs, 3/4 arms. aCat: 0 skin 1 top 2 pants 3 shoes 4 backpack 5 hair
-function personGeo() {
-  const P = [];
-  const add = (g, cat, prt) => P.push(part(g, WHITE, 0.5, { aCat: cat, aPart: prt }));
-  for (const [z, prt] of [[-0.095, 1], [0.095, 2]]) {
-    add(boxG(0.15, 0.84, 0.13, 0, 0.5, z), 2, prt);
-    add(boxG(0.27, 0.08, 0.12, 0.04, 0.04, z), 3, prt);
-  }
-  add(boxG(0.22, 0.16, 0.36, 0, 0.92, 0), 2, 0);
-  const torso = new THREE.CylinderGeometry(0.2, 0.17, 0.56, 8);
-  torso.scale(0.62, 1, 1); torso.translate(0, 1.27, 0);
-  add(torso, 1, 0);
-  const hood = new THREE.CylinderGeometry(0.11, 0.2, 0.1, 8);
-  hood.scale(0.7, 1, 1); hood.translate(-0.02, 1.58, 0);
-  add(hood, 1, 0);
-  for (const [z, prt] of [[-0.25, 3], [0.25, 4]]) {
-    add(boxG(0.11, 0.56, 0.11, 0, 1.2, z), 1, prt);
-    add(boxG(0.09, 0.1, 0.09, 0.01, 0.87, z), 0, prt);
-  }
-  const neck = new THREE.CylinderGeometry(0.05, 0.055, 0.08, 6); neck.translate(0, 1.6, 0);
-  add(neck, 0, 0);
-  const head = new THREE.SphereGeometry(0.11, 8, 6); head.scale(1, 1.12, 0.95); head.translate(0.01, 1.73, 0);
-  add(head, 0, 0);
-  const hair = new THREE.SphereGeometry(0.118, 8, 4, 0, Math.PI * 2, 0, Math.PI * 0.5); hair.translate(-0.005, 1.75, 0);
-  add(hair, 5, 0);
-  add(boxG(0.17, 0.42, 0.3, -0.19, 1.25, 0), 4, 0);
-  const g = mergeGeometries(P);
-  g.computeBoundingSphere();
-  return g;
-}
-
 // ---------------------------------------------------------------- materials
 function vehMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.4 });
@@ -221,47 +191,6 @@ function vehMaterial() {
     frag: {
       roughnessmap_fragment: { after: 'roughnessFactor = vBody < 0.25 ? 0.08 : (vBody < 0.75 ? 0.75 : 0.32);' },
       metalnessmap_fragment: { after: 'metalnessFactor = vBody < 0.25 ? 0.75 : (vBody < 0.75 ? 0.05 : 0.55);' },
-    },
-  });
-}
-
-function personMaterial(ctx) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
-  return patch(m, {
-    key: 'world-person-v1',
-    uniforms: { uTime: ctx.uniforms.uTime },
-    vertexPars: `uniform float uTime; attribute float aCat; attribute float aPart; attribute vec4 iPal;`,
-    vBegin: `
-      float ph_ = uTime * iPal.w + iPal.z;
-      float sw_ = sin(ph_) * 0.5;
-      float a_ = 0.0, py_ = 0.0;
-      if (aPart > 0.5 && aPart < 1.5) { a_ = sw_; py_ = 0.92; }
-      else if (aPart > 1.5 && aPart < 2.5) { a_ = -sw_; py_ = 0.92; }
-      else if (aPart > 2.5 && aPart < 3.5) { a_ = -sw_ * 0.75; py_ = 1.47; }
-      else if (aPart > 3.5) { a_ = sw_ * 0.75; py_ = 1.47; }
-      if (aPart > 0.5) {
-        vec2 q_ = vec2(transformed.x, transformed.y - py_);
-        float c_ = cos(a_), s_ = sin(a_);
-        transformed.xy = vec2(c_ * q_.x - s_ * q_.y, s_ * q_.x + c_ * q_.y + py_);
-      }
-      transformed.y += abs(cos(ph_)) * 0.035;
-    `,
-    vert: {
-      color_vertex: {
-        replace: `
-          vec3 c_ = vec3(1.0);
-          float k_ = iPal.x;
-          if (aCat < 0.5) c_ = k_ < 0.3 ? vec3(0.82, 0.6, 0.47) : (k_ < 0.55 ? vec3(0.6, 0.4, 0.28) : (k_ < 0.8 ? vec3(0.92, 0.72, 0.58) : vec3(0.36, 0.23, 0.16)));
-          #ifdef USE_INSTANCING_COLOR
-          else if (aCat < 1.5) c_ = instanceColor;
-          #endif
-          else if (aCat < 2.5) { float p_ = fract(k_ * 7.13); c_ = p_ < 0.45 ? vec3(0.17, 0.24, 0.38) : (p_ < 0.65 ? vec3(0.08, 0.1, 0.15) : (p_ < 0.8 ? vec3(0.06) : (p_ < 0.9 ? vec3(0.55, 0.47, 0.35) : vec3(0.32)))); }
-          else if (aCat < 3.5) c_ = fract(k_ * 3.7) < 0.5 ? vec3(0.85) : vec3(0.08);
-          else if (aCat < 4.5) { float b_ = iPal.y; c_ = b_ < 0.35 ? vec3(0.05) : (b_ < 0.55 ? vec3(0.1, 0.13, 0.25) : (b_ < 0.7 ? vec3(0.35) : (b_ < 0.85 ? vec3(0.45, 0.08, 0.08) : vec3(0.72, 0.6, 0.38)))); }
-          else c_ = fract(k_ * 5.3) < 0.6 ? vec3(0.06, 0.04, 0.03) : (fract(k_ * 5.3) < 0.85 ? vec3(0.25, 0.16, 0.08) : vec3(0.65, 0.5, 0.3));
-          vColor = c_;
-        `,
-      },
     },
   });
 }
@@ -491,62 +420,14 @@ export function buildLife(ctx, parent, helpers) {
   bikes.finalize(parent, false);
   hoops.finalize(parent, false);
 
-  // ---- pedestrians
-  const pGeo = personGeo();
-  const pMat = personMaterial(ctx);
-  const maxP = detail === 'high' ? 900 : detail === 'med' ? 500 : 160;
-  // candidate footways weighted by length and closeness to campus core
-  const cand = [];
-  let wsum = 0;
-  for (const r of data.roads) {
-    if (!(r.t === 'footway' || r.t === 'pedestrian' || r.t === 'path') || r.fw === 'crossing' || r.p.length < 4) continue;
-    let L = 0;
-    const cum = new Float32Array(r.p.length / 2);
-    for (let i = 1; i < r.p.length / 2; i++) { L += Math.hypot(r.p[2 * i] - r.p[2 * i - 2], r.p[2 * i + 1] - r.p[2 * i - 1]); cum[i] = L; }
-    if (L < 25) continue;
-    const mx = r.p[Math.floor(r.p.length / 4) * 2], mz = r.p[Math.floor(r.p.length / 4) * 2 + 1];
-    const w = L * Math.exp(-Math.hypot(mx - 0, mz + 100) / 650);
-    wsum += w;
-    cand.push({ p: r.p, cum, L, w, hw: Math.min(r.w || 2, 6) / 2, acc: wsum });
-  }
-  const walkers = [];
-  const HOODIES = ['#cfb991', '#cfb991', '#1c1c1c', '#1c1c1c', '#1c1c1c', '#8a8d90', '#8a8d90', '#e6e4df', '#2a3550', '#5a1f24', '#2f4a36', '#b5651d', '#6b7f99', '#c28e0e'];
-  const pr = rng(0.777);
-  if (cand.length) for (let i = 0; i < maxP; i++) {
-    const x = pr() * wsum;
-    let lo2 = 0, hi2 = cand.length - 1;
-    while (lo2 < hi2) { const m = (lo2 + hi2) >> 1; if (cand[m].acc < x) lo2 = m + 1; else hi2 = m; }
-    const c = cand[lo2];
-    tmpC.set(HOODIES[Math.floor(pr() * HOODIES.length)]);
-    const speed = 1.1 + pr() * 0.4;
-    walkers.push({
-      c, s: pr() * c.L, dir: pr() < 0.5 ? 1 : -1, seg: 0, speed,
-      lat: 0.25 + pr() * Math.max(0.1, c.hw - 0.45), act: pr(), scale: 0.92 + pr() * 0.16,
-      r: tmpC.r, g: tmpC.g, b: tmpC.b, pal: [pr(), pr(), pr() * 6.28, (Math.PI * 2 * speed) / 1.45],
-    });
-  }
-  let people = null;
-  if (walkers.length) {
-    const n = walkers.length;
-    people = new THREE.InstancedMesh(pGeo, pMat, n);
-    people.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    people.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
-    people.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    const pal = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
-    pal.setUsage(THREE.DynamicDrawUsage);
-    pGeo.setAttribute('iPal', pal);
-    people.count = 0;
-    people.frustumCulled = false;
-    people.castShadow = hi && !!quality.shadows;
-    people.receiveShadow = true;
-    parent.add(people);
-  }
+  // ---- pedestrians (see buildCrowd below)
   const pathY = layerY(12);
+  const crowd = buildCrowd(ctx, parent, helpers, { hi, detail, pathY });
   let carTimer = 0, lastX = Infinity, lastZ = Infinity;
   const carD = hi ? 380 : 260, carLoD = hi ? 900 : 600, bikeD = hi ? 200 : 140;
 
   return {
-    cars: carSets.reduce((a, s) => a + s.n, 0), bikes: bikes.n, people: walkers.length, doors: doorsC.length + doorsN.length, planters: planters.length,
+    cars: carSets.reduce((a, s) => a + s.n, 0), bikes: bikes.n, people: crowd.count, doors: doorsC.length + doorsN.length, planters: planters.length,
     update(dt, env, force = false) {
       const p = env.player;
       const px = p ? p.x : 0, pz = p ? p.z : 0;
@@ -558,51 +439,850 @@ export function buildLife(ctx, parent, helpers) {
         for (const s of carSets) s.update(px, pz, carD, carLoD);
         bikes.update(px, pz, bikeD, 0); hoops.update(px, pz, bikeD, 0);
       }
-      if (!people) return;
-      // fewer people at night and in bad weather
-      const night = env.night ?? 0;
-      const w = env.weather;
-      let frac = 1 - 0.8 * night;
-      if (w === 'rain') frac *= 0.35; else if (w === 'snow') frac *= 0.5; else if (w === 'fog') frac *= 0.75;
-      const D2 = 320 * 320;
-      const M = people.instanceMatrix.array, C = people.instanceColor.array, PA = people.geometry.attributes.iPal.array;
-      const step = Math.min(dt, 0.1);
-      let k = 0;
-      for (let i = 0; i < walkers.length; i++) {
-        const wk = walkers[i];
-        const c = wk.c;
-        wk.s += wk.dir * wk.speed * step;
-        if (wk.s > c.L) { wk.s = c.L; wk.dir = -1; } else if (wk.s < 0) { wk.s = 0; wk.dir = 1; }
-        if (wk.act > frac) continue;
-        const cum = c.cum;
-        let sg = wk.seg;
-        while (sg < cum.length - 2 && wk.s > cum[sg + 1]) sg++;
-        while (sg > 0 && wk.s < cum[sg]) sg--;
-        wk.seg = sg;
-        const P = c.p;
-        const ax = P[2 * sg], az = P[2 * sg + 1], bx = P[2 * sg + 2], bz = P[2 * sg + 3];
-        const sl = cum[sg + 1] - cum[sg] || 1;
-        const t = (wk.s - cum[sg]) / sl;
-        let dx = (bx - ax) / sl * wk.dir, dz = (bz - az) / sl * wk.dir;
-        const x = ax + (bx - ax) * t - dz * wk.lat, z = az + (bz - az) * t + dx * wk.lat;
-        const ddx = x - px, ddz = z - pz;
-        if (ddx * ddx + ddz * ddz > D2) continue;
-        // rotation about Y so local +x faces (dx,dz): ry = atan2(-dz, dx)
-        const sc2 = wk.scale;
-        const cs = dx * sc2, sn = -dz * sc2; // cos(ry), sin(ry) scaled
-        const o = k * 16;
-        M[o] = cs; M[o + 1] = 0; M[o + 2] = -sn; M[o + 3] = 0;
-        M[o + 4] = 0; M[o + 5] = sc2; M[o + 6] = 0; M[o + 7] = 0;
-        M[o + 8] = sn; M[o + 9] = 0; M[o + 10] = cs; M[o + 11] = 0;
-        M[o + 12] = x; M[o + 13] = pathY; M[o + 14] = z; M[o + 15] = 1;
-        C[3 * k] = wk.r; C[3 * k + 1] = wk.g; C[3 * k + 2] = wk.b;
-        PA[4 * k] = wk.pal[0]; PA[4 * k + 1] = wk.pal[1]; PA[4 * k + 2] = wk.pal[2]; PA[4 * k + 3] = wk.pal[3];
-        k++;
-      }
-      people.count = k;
-      people.instanceMatrix.needsUpdate = true;
-      people.instanceColor.needsUpdate = true;
-      people.geometry.attributes.iPal.needsUpdate = true;
+      crowd.update(dt, env, force);
     },
   };
+}
+
+// ---------------------------------------------------------------- crowd (pedestrians)
+// One InstancedMesh (1 draw call) of realistically proportioned people that share the player's body language.
+// Animation runs in the vertex shader (walk / jog / bench sit / standing chat / lawn sit / frisbee, plus phone and
+// umbrella variants); the same code drives a custom depth material so shadows move too. CPU side: agents walk the
+// footway network between building entrances, in groups, sidestep the player, sit on benches, chat on the malls;
+// density follows the real hour (class-change surges at :20 / :50), weekday and weather. Far agents update less often,
+// far instances drop detail (near-LOD parts collapse), nothing is drawn past ~130 m, and the visible count is capped to
+// a fixed triangle budget.
+const PED_TZ = 'America/Indiana/Indianapolis';
+const pedDowFmt = new Intl.DateTimeFormat('en-US', { timeZone: PED_TZ, weekday: 'short' });
+const pedMonFmt = new Intl.DateTimeFormat('en-US', { timeZone: PED_TZ, month: 'numeric' });
+function pedCalendar() {
+  const d = new Date(), wd = pedDowFmt.format(d), m = +pedMonFmt.format(d);
+  return { weekend: wd === 'Sat' || wd === 'Sun', warm: m >= 4 && m <= 10 };
+}
+const pedGauss = (d, s) => Math.exp(-(d / s) * (d / s));
+const pedLerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+export function crowdDensity(hour, weekend, weather, night = 0) {
+  const h = ((hour % 24) + 24) % 24;
+  let d;
+  if (h < 1) d = pedLerp(0.16, 0.07, h);
+  else if (h < 5) d = 0.04;
+  else if (h < 7) d = pedLerp(0.04, 0.22, (h - 5) / 2);
+  else if (h < 8) d = pedLerp(0.22, 0.52, h - 7);
+  else if (h < 17) d = 0.54;
+  else if (h < 21) d = pedLerp(0.54, 0.46, (h - 17) / 4);   // still busy after a December sunset
+  else d = pedLerp(0.46, 0.14, (h - 21) / 3);              // thins from ~9 PM to 1 AM
+  if (weekend) d *= 0.55;
+  else if (h >= 8 && h < 18) { // classes let out at :20 and :50
+    const mn = (h % 1) * 60;
+    d += 0.62 * Math.max(pedGauss(mn - 20, 7), pedGauss(mn - 50, 7), pedGauss(mn + 10, 7));
+  }
+  const wm = weather === 'rain' ? 0.55 : weather === 'storm' ? 0.25 : weather === 'snow' ? 0.6 : weather === 'fog' ? 0.85 : 1;
+  return d * wm * (1 - 0.06 * Math.max(0, Math.min(1, night)));
+}
+
+const PED_GLSL = /* glsl */`
+uniform float uTime; uniform float uUmb;
+attribute float aPart; attribute float aCat; attribute float aDet;
+attribute vec4 iPal; attribute vec4 iAux;
+vec3 pRX(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z); }
+vec3 pRY(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
+vec3 pRZ(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z); }
+float pBit(float f, float n) { return mod(floor(f / exp2(n) + 0.001), 2.0); }
+void pedAnim(inout vec3 p, inout vec3 n) {
+  float pose = iAux.x, bits = iPal.y, part = aPart;
+  float phone = pBit(bits, 0.0), umb = pBit(bits, 1.0) * uUmb, longH = pBit(bits, 2.0), pack = pBit(bits, 5.0);
+  float cap = pBit(bits, 6.0), bun = pBit(bits, 7.0), ball = pBit(bits, 8.0);
+  bool toss = pose > 4.5 && pose < 5.5;
+  bool walkish = pose < 0.5 || (pose > 2.5 && pose < 3.5);
+  if (umb > 0.5 && !walkish) umb = 0.0;
+  if (phone > 0.5 && (umb > 0.5 || pose > 3.5 || (pose > 0.5 && pose < 1.5))) phone = 0.0;
+  bool hide = (aDet > 0.5 && iAux.z > 0.5)
+    || (part > 10.5 && part < 11.5 && phone < 0.5)
+    || (part > 11.5 && part < 12.5 && umb < 0.5)
+    || (part > 12.5 && part < 13.5 && (!toss || ball > 0.5))
+    || (part > 13.5 && part < 14.5 && (longH < 0.5 || bun > 0.5))
+    || (part > 14.5 && part < 15.5 && pack < 0.5)
+    || (part > 15.5 && part < 16.5 && cap < 0.5)
+    || (part > 16.5 && part < 17.5 && bun < 0.5)
+    || (part > 17.5 && (!toss || ball < 0.5));
+  if (hide) { p = vec3(0.0); n = vec3(0.0, 1.0, 0.0); return; }
+  float t = uTime, ph = t * iPal.w + iPal.z, s = sin(ph), c = cos(ph);
+  float thL = 0.0, thR = 0.0, knL = 0.05, knR = 0.05, shL = 0.05, shR = 0.05, elL = -0.15, elR = -0.15, abL = 0.07, abR = 0.07;
+  float lean = 0.03, twist = 0.0, hx = 0.0, hy = iAux.y, dy = 0.0, sx = 0.0;
+  if (pose < 0.5) {                       // walk: counter arm swing, knee flex in swing, pelvis bob + sway
+    thL = -0.42 * s; thR = 0.42 * s;
+    knL = 0.06 + 0.95 * pow(max(0.0, -sin(ph - 0.7)), 2.0);
+    knR = 0.06 + 0.95 * pow(max(0.0, sin(ph - 0.7)), 2.0);
+    shL = 0.3 * s; shR = -0.3 * s; elL = -0.18 - 0.22 * max(0.0, -s); elR = -0.18 - 0.22 * max(0.0, s);
+    dy = 0.02 * cos(2.0 * ph) - 0.012; sx = -0.012 * c; twist = 0.07 * s;
+  } else if (pose < 1.5) {                // jog
+    thL = -0.62 * s; thR = 0.62 * s;
+    knL = 0.25 + 1.35 * pow(max(0.0, -sin(ph - 0.5)), 1.5);
+    knR = 0.25 + 1.35 * pow(max(0.0, sin(ph - 0.5)), 1.5);
+    shL = 0.55 * s; shR = -0.55 * s; elL = -1.35; elR = -1.35;
+    dy = 0.04 * s * s - 0.04; lean = 0.13; twist = 0.1 * s;
+  } else if (pose < 2.5) {                // sitting on a bench
+    thL = -1.42; thR = -1.38; knL = 1.27; knR = 1.2; dy = -0.33; lean = -0.1;
+    shL = shR = -0.45; elL = elR = -0.7; abL = abR = 0.12; hx = 0.06 * sin(t * 0.4 + iPal.z);
+  } else if (pose < 3.5) {                // standing and chatting (weight shift, talking hands, looking around)
+    float w = sin(t * 0.35 + iPal.z);
+    thL = 0.04 * w; thR = -0.04 * w; knL = 0.06 + 0.07 * max(0.0, -w); knR = 0.06 + 0.07 * max(0.0, w); sx = 0.02 * w;
+    float g1 = sin(t * 1.7 + iPal.z * 3.0), g2 = sin(t * 1.3 + iPal.z * 5.0);
+    shL = -0.08 - 0.25 * max(0.0, g1); elL = -0.45 - 0.6 * max(0.0, g1); shR = 0.04 - 0.2 * max(0.0, g2); elR = -0.3 - 0.5 * max(0.0, g2);
+    hy += 0.2 * sin(t * 0.5 + iPal.z * 2.0); hx = 0.04 * sin(t * 0.9 + iPal.z);
+  } else if (pose < 4.5) {                // sitting on the lawn, leaning back on the hands
+    thL = -1.45; thR = -1.25; knL = 0.3; knR = 0.95; dy = -0.79; lean = -0.38;
+    shL = shR = 0.8; elL = elR = 0.05; abL = abR = 0.2; hx = 0.28 + 0.05 * sin(t * 0.3 + iPal.z);
+  } else if (pose < 6.5) {                // frisbee / football pair: 5 = thrower A (owns the disc/ball), 6 = partner B
+    float u = fract((t + iPal.z) / 3.2);
+    float m = pose < 5.5 ? u : fract(u + 0.5);
+    float thr = pedPulse(m, 0.03, 0.05) , cat = pedPulse(m, 0.95, 0.05);
+    shR = -0.25 - 1.0 * thr - 0.9 * cat; elR = -0.4 + 0.3 * thr; abR = 0.15 + 0.5 * thr;
+    shL = -0.1 - 0.8 * cat; elL = -0.5;
+    thL = -0.12 * cat; knL = 0.08 + 0.15 * cat; knR = 0.08; lean = 0.06 * cat - 0.05 * thr; twist = -0.35 * thr;
+    if ((part > 12.5 && part < 13.5) || part > 17.5) {
+      float w = u < 0.5 ? smoothstep(0.03, 0.45, u) : 1.0 - smoothstep(0.53, 0.95, u);
+      vec3 sp = part > 17.5 ? pRZ(pRY(p, 1.5708), t * 14.0) : pRY(p, t * 19.0);
+      p = sp + vec3(-0.25 * sin(3.14159 * w), 1.15 + 1.2 * sin(3.14159 * w), iAux.w * w);
+      return;
+    }
+  } else if (pose < 7.5) {                // cornhole: alternating underhand tosses (iAux.w = turn offset)
+    float u = fract((t + iPal.z) / 5.0 - iAux.w);
+    float wnd = pedPulse(u, 0.06, 0.04), rel = pedPulse(u, 0.12, 0.035), mv = wnd + rel, w = sin(t * 0.35 + iPal.z);
+    shR = 0.04 + 0.65 * wnd - 1.25 * rel; elR = -0.15 - 0.2 * wnd; abR = 0.08;
+    shL = -0.15 - 0.2 * rel; elL = -0.5;
+    thL = -0.22 * mv; knL = 0.08 + 0.3 * mv; knR = 0.1 + 0.2 * mv; lean = 0.04 + 0.16 * mv; sx = 0.015 * w; hx = 0.08;
+  } else {                                // at the grill: flipping with the right hand, plate in the left
+    float w = sin(t * 0.4 + iPal.z);
+    shR = -0.75 + 0.18 * sin(t * 2.6 + iPal.z); elR = -0.85 - 0.35 * max(0.0, sin(t * 1.3 + iPal.z)); abR = 0.1;
+    shL = -0.45; elL = -1.25; abL = 0.15; hx = 0.3; lean = 0.08; sx = 0.015 * w; knL = 0.06 + 0.05 * max(0.0, w);
+  }
+  if (phone > 0.5) { shR = -0.45; elR = -1.25; abR = 0.05; hx = max(hx, 0.38); }
+  if (umb > 0.5) { shR = -0.3; elR = -1.2; abR = 0.0; }
+  vec3 q = p, m2 = n;
+  if (part > 2.5 && part < 6.5) {         // legs: knee then hip
+    bool left = part < 4.5;
+    float th = left ? thL : thR, kn = left ? knL : knR;
+    if (part > 3.5 && part < 4.5 || part > 5.5) { q.y -= 0.5; q = pRX(q, kn); q.y += 0.5; m2 = pRX(m2, kn); }
+    q.y -= 0.915; q = pRX(q, th); q.y += 0.915; m2 = pRX(m2, th);
+  }
+  if ((part > 6.5 && part < 10.5) || (part > 10.5 && part < 11.5)) { // arms: elbow then shoulder
+    bool left = part < 8.5;
+    float sh = left ? shL : shR, el = left ? elL : elR, ab = left ? abL : -abR;
+    if ((part > 7.5 && part < 8.5) || part > 9.5) { q.y -= 1.14; q.z += 0.01; q = pRX(q, el); q.y += 1.14; q.z -= 0.01; m2 = pRX(m2, el); }
+    vec3 pv = vec3(left ? 0.19 : -0.19, 1.435, -0.01);
+    q = pRX(pRZ(q - pv, ab), sh) + pv; m2 = pRX(pRZ(m2, ab), sh);
+  }
+  if ((part > 1.5 && part < 2.5) || (part > 13.5 && part < 14.5) || (part > 15.5 && part < 17.5)) { // head, long hair, cap, bun
+    vec3 pv = vec3(0.0, 1.5, -0.01);
+    q = pRY(pRX(q - pv, hx), hy) + pv; m2 = pRY(pRX(m2, hx), hy);
+  }
+  if (part > 0.5 && part < 17.5 && !(part > 2.5 && part < 6.5) && !(part > 12.5 && part < 13.5)) { // upper body lean + twist
+    vec3 pv = vec3(0.0, 0.96, 0.0);
+    q = pRY(pRX(q - pv, lean), twist) + pv; m2 = pRY(pRX(m2, lean), twist);
+  }
+  q.y += dy; q.x += sx;
+  p = q; n = m2;
+}
+`;
+const PED_PULSE = /* glsl */`
+float pedPulse(float m, float c, float w) { float d = abs(m - c); d = min(d, 1.0 - d); return exp(-(d / w) * (d / w)); }
+`;
+const PED_COLOR = /* glsl */`
+  {
+    float k_ = iPal.x, b_ = iPal.y;
+    float sk_ = fract(k_ * 1.37);
+    vec3 skin_ = sk_ < 0.18 ? vec3(0.94, 0.76, 0.63) : sk_ < 0.36 ? vec3(0.86, 0.64, 0.5) : sk_ < 0.54 ? vec3(0.74, 0.52, 0.38) : sk_ < 0.7 ? vec3(0.57, 0.38, 0.26) : sk_ < 0.85 ? vec3(0.4, 0.26, 0.18) : vec3(0.9, 0.7, 0.55);
+    float pk_ = fract(k_ * 7.13);
+    vec3 pants_ = pk_ < 0.38 ? vec3(0.28, 0.38, 0.55) : pk_ < 0.5 ? vec3(0.18, 0.24, 0.38) : pk_ < 0.68 ? vec3(0.12) : pk_ < 0.8 ? vec3(0.7, 0.62, 0.47) : pk_ < 0.9 ? vec3(0.45) : vec3(0.33, 0.36, 0.27);
+    float sh_ = fract(k_ * 3.71);
+    vec3 shoes_ = sh_ < 0.45 ? vec3(0.93) : sh_ < 0.75 ? vec3(0.12) : sh_ < 0.88 ? vec3(0.58) : vec3(0.62, 0.47, 0.32);
+    float hk_ = fract(k_ * 5.31);
+    vec3 hair_ = hk_ < 0.4 ? vec3(0.09, 0.07, 0.06) : hk_ < 0.7 ? vec3(0.24, 0.15, 0.09) : hk_ < 0.85 ? vec3(0.45, 0.3, 0.17) : hk_ < 0.95 ? vec3(0.78, 0.63, 0.4) : vec3(0.52, 0.24, 0.12);
+    float bk_ = fract(k_ * 11.7);
+    vec3 pack_ = bk_ < 0.35 ? vec3(0.1) : bk_ < 0.55 ? vec3(0.14, 0.18, 0.32) : bk_ < 0.7 ? vec3(0.42) : bk_ < 0.85 ? vec3(0.48, 0.12, 0.14) : vec3(0.81, 0.72, 0.57);
+    float uk_ = fract(k_ * 13.3);
+    vec3 umb_ = uk_ < 0.4 ? vec3(0.08) : uk_ < 0.6 ? vec3(0.14, 0.18, 0.38) : uk_ < 0.8 ? vec3(0.62, 0.12, 0.12) : vec3(0.81, 0.69, 0.42);
+    #ifdef USE_INSTANCING_COLOR
+      vec3 top_ = instanceColor;
+    #else
+      vec3 top_ = vec3(0.3);
+    #endif
+    bool shorts_ = pBit(b_, 3.0) > 0.5, tee_ = pBit(b_, 4.0) > 0.5;
+    float gp_ = iGrk.z;                  // Greek outfit pants: 1 khaki, 2 athletic, 3 black leggings, 4 jeans
+    if (gp_ > 0.5) pants_ = gp_ < 1.5 ? vec3(0.72, 0.64, 0.48) : gp_ < 2.5 ? vec3(0.2, 0.22, 0.28) : gp_ < 3.5 ? vec3(0.07) : vec3(0.28, 0.38, 0.55);
+    vec3 capC_ = uGrkCol[int(floor(iGrk.w / 16.0 + 0.001))];
+    vec3 c_;
+    float cat_ = aCat;
+    vGrkOn = (cat_ > 10.5 && cat_ < 11.5 && iGrk.y > 0.5) ? 1.0 : 0.0;
+    { float code_ = iGrk.x; float l0_ = mod(code_, 25.0) - 1.0, l1_ = mod(floor(code_ / 25.0), 25.0) - 1.0, l2_ = floor(code_ / 625.0) - 1.0;
+      vGrk = vec4(l0_, l1_, l2_, l2_ >= 0.0 ? 3.0 : l1_ >= 0.0 ? 2.0 : 1.0); vLetCol = uGrkCol[int(mod(iGrk.w, 16.0) + 0.001)]; vGrkUv = aUv; }
+    if (cat_ < 0.5) c_ = skin_ * skin_;
+    else if (cat_ < 1.5) c_ = top_;
+    else if (cat_ < 2.5) c_ = pants_ * pants_;
+    else if (cat_ < 3.5) c_ = shoes_ * shoes_;
+    else if (cat_ < 4.5) c_ = pack_ * pack_;
+    else if (cat_ < 5.5) c_ = hair_ * hair_;
+    else if (cat_ < 6.5) c_ = vec3(1.0);
+    else if (cat_ < 7.5) c_ = umb_ * umb_;
+    else if (cat_ < 8.5) c_ = shorts_ ? skin_ * skin_ : pants_ * pants_;
+    else if (cat_ < 9.5) c_ = vec3(0.95, 0.45, 0.05);
+    else if (cat_ < 10.5) c_ = tee_ ? skin_ * skin_ : top_;
+    else if (cat_ < 11.5) c_ = top_;
+    else if (cat_ < 12.5) c_ = capC_;
+    else c_ = vec3(0.12, 0.03, 0.005);
+    vColor = c_ * color;
+  }
+`;
+
+const PED_GREEK_FRAG = /* glsl */`#include <color_fragment>
+        if (vGrkOn > 0.5) {                // Greek letters across the chest panel (panel ~0.2 m x 0.13 m)
+          float n_ = vGrk.w, cell_ = clamp(floor(vGrkUv.x * n_), 0.0, n_ - 1.0);
+          float idx_ = cell_ < 0.5 ? vGrk.x : (cell_ < 1.5 ? vGrk.y : vGrk.z);
+          float hh_ = min(0.95, 0.2 / n_ * 1.2 / 0.13);
+          vec2 lu_ = vec2(fract(vGrkUv.x * n_), (vGrkUv.y - 0.5) / hh_ + 0.5);
+          if (idx_ >= 0.0 && lu_.y > 0.0 && lu_.y < 1.0) {
+            vec2 g_ = vec2((mod(idx_, 8.0) + 0.08 + 0.84 * lu_.x) / 8.0, 1.0 - (floor(idx_ / 8.0) + 1.0 - (0.04 + 0.92 * lu_.y)) / 3.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vLetCol, texture2D(tGreek, g_).a);
+          }
+        }`;
+const GREEK_ABC = 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ';
+const GREEK_NAMES = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', 'omicron', 'pi', 'rho', 'sigma', 'tau', 'upsilon', 'phi', 'chi', 'psi', 'omega'];
+const GREEK_COLS = ['#f4f4f2', '#151515', '#1b2a4a', '#2a52be', '#8fb8de', '#6d1a2a', '#b22222', '#2e8b3e', '#1f4d2b', '#5b2a86', '#d4a62a', '#cfb991', '#f2a7c3', '#9a9da1', '#efe6d2', '#d2691e'];
+function greekAtlas() { // 8 x 3 grid of white Greek capitals on transparent
+  const c = document.createElement('canvas'); c.width = 512; c.height = 192;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 512, 192); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'bold 54px "Times New Roman", Georgia, serif';
+  for (let i = 0; i < 24; i++) g.fillText(GREEK_ABC[i], (i % 8) * 64 + 32, Math.floor(i / 8) * 64 + 35);
+  const t = new THREE.CanvasTexture(c); t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+  return t;
+}
+export function crowdMaterials(ctx, uUmb) {
+  const U = { uTime: ctx.uniforms.uTime, uUmb, tGreek: { value: greekAtlas() }, uGrkCol: { value: GREEK_COLS.map((h) => new THREE.Color(h)) } };
+  const glsl = PED_PULSE + PED_GLSL;
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
+  m.customProgramCacheKey = () => 'ped-crowd-v3';
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + glsl)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vec3 pA_ = position; pedAnim(pA_, objectNormal);')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed = pA_;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 iGrk; attribute vec2 aUv; uniform vec3 uGrkCol[16];\nvarying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn;')
+      .replace('#include <color_vertex>', PED_COLOR);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tGreek; varying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn;')
+      .replace('#include <color_fragment>', PED_GREEK_FRAG);
+  };
+  const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  d.customProgramCacheKey = () => 'ped-crowd-depth-v3';
+  d.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + glsl)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n { vec3 n_ = vec3(0.0, 1.0, 0.0); pedAnim(transformed, n_); }');
+  };
+  return { m, d };
+}
+
+const PED_TOPS = ['#cfb991', '#cfb991', '#1c1c1c', '#1c1c1c', '#1c1c1c', '#8a8d90', '#8a8d90', '#e6e4df', '#f2f2f0', '#2a3550', '#5a1f24', '#2f4a36',
+  '#b5651d', '#6b7f99', '#c28e0e', '#7a2e3a', '#3d5a80', '#d8d2c4', '#4a4a4f', '#9c2f2f', '#556b2f', '#e0c068'];
+const _pedFr = new THREE.Frustum(), _pedPM = new THREE.Matrix4(), _pedSph = new THREE.Sphere(new THREE.Vector3(), 1.3);
+
+function buildCrowd(ctx, parent, helpers, o) {
+  const { data, quality } = ctx;
+  const { hi, detail, pathY } = o;
+  const med = detail === 'med';
+  const { inBuilding, onAnyWay, nearestSeg } = helpers;
+  const NEAR_D = 60, LOD_D = 30;                                  // near mesh inside 60 m (face detail inside 30 m)
+  const RMAX = hi ? 200 : med ? 150 : 100;                        // nothing drawn beyond this
+  const NEAR_CAP = hi ? 80 : med ? 50 : 24, FAR_CAP = hi ? 100 : med ? 60 : 30, TOTAL_CAP = hi ? 180 : med ? 110 : 50;
+  const POOL = hi ? 560 : med ? 336 : 157;                        // walkers kept around the player
+  const RECYCLE = Math.min(220, RMAX + 20);                  // nobody is kept beyond what can be drawn
+  const uUmb = { value: 0 };
+  const { m: mat, d: depthMat } = crowdMaterials(ctx, uUmb);
+  const DYN = THREE.DynamicDrawUsage;
+  const mkMesh = (geo, cap, name, shadow) => {
+    const iPal = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DYN);
+    const iAux = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DYN);
+    const iGrk = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DYN);
+    geo.setAttribute('iPal', iPal); geo.setAttribute('iAux', iAux); geo.setAttribute('iGrk', iGrk);
+    const mesh = new THREE.InstancedMesh(geo, mat, cap);
+    mesh.name = name;
+    mesh.instanceMatrix.setUsage(DYN);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(DYN);
+    mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = shadow; mesh.receiveShadow = true;
+    if (shadow) mesh.customDepthMaterial = depthMat;
+    parent.add(mesh);
+    return { mesh, iPal, iAux, iGrk, M: mesh.instanceMatrix.array, C: mesh.instanceColor.array, PA: iPal.array, AX: iAux.array, GK: iGrk.array, k: 0, cap };
+  };
+  const near = mkMesh(pedestrianGeometry(), NEAR_CAP, 'pedestrians', hi && !!quality.shadows);
+  const far = mkMesh(pedestrianGeometryFar(), FAR_CAP, 'pedestrians_far', false);
+  const triNear = near.mesh.geometry.index.count / 3, triFar = far.mesh.geometry.index.count / 3;
+
+  // ---- where people are: hotspots (malls, Union, WALC, Lawson, ...) and the State St sidewalks
+  const hot = [];
+  for (const [k, wgt] of [['purdueMall', 1.4], ['memorialUnion', 1.4], ['bellTower', 1.1], ['engineeringFountain', 1.2], ['johnPurdueStatue', 1], ['loebFountain', 1], ['stewart', 1.1], ['hovde', 0.9], ['elliott', 0.9], ['purdueMemorialFountain', 1]]) {
+    const l = data.landmarks && data.landmarks[k]; if (l) hot.push(l.x, l.z, wgt);
+  }
+  const HOT_RE = /Wilmeth|WALC|Lawson|Beering|Physics|Armstrong Hall|Stewart Center|Memorial Union|Krannert|Hicks|Electrical Engineering|Mathematical Sciences|Neil Armstrong|Hall of Music|Recitation|Felix Haas|Chaney|Corec|France A. C/i;
+  for (const b of data.buildings) {
+    if (!b.n || !HOT_RE.test(b.n) || hot.length > 120) continue;
+    let cx = 0, cz = 0; for (let i = 0; i < b.p.length; i += 2) { cx += b.p[i]; cz += b.p[i + 1]; }
+    hot.push(cx / (b.p.length / 2), cz / (b.p.length / 2), /Wilmeth|WALC|Lawson/i.test(b.n) ? 1.3 : 1);
+  }
+  for (const a of data.areas) if (a.n === 'Memorial Mall' || a.n === 'Purdue Mall' || a.n === 'Centennial Mall' || a.n === 'Stadium Mall') {
+    let cx = 0, cz = 0; for (let i = 0; i < a.p.length; i += 2) { cx += a.p[i]; cz += a.p[i + 1]; }
+    hot.push(cx / (a.p.length / 2), cz / (a.p.length / 2), 1.2);
+  }
+  const stateP = [];
+  for (const r of data.roads) {
+    if (!r.n || !/State St/i.test(r.n)) continue;
+    for (let i = 0; i < r.p.length; i += 2) if (Math.hypot(r.p[i], r.p[i + 1]) < 1600) stateP.push(r.p[i], r.p[i + 1]);
+  }
+  const busyAt = (x, z) => {
+    let b = 0.1 * Math.exp(-Math.hypot(x, z + 80) / 700);
+    for (let i = 0; i < hot.length; i += 3) b = Math.max(b, hot[i + 2] * Math.exp(-Math.hypot(x - hot[i], z - hot[i + 1]) / 110));
+    for (let i = 0; i < stateP.length; i += 2) if (Math.abs(x - stateP[i]) < 40 && Math.abs(z - stateP[i + 1]) < 40) { b = Math.max(b, 0.9); break; }
+    return b;
+  };
+
+  // ---- footway network
+  const paths = [];
+  for (const r of data.roads) {
+    if (!(r.t === 'footway' || r.t === 'pedestrian' || r.t === 'path' || r.t === 'steps') || r.p.length < 4) continue;
+    const nv = r.p.length / 2, cum = new Float32Array(nv);
+    let L = 0;
+    for (let i = 1; i < nv; i++) { L += Math.hypot(r.p[2 * i] - r.p[2 * i - 2], r.p[2 * i + 1] - r.p[2 * i - 1]); cum[i] = L; }
+    if (L < 2.5) continue;
+    const mi = Math.floor(nv / 2), mx = r.p[mi * 2], mz = r.p[mi * 2 + 1];
+    paths.push({ p: r.p, cum, L, nv, hw: Math.max(0.6, Math.min((r.w || 2) / 2, 4)), busy: busyAt(mx, mz), conn: [[], []], ent: [false, false], mx, mz, cross: r.fw === 'crossing' });
+  }
+  const vgrid = new Map(), VC = 2;
+  paths.forEach((pa, pi) => { for (let v = 0; v < pa.nv; v++) { const k = Math.floor(pa.p[2 * v] / VC) * 100003 + Math.floor(pa.p[2 * v + 1] / VC); let l = vgrid.get(k); if (!l) vgrid.set(k, (l = [])); l.push(pi, v); } });
+  const entrances = [];
+  paths.forEach((pa, pi) => {
+    for (let e = 0; e < 2; e++) {
+      const v = e ? pa.nv - 1 : 0, x = pa.p[2 * v], z = pa.p[2 * v + 1];
+      const gx = Math.floor(x / VC), gz = Math.floor(z / VC);
+      for (let ix = gx - 1; ix <= gx + 1; ix++) for (let iz = gz - 1; iz <= gz + 1; iz++) {
+        const l = vgrid.get(ix * 100003 + iz); if (!l) continue;
+        for (let j = 0; j < l.length; j += 2) {
+          const pj = l[j], vj = l[j + 1]; if (pj === pi) continue;
+          const q = paths[pj]; if (Math.hypot(q.p[2 * vj] - x, q.p[2 * vj + 1] - z) < 1.2) pa.conn[e].push(pj, vj);
+        }
+      }
+      if (!pa.conn[e].length && !pa.cross) {
+        const pv = e ? pa.nv - 2 : 1, ux = x - pa.p[2 * pv], uz = z - pa.p[2 * pv + 1], ul = Math.hypot(ux, uz) || 1;
+        let nearB = false;
+        for (const dd of [1.5, 3.5]) if (inBuilding(x + ux / ul * dd, z + uz / ul * dd)) nearB = true;
+        if (!nearB) for (let a = 0; a < 6 && !nearB; a++) nearB = inBuilding(x + Math.cos(a) * 3, z + Math.sin(a) * 3);
+        if (nearB) { pa.ent[e] = true; entrances.push(pi, e); }
+      }
+    }
+  });
+  // path grid (by midpoint) for spawning around the player
+  const PG = 80, pgrid = new Map();
+  paths.forEach((pa, pi) => { const k = Math.floor(pa.mx / PG) * 100003 + Math.floor(pa.mz / PG); let l = pgrid.get(k); if (!l) pgrid.set(k, (l = [])); l.push(pi); });
+  const candI = new Int32Array(paths.length), candW = new Float32Array(paths.length);
+  let candN = 0, candSum = 0, candX = 1e9, candZ = 1e9;
+  const buildCand = (px, pz) => {
+    candN = 0; candSum = 0; candX = px; candZ = pz;
+    const R = RECYCLE, g0x = Math.floor((px - R) / PG), g1x = Math.floor((px + R) / PG), g0z = Math.floor((pz - R) / PG), g1z = Math.floor((pz + R) / PG);
+    for (let gx = g0x; gx <= g1x; gx++) for (let gz = g0z; gz <= g1z; gz++) {
+      const l = pgrid.get(gx * 100003 + gz); if (!l) continue;
+      for (const pi of l) {
+        const pa = paths[pi], d = Math.hypot(pa.mx - px, pa.mz - pz); if (d > R) continue;
+        candSum += Math.min(pa.L, 120) * (0.06 + pa.busy * pa.busy) * Math.pow(18 / Math.max(18, d), 2.2);   // ~uniform in r (plus near bias), not in area
+        candI[candN] = pi; candW[candN] = candSum; candN++;
+      }
+    }
+  };
+  const pickCand = (r) => { let lo2 = 0, hi2 = candN - 1; const x = r * candSum; while (lo2 < hi2) { const m = (lo2 + hi2) >> 1; if (candW[m] < x) lo2 = m + 1; else hi2 = m; } return paths[candI[lo2]]; };
+
+  // ---- agents
+  const WALK = 0, BENCH = 1, STAND = 2, LAWN = 3, FRIS = 4, WAIT = 5, DOOR = 6;
+  const cal0 = pedCalendar();
+  const pr = rng(0.777);
+  const agents = [];
+  const tmp = new THREE.Color();
+  const mk = (type, pose, bitsP) => {
+    tmp.set(PED_TOPS[Math.floor(pr() * PED_TOPS.length)]);
+    const longH = pr() < 0.4;
+    let bits = 0;
+    if (pr() < bitsP.phone) bits |= 1;
+    if (pr() < 0.55) bits |= 2;
+    if (longH) bits |= 4;
+    if (pr() < (cal0.warm ? 0.35 : 0.03)) bits |= 8;
+    if (pr() < (cal0.warm ? 0.5 : 0.1)) bits |= 16;
+    if (pr() < bitsP.pack) bits |= 32;
+    const a = {
+      type, pose, act: pr(), on: false, seen: false, x: 0, z: 0, y: 0, ry: 0, ryS: 0, head: 0, inView: false,
+      h: (0.91 + pr() * 0.16) * (longH ? 0.96 : 1), g: 0.88 + pr() * 0.28, r: tmp.r, gC: tmp.g, b: tmp.b,
+      key: pr(), bits, ph0: pr() * 6.283, freq: 0, D: 0, pushX: 0, pushZ: 0, lodAcc: 0, dist: 0, li: agents.length,
+      c: null, s: 0, dir: 1, seg: 0, speed: 0, lat: 0, av: 0, slow: 1, hidden: 0, leader: null, ds: 0, dl: 0,
+      gCode: 0, gStyle: 0, gPants: 0, gCol: 0,
+    };
+    (mk.into || agents).push(a);
+    return a;
+  };
+  const laneFor = (pa) => 0.2 + Math.random() * Math.max(0.05, pa.hw - 0.55);
+  const P = { x: 0, z: 0, dx: 0, dz: 1 };
+  const placeOnPath = (a, s, lat) => {
+    const pa = a.c, cum = pa.cum, pp = pa.p;
+    let sg = Math.min(a.seg, pa.nv - 2);
+    while (sg < pa.nv - 2 && s > cum[sg + 1]) sg++;
+    while (sg > 0 && s < cum[sg]) sg--;
+    a.seg = sg;
+    const ax = pp[2 * sg], az = pp[2 * sg + 1], bx = pp[2 * sg + 2], bz = pp[2 * sg + 3];
+    const sl = cum[sg + 1] - cum[sg] || 1, t = Math.max(0, Math.min(1, (s - cum[sg]) / sl));
+    const dx = (bx - ax) / sl * a.dir, dz = (bz - az) / sl * a.dir;
+    P.dx = dx; P.dz = dz;
+    P.x = ax + (bx - ax) * t - dz * lat; P.z = az + (bz - az) * t + dx * lat;
+  };
+  let camOK = false, camFX = 0, camFZ = -1, camPX = 0, camPZ = 0;
+  const visibleAt = (x, z) => { if (!camOK) return false; _pedSph.center.set(x, pathY + 0.9, z); return _pedFr.intersectsSphere(_pedSph); };
+  // put a walker somewhere busy near the player, out of sight when possible (no pop-in)
+  const spawnNear = (a, px, pz, anywhere = false, maxD = RECYCLE) => {
+    if (!candN) return false;
+    for (let tr = 0; tr < 8; tr++) {
+      const pa = pickCand(Math.random());
+      const door = pa.ent[0] || pa.ent[1];
+      if (door && Math.random() < 0.5) { const e = pa.ent[1] ? 1 : 0; a.s = e ? pa.L - 0.05 : 0.05; a.dir = e ? -1 : 1; }
+      else { a.s = Math.random() * pa.L; a.dir = Math.random() < 0.5 ? 1 : -1; }
+      a.c = pa; a.seg = 0; a.lat = a.leader ? 0 : laneFor(pa);
+      placeOnPath(a, a.s, a.lat);
+      const d = Math.hypot(P.x - px, P.z - pz);
+      const front = !camOK || (P.x - camPX) * camFX + (P.z - camPZ) * camFZ > 0;   // prefer the camera's front half (just outside the view) so people walk into shot
+      if (d < maxD && (anywhere || (!visibleAt(P.x, P.z) && (front || tr >= 5 || Math.random() < 0.3)))) { a.x = P.x; a.z = P.z; a.dist = d; a.hidden = 0; a.ryS = Math.atan2(P.dx, P.dz); return true; }
+    }
+    return false;
+  };
+  const atEnd = (a, e) => {
+    const pa = a.c, l = pa.conn[e];
+    if (l.length) {
+      let j = Math.floor(Math.random() * (l.length / 2)) * 2;
+      if (l.length > 2 && paths[l[j]] === pa) j = (j + 2) % l.length;
+      const np = paths[l[j]], vi = l[j + 1];
+      a.c = np; a.s = np.cum[vi];
+      a.dir = vi === 0 ? 1 : vi === np.nv - 1 ? -1 : (Math.random() < 0.5 ? 1 : -1);
+      a.seg = Math.min(vi, np.nv - 2);
+      if (a.lat > np.hw) a.lat = Math.max(0.15, np.hw - 0.3);
+    } else if (pa.ent[e]) a.hidden = 3 + Math.random() * 15;        // went inside
+    else { a.s = e ? pa.L : 0; a.dir = -a.dir; }
+  };
+
+  // walkers: solos, pairs, trios, joggers (kept around the player)
+  buildCand(0, -60);
+  let nW = 0;
+  while (nW < POOL && candN) {
+    const roll = pr(), size = roll < 0.6 ? 1 : roll < 0.87 ? 2 : 3;
+    const jog = size === 1 && pr() < 0.04;
+    const L = mk(WALK, jog ? 1 : 0, { phone: size === 1 ? 0.18 : 0.04, pack: 0.68 });
+    L.speed = jog ? 2.6 + pr() * 0.7 : (size > 1 ? 1.05 : 1.15) + pr() * 0.35;
+    L.freq = (Math.PI * 2 * L.speed) / ((jog ? 2.2 : 1.45) * L.h);
+    const pa = pickCand(pr()); L.c = pa; L.s = pr() * pa.L; L.dir = pr() < 0.5 ? 1 : -1; L.lat = size > 1 ? Math.min(pa.hw * 0.4, 0.5) : 0.2 + pr() * Math.max(0.05, pa.hw - 0.55);
+    nW++;
+    for (let k = 1; k < size; k++) {
+      const Mb = mk(WALK, 0, { phone: 0.03, pack: 0.62 });
+      Mb.leader = L; Mb.speed = L.speed; Mb.freq = (Math.PI * 2 * L.speed) / (1.45 * Mb.h); Mb.act = L.act;
+      Mb.ds = (pr() - 0.5) * 0.35; Mb.dl = k === 1 ? -0.62 : 0.62;
+      nW++;
+    }
+  }
+  // bench sitters (benches oriented like props.js: backrest +z faces away from the nearest footway)
+  const BEN = data.benches || [];
+  for (let i = 0; i < BEN.length; i += 2) {
+    const bx = BEN[i], bz = BEN[i + 1];
+    const ns = nearestSeg(bx, bz, 10, (s) => !s.veh);
+    let ry = ns ? -Math.atan2(ns.s.dz, ns.s.dx) : hash2(bx, bz) * 6.28;
+    if (ns) { const fx = bx - ns.qx, fz = bz - ns.qz; if (fx * Math.sin(ry) + fz * Math.cos(ry) < 0) ry += Math.PI; }
+    const two = pr() < 0.5;
+    for (let k = 0; k < (two ? 2 : 1); k++) {
+      const a = mk(BENCH, 2, { phone: 0.3, pack: 0.45 });
+      const xl = two ? (k ? 0.42 : -0.42) : (pr() - 0.5) * 0.6, zl = 0.02;
+      a.x = bx + xl * Math.cos(ry) + zl * Math.sin(ry); a.z = bz - xl * Math.sin(ry) + zl * Math.cos(ry);
+      a.ry = a.ryS = ry + Math.PI; a.y = 0; a.head = two ? (k ? -0.35 : 0.35) : 0;
+    }
+  }
+  const cluster = (cx, cz, n, type, actBase, faceX, faceZ) => {
+    const a0 = pr() * 6.28;
+    for (let k = 0; k < n; k++) {
+      const ag = mk(type, 3, { phone: type === WAIT ? 0.3 : 0.12, pack: type === DOOR ? 0.8 : 0.6 });
+      if (type === WAIT) { // waiting at a crosswalk: loose line facing across the road
+        ag.x = cx + (k - (n - 1) / 2) * 0.7 * -faceZ + (pr() - 0.5) * 0.4 * faceX; ag.z = cz + (k - (n - 1) / 2) * 0.7 * faceX + (pr() - 0.5) * 0.4 * faceZ;
+        ag.ry = ag.ryS = Math.atan2(faceX, faceZ) + (pr() - 0.5) * 0.4;
+      } else {
+        const ang = a0 + (k / n) * Math.PI * 2, rad = 0.62 + pr() * 0.15;
+        ag.x = cx + Math.cos(ang) * rad; ag.z = cz + Math.sin(ang) * rad;
+        ag.ry = ag.ryS = Math.atan2(cx - ag.x, cz - ag.z);
+      }
+      ag.y = pathY; ag.act = actBase + pr() * 0.1;
+    }
+  };
+  // chatting clusters beside the busiest wide walks
+  const wide = paths.filter((pa) => pa.hw >= 1.5 && pa.busy > 0.35).sort((a, b) => b.busy - a.busy);
+  for (let c = 0; c < (hi ? 26 : med ? 14 : 6) && wide.length; c++) {
+    for (let tries = 0; tries < 8; tries++) {
+      const pa = wide[Math.floor(Math.pow(pr(), 1.6) * wide.length)];
+      const v = Math.floor(pr() * (pa.nv - 1)), ax = pa.p[2 * v], az = pa.p[2 * v + 1], bx = pa.p[2 * v + 2], bz = pa.p[2 * v + 3];
+      const L = Math.hypot(bx - ax, bz - az); if (L < 4) continue;
+      const t = 0.3 + pr() * 0.4, sd = pr() < 0.5 ? 1 : -1, off = pa.hw * 0.6 + 0.4;
+      const cx = ax + (bx - ax) * t - (bz - az) / L * off * sd, cz = az + (bz - az) * t + (bx - ax) / L * off * sd;
+      if (inBuilding(cx, cz)) continue;
+      cluster(cx, cz, 3 + (pr() < 0.45 ? 1 : 0), STAND, (c / 26) * 0.5);
+      break;
+    }
+  }
+  // clusters outside the doors of busy buildings
+  const doors = [];
+  for (let i = 0; i < entrances.length; i += 2) { const pa = paths[entrances[i]]; if (pa.busy > 0.3) doors.push(entrances[i], entrances[i + 1], pa.busy); }
+  for (let c = 0, n = 0; c < doors.length && n < (hi ? 30 : med ? 16 : 6); c += 3) {
+    if (pr() > 0.55) continue;
+    const pa = paths[doors[c]], e = doors[c + 1], v = e ? pa.nv - 1 : 0, pv = e ? pa.nv - 2 : 1;
+    const x = pa.p[2 * v], z = pa.p[2 * v + 1], ux = pa.p[2 * pv] - x, uz = pa.p[2 * pv + 1] - z, ul = Math.hypot(ux, uz) || 1;
+    const cx = x + ux / ul * 2.6 + uz / ul * 1.3, cz = z + uz / ul * 2.6 - ux / ul * 1.3;
+    if (inBuilding(cx, cz)) continue;
+    cluster(cx, cz, 2 + Math.floor(pr() * 3), DOOR, pr() * 0.85); n++;
+  }
+  // waiting at crosswalks (both ends)
+  let nx = 0;
+  for (const pa of paths) {
+    if (!pa.cross || pa.busy < 0.25 || nx > (hi ? 60 : med ? 30 : 10)) continue;
+    for (let e = 0; e < 2; e++) {
+      if (pr() > 0.7) continue;
+      const v = e ? pa.nv - 1 : 0, ov = e ? 0 : pa.nv - 1;
+      const x = pa.p[2 * v], z = pa.p[2 * v + 1], ox = pa.p[2 * ov], oz = pa.p[2 * ov + 1], l = Math.hypot(ox - x, oz - z) || 1;
+      const fx = (ox - x) / l, fz = (oz - z) / l;
+      cluster(x - fx * 0.9, z - fz * 0.9, 1 + Math.floor(pr() * 3), WAIT, pr() * 0.7, fx, fz); nx++;
+    }
+  }
+  // Memorial Mall: lawn sitters and frisbee pairs (warm months)
+  const mall = data.areas.find((a) => a.n === 'Memorial Mall');
+  if (mall && cal0.warm) {
+    const ring = cleanRing(mall.p), bb = bbox(ring);
+    const lawnOK = (x, z) => pointInPoly(x, z, ring, mall.holes) && !onAnyWay(x, z, 1.8) && !inBuilding(x, z);
+    const rand = () => { for (let i = 0; i < 40; i++) { const x = bb[0] + pr() * (bb[2] - bb[0]), z = bb[1] + pr() * (bb[3] - bb[1]); if (lawnOK(x, z)) return [x, z]; } return null; };
+    for (let g2 = 0; g2 < (hi ? 8 : 4); g2++) {
+      const p0 = rand(); if (!p0) continue;
+      const n = pr() < 0.6 ? 2 : 1, face = pr() * 6.28;
+      for (let k = 0; k < n; k++) {
+        const a = mk(LAWN, 4, { phone: 0.25, pack: 0.3 });
+        a.x = p0[0] + (k ? Math.cos(face) * 1.4 : 0); a.z = p0[1] + (k ? Math.sin(face) * 1.4 : 0); a.y = 0;
+        a.ry = a.ryS = Math.atan2((k ? p0[0] : a.x + Math.cos(face)) - a.x, (k ? p0[1] : a.z + Math.sin(face)) - a.z);
+        a.act = g2 / 8 * 0.5;
+      }
+    }
+    for (let f = 0; f < (hi ? 2 : 1); f++) {
+      const p0 = rand(); if (!p0) continue;
+      const ang = pr() * 6.28, D = 9 + pr() * 4, bx = p0[0] + Math.sin(ang) * D, bz = p0[1] + Math.cos(ang) * D;
+      if (!lawnOK(bx, bz)) continue;
+      const A = mk(FRIS, 5, { phone: 0, pack: 0 }), Bp = mk(FRIS, 6, { phone: 0, pack: 0 });
+      A.x = p0[0]; A.z = p0[1]; A.ry = A.ryS = ang; A.D = D; A.y = 0;
+      Bp.x = bx; Bp.z = bz; Bp.ry = Bp.ryS = ang + Math.PI; Bp.y = 0; Bp.ph0 = A.ph0; Bp.act = A.act = 0.1 + f * 0.2;
+    }
+  }
+
+
+  // ---- Greek life: chapter members hanging out at the fraternity / sorority houses.
+  // Houses are data.buildings with lm === 'greek' (n = chapter, g = letters); activity spots come from
+  // ctx.greekSpots [{ house, letters, x, z, kind, y?, ry? }] when the Greek landmark module publishes them,
+  // otherwise from points in front of each house on the street side. Both are read lazily.
+  const GREEK = 7;
+  const houses = [];
+  let greekT = 0, greekFrac = 0, greekCount = -1, greekStyled = false;
+  const SORORITY_RE = /Alpha Chi Omega|Alpha Gamma Delta|Alpha Omicron Pi|Alpha Phi\b|Alpha Xi Delta|Alpha Delta Pi|Chi Omega|Delta Delta Delta|Tri Delta|Delta Gamma|Delta Zeta|Gamma Phi Beta|Kappa Alpha Theta|Kappa Delta|Kappa Kappa Gamma|Phi Mu\b|Pi Beta Phi|Sigma Kappa|Zeta Tau Alpha|Alpha Sigma Alpha|Sigma Delta Tau|Phi Sigma Sigma|Alpha Kappa Alpha|Delta Sigma Theta|Sigma Gamma Rho|Zeta Phi Beta|Theta Phi Alpha|Alpha Epsilon Phi|Sorority/i;
+  const DARK = [1, 2, 5, 8, 9, 6, 7, 3];
+  const lettersOf = (b) => {
+    const out = [];
+    for (const ch of String(b.g || '').toUpperCase()) { const i = GREEK_ABC.indexOf(ch); if (i >= 0) out.push(i); }
+    if (!out.length && b.n) for (const wd of String(b.n).toLowerCase().split(/[^a-z]+/)) { const i = GREEK_NAMES.indexOf(wd); if (i >= 0) out.push(i); }
+    return out.slice(0, 3);
+  };
+  const codeOf = (L) => (L.length ? (L[0] + 1) + 25 * (L.length > 1 ? L[1] + 1 : 0) + 625 * (L.length > 2 ? L[2] + 1 : 0) : 0);
+  const hashStr = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
+  const pickOf = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  function addHouse(b) {
+    let cx = 0, cz = 0; for (let i = 0; i < b.p.length; i += 2) { cx += b.p[i]; cz += b.p[i + 1]; }
+    cx /= b.p.length / 2; cz /= b.p.length / 2;
+    const sor = b.sorority === true || b.kind === 'sorority' || SORORITY_RE.test(b.n || '');
+    const hsh = hashStr((b.n || '') + (b.g || '') + cx.toFixed(0));
+    const prim = sor ? [12, 4, 3, 9, 6, 7, 2, 5, 10][Math.floor(hsh * 9)] : [2, 3, 5, 6, 7, 8, 9, 1, 10, 4][Math.floor(hsh * 10)];
+    const sec = DARK.includes(prim) ? [0, 10, 11, 14][Math.floor(hsh * 997 % 4)] : [1, 2, 0][Math.floor(hsh * 991 % 3)];
+    // front of the house = toward the nearest street
+    const ns = nearestSeg(cx, cz, 90, (sg) => sg.veh);
+    let fx = 0, fz = 1;
+    if (ns) { fx = ns.qx - cx; fz = ns.qz - cz; const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l; }
+    let e = 4; for (let i = 0; i < b.p.length; i += 2) e = Math.max(e, (b.p[i] - cx) * fx + (b.p[i + 1] - cz) * fz);
+    houses.push({ b, n: b.n || '', g: b.g || '', cx, cz, fx, fz, e, sor, prim, sec, code: codeOf(lettersOf(b)), agents: null, fromSpots: false, hsh });
+  }
+  const spotsFor = (H) => {
+    const S = ctx.greekSpots;
+    if (!Array.isArray(S) || !S.length) return [];
+    return S.filter((sp) => sp && Number.isFinite(sp.x) && Number.isFinite(sp.z) && (sp.house === H.n || sp.house === H.b || (H.g && sp.letters === H.g)));
+  };
+  function style(a, H) {
+    const sor = H.sor ? Math.random() < 0.94 : Math.random() < 0.05, warm = cal.warm;
+    a.gCode = H.code && Math.random() < 0.8 ? H.code : 0;
+    const lightPrim = !DARK.includes(H.prim);
+    a.gStyle = a.gCode ? (lightPrim || Math.random() < (sor ? 0.4 : 0.6) ? 1 : 2) : 0;
+    let top, letter = 0;
+    if (a.gStyle === 1) { top = GREEK_COLS[H.prim]; letter = H.sec; }                                   // chapter-colour tee, contrast letters
+    else if (a.gStyle === 2) { top = sor ? pickOf(['#f4f4f2', '#f2a7c3', '#9a9da1', '#efe6d2']) : pickOf(['#f4f4f2', '#9a9da1', '#efe6d2']); letter = H.prim; } // light tee, chapter letters
+    else top = Math.random() < 0.5 ? GREEK_COLS[H.prim] : PED_TOPS[Math.floor(Math.random() * PED_TOPS.length)]; // quarter-zip / crewneck
+    tmp.set(top); a.r = tmp.r; a.gC = tmp.g; a.b = tmp.b;
+    const capIdx = Math.random() < 0.55 ? H.prim : (Math.random() < 0.5 ? 0 : 1);
+    a.gCol = letter + 16 * capIdx;
+    let bits = a.bits & (1 | 2);                                                                        // keep phone + umbrella ownership
+    const r = Math.random();
+    if (sor) {
+      if (Math.random() < 0.85) { bits |= 4; if (Math.random() < 0.55) bits |= 128; }                   // long hair, often up in a bun
+      a.gPants = r < 0.5 ? 3 : r < 0.82 ? 4 : (warm ? 1 : 4);
+      if (a.gPants === 1) bits |= 8;
+      if (Math.random() < (warm ? 0.6 : 0.25)) bits |= 16;
+      a.h = 0.9 + Math.random() * 0.09; a.g = 0.86 + Math.random() * 0.14;
+    } else {
+      if (Math.random() < 0.5) bits |= 64;                                                               // backwards cap
+      if (Math.random() < 0.05) bits |= 4;
+      if (warm && Math.random() < 0.75) { a.gPants = Math.random() < 0.6 ? 1 : 2; bits |= 8; }           // khaki / athletic shorts
+      else a.gPants = r < 0.5 ? 1 : r < 0.8 ? 4 : 2;                                                     // khakis, jeans, joggers
+      if (Math.random() < (warm ? 0.75 : 0.35)) bits |= 16;
+      a.h = 0.97 + Math.random() * 0.1; a.g = 0.95 + Math.random() * 0.22;
+    }
+    a.bits = bits;
+  }
+  function person(H, pose, x, z, ry, y, act) {
+    const a = mk(GREEK, pose, { phone: pose === 2 || pose === 3 ? 0.15 : 0, pack: 0.03 });
+    a.x = x; a.z = z; a.y = y; a.ry = a.ryS = ry; a.act = Math.min(0.99, act); style(a, H);
+    return a;
+  }
+  function activity(H, sp) {
+    const fx = sp.fx ?? H.fx, fz = sp.fz ?? H.fz, y = Number.isFinite(sp.y) ? sp.y : 0;
+    let ax = -fz, az = fx;                                                                              // play axis: along the street
+    if (Number.isFinite(sp.ry)) { ax = Math.sin(sp.ry); az = Math.cos(sp.ry); }
+    const face = (tx, tz, x, z) => Math.atan2(tx - x, tz - z);
+    const act = Math.random() * 0.85, X = sp.x, Z = sp.z;
+    if (sp.kind === 'porch') {
+      const n = 2 + Math.floor(Math.random() * 3), sit = Math.ceil(n / 2);
+      for (let i = 0; i < n; i++) {
+        if (i < sit) { const o = (i - (sit - 1) / 2) * 0.62; person(H, 2, X + ax * o, Z + az * o, Math.atan2(fx, fz), y, act + i * 0.03); }
+        else { const o = (i - sit - 0.5) * 0.9, x = X + fx * 1.1 + ax * o, z = Z + fz * 1.1 + az * o; person(H, 3, x, z, face(X, Z, x, z), y, act + 0.05); }
+      }
+    } else if (sp.kind === 'cornhole') {                                                                // 2 v 2, alternating underhand tosses
+      for (let i = 0; i < 4; i++) {
+        const end = i % 2 ? 1 : -1, side = i < 2 ? 0.45 : -0.45;
+        const x = X + ax * 4.6 * end - az * side, z = Z + az * 4.6 * end + ax * side;
+        const a = person(H, 7, x, z, Math.atan2(-ax * end, -az * end), y, act); a.D = i * 0.25; a.ph0 = 0;
+      }
+      if (Math.random() < 0.7) { const x = X - ax * 5.5 + fx * 2, z = Z - az * 5.5 + fz * 2; person(H, 3, x, z, face(X, Z, x, z), y, act + 0.1); }
+    } else if (sp.kind === 'grill') {
+      const gx = X - fx * 0.75, gz = Z - fz * 0.75;
+      person(H, 8, gx, gz, face(X, Z, gx, gz), y, act);
+      const n = 2 + Math.floor(Math.random() * 2);
+      for (let i = 0; i < n; i++) { const an = Math.atan2(fx, fz) + (i - (n - 1) / 2) * 0.9; const x = X + Math.sin(an) * 1.7, z = Z + Math.cos(an) * 1.7; person(H, 3, x, z, face(X, Z, x, z), y, act + 0.04 * i); }
+    } else if (sp.kind === 'volleyball') {
+      for (const o of [-3, 3]) { const x = X + ax * o, z = Z + az * o; person(H, 3, x, z, face(X, Z, x, z), y, act); }
+      const n = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * 1.2, x = X + fx * 6.5 + ax * o, z = Z + fz * 6.5 + az * o; person(H, 3, x, z, face(X, Z, x, z), y, act + 0.05 + 0.03 * i); }
+    } else {                                                                                            // lawn: tossing a football (or frisbee)
+      const A = person(H, 5, X - ax * 5.5, Z - az * 5.5, Math.atan2(ax, az), y, act);
+      const Bq = person(H, 6, X + ax * 5.5, Z + az * 5.5, Math.atan2(-ax, -az), y, act);
+      A.D = 11; Bq.ph0 = A.ph0;
+      if (Math.random() < 0.7) A.bits |= 256;                                                           // football instead of the disc
+      if (Math.random() < 0.5) { const x = X + fx * 2.5, z = Z + fz * 2.5; person(H, 3, x, z, face(X, Z, x, z), y, act + 0.08); }
+    }
+  }
+  function createHouse(H) {
+    const spots = spotsFor(H);
+    H.fromSpots = spots.length > 0;
+    H.agents = []; mk.into = H.agents;
+    if (spots.length) for (const sp of spots) activity(H, sp);
+    else {
+      const at = (d, o) => [H.cx + H.fx * (H.e + d) - H.fz * o, H.cz + H.fz * (H.e + d) + H.fx * o];
+      const p0 = at(1.6, 0); activity(H, { x: p0[0], z: p0[1], kind: 'porch' });
+      const kinds = ['cornhole', 'grill', 'lawn', 'volleyball', 'cornhole', 'lawn'];
+      const k1 = kinds[Math.floor(H.hsh * kinds.length)], p1 = at(7.5, -4.5);
+      if (!inBuilding(p1[0], p1[1])) activity(H, { x: p1[0], z: p1[1], kind: k1 });
+      if (H.hsh * 7 % 1 < 0.55) { const k2 = k1 === 'grill' ? 'lawn' : 'grill', p2 = at(7, 4.5); if (!inBuilding(p2[0], p2[1])) activity(H, { x: p2[0], z: p2[1], kind: k2 }); }
+    }
+    mk.into = null;
+  }
+  function greekActivity(hour, weekend, w) {
+    const h = ((hour % 24) + 24) % 24;
+    let f = h < 2 ? 0.55 : h < 7 ? 0.04 : h < 11 ? 0.12 : h < 15 ? 0.3 : h < 19 ? 0.85 : 0.95;   // busiest late afternoon + evening
+    if (weekend) f = Math.min(1, f * 1.2 + (h >= 11 && h < 19 ? 0.3 : 0));
+    if (w === 'rain' || w === 'storm' || w === 'snow') f *= 0.1;                                 // inside in bad weather
+    if (!cal.warm) f *= 0.85;
+    return f;
+  }
+  function greekScan(px, pz, hour, w) {
+    let n = 0; for (const b of data.buildings) if (b.lm === 'greek') n++;
+    if (n !== greekCount) {
+      greekCount = n;
+      const have = new Set(houses.map((H) => H.b));
+      for (const b of data.buildings) if (b.lm === 'greek' && !have.has(b) && b.p && b.p.length >= 6) addHouse(b);
+    }
+    if (houses.length && !greekStyled) {                                                           // some students wear letters on campus too
+      greekStyled = true;
+      for (const a of agents) if (a.type === WALK && a.pose === 0 && a.li % 9 === 0) style(a, houses[Math.floor(Math.random() * houses.length)]);
+    }
+    greekFrac = greekActivity(hour, cal.weekend, w);
+    for (const H of houses) {
+      const d = Math.hypot(H.cx - px, H.cz - pz);
+      if (d < 200 && (!H.agents || (!H.fromSpots && spotsFor(H).length))) createHouse(H);
+    }
+  }
+
+  // ---- runtime
+  let frame = 0, densT = 0, calT = 0, cal = cal0, R = RMAX, lastPX = NaN, lastPZ = NaN;
+  const outIdx = new Int32Array(8), NEAR_SHARE = 0.3;
+  const frac = [0, 0, 0, 0, 0, 0, 0];
+  const write = (T, a, x, z) => {
+    const k = T.k, o16 = k * 16, cs = Math.cos(a.ry), sn = Math.sin(a.ry), g = a.g, gz = 1 + (g - 1) * 0.6, h = a.h, M = T.M;
+    M[o16] = cs * g; M[o16 + 1] = 0; M[o16 + 2] = -sn * g; M[o16 + 3] = 0;
+    M[o16 + 4] = 0; M[o16 + 5] = h; M[o16 + 6] = 0; M[o16 + 7] = 0;
+    M[o16 + 8] = sn * gz; M[o16 + 9] = 0; M[o16 + 10] = cs * gz; M[o16 + 11] = 0;
+    M[o16 + 12] = x; M[o16 + 13] = a.y; M[o16 + 14] = z; M[o16 + 15] = 1;
+    T.C[3 * k] = a.r; T.C[3 * k + 1] = a.gC; T.C[3 * k + 2] = a.b;
+    T.PA[4 * k] = a.key; T.PA[4 * k + 1] = a.bits; T.PA[4 * k + 2] = a.ph0; T.PA[4 * k + 3] = a.type === WALK ? a.freq * a.slow : 0;
+    T.AX[4 * k] = a.pose; T.AX[4 * k + 1] = a.head; T.AX[4 * k + 2] = a.dist > LOD_D ? 1 : 0; T.AX[4 * k + 3] = a.D;
+    T.GK[4 * k] = a.gCode; T.GK[4 * k + 1] = a.gStyle; T.GK[4 * k + 2] = a.gPants; T.GK[4 * k + 3] = a.gCol;
+    T.k = k + 1;
+  };
+  const upload = (attr, n) => { attr.clearUpdateRanges(); if (n) attr.addUpdateRange(0, n); attr.needsUpdate = true; };
+  const finish = (T) => { T.mesh.count = T.k; upload(T.mesh.instanceMatrix, T.k * 16); upload(T.mesh.instanceColor, T.k * 3); upload(T.iPal, T.k * 4); upload(T.iAux, T.k * 4); upload(T.iGrk, T.k * 4); };
+
+  function update(dt, env, force = false) {
+    const step = Math.min(dt, 0.1);
+    frame++;
+    const p = env.player, px = p ? p.x : 0, pz = p ? p.z : 0;
+    const hour = env.hour ?? 12, w = env.weather || 'clear';
+    calT -= step; if (calT <= 0) { cal = pedCalendar(); calT = 60; }
+    densT -= step;
+    if (densT <= 0 || force) {
+      densT = 0.5;
+      const dens = crowdDensity(hour, cal.weekend, w, env.night ?? 0);
+      const day = hour >= 7 && hour < 22, wet = w === 'rain' || w === 'storm' || w === 'snow';
+      const mn = (hour % 1) * 60, surge = !cal.weekend && hour >= 8 && hour < 18 ? Math.max(pedGauss(mn - 20, 7), pedGauss(mn - 50, 7), pedGauss(mn + 10, 7)) : 0;
+      frac[WALK] = dens;
+      frac[BENCH] = day && !wet ? Math.min(0.8, 0.25 + dens * 0.5) : 0;
+      frac[STAND] = hour >= 8 && hour < 22 && w !== 'storm' ? Math.min(0.95, 0.15 + 0.4 * dens + 0.45 * surge) : 0;
+      frac[DOOR] = hour >= 8 && hour < 21 && w !== 'storm' ? Math.min(0.95, 0.08 + 0.85 * surge + 0.1 * dens) : 0;
+      frac[LAWN] = frac[FRIS] = cal.warm && hour >= 9 && hour < 19 && (w === 'clear' || w === 'cloudy') ? 0.85 : 0;
+      frac[WAIT] = day && w !== 'storm' ? Math.min(0.95, 0.12 + 0.8 * surge + 0.25 * dens) : 0;
+    }
+    const cam = env.camera;
+    camOK = !!(cam && cam.projectionMatrix);
+    if (camOK) {
+      cam.updateMatrixWorld(); _pedPM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _pedFr.setFromProjectionMatrix(_pedPM);
+      const me = cam.matrixWorld.elements, fl = Math.hypot(me[8], me[10]) || 1; camFX = -me[8] / fl; camFZ = -me[10] / fl; camPX = me[12]; camPZ = me[14];
+    }
+    const jumped = !(Math.hypot(px - lastPX, pz - lastPZ) <= 100);      // teleport / fast travel / first frame
+    lastPX = px; lastPZ = pz;
+    if (force || jumped || Math.hypot(px - candX, pz - candZ) > 25) buildCand(px, pz);
+    if (jumped && candN) {                                            // re-seed the whole pool around the new spot at once
+      for (let i = 0; i < agents.length; i++) { const a = agents[i]; if (a.type === WALK && !a.leader) { spawnNear(a, px, pz, true); a.seen = false; a.lodAcc = 0; } }
+    }
+    uUmb.value = w === 'rain' || w === 'storm' ? 1 : 0;
+    const R2 = R * R, t = env.elapsed || 0;
+    near.k = 0; far.k = 0;
+    let wanted = 0, n60 = 0, nAct = 0, nOut = 0;
+    for (let i = 0; i < agents.length; i++) {
+      const a = agents[i];
+      const want = a.act < frac[a.type];
+      if (a.type === WALK) {
+        const L = a.leader || a;
+        const every = L.dist > RMAX ? 8 : L.dist > NEAR_D ? 2 : 1;
+        const tick = force || (frame + L.li) % every === 0;
+        if (!a.leader) {
+          a.lodAcc += step;
+          if (tick) {
+            const h = a.lodAcc; a.lodAcc = 0;
+            if (a.hidden > 0) { a.hidden -= h; if (a.hidden <= 0 && !spawnNear(a, px, pz)) a.hidden = 1; }
+            else {
+              a.s += a.dir * a.speed * a.slow * h;
+              if (a.s >= a.c.L) atEnd(a, 1); else if (a.s <= 0) atEnd(a, 0);
+            }
+          }
+          if (!a.seen || force || a.hidden > 0 || (!a.inView && a.dist > 40)) a.on = want;
+          a.seen = true;
+        } else { a.c = L.c; a.dir = L.dir; a.hidden = L.hidden; a.on = L.on; if (L.seg !== undefined && a.c === L.c) a.seg = Math.min(a.seg, a.c.nv - 2); }
+        if (a.hidden > 0 || !a.on || !a.c) { if (!a.leader) a.dist = Math.hypot(a.x - px, a.z - pz); a.inView = false; continue; }
+        if (tick) {
+          const s = a.leader ? Math.max(0, Math.min(a.c.L, L.s + a.ds * a.dir)) : a.s;
+          placeOnPath(a, s, (a.leader ? L.lat + a.dl : a.lat) + a.av);
+          a.x = P.x; a.z = P.z; a.y = pathY;
+          const ex = a.x - px, ez = a.z - pz; a.dist = Math.sqrt(ex * ex + ez * ez);
+          if (!a.leader && a.dist > RECYCLE && !a.inView) { if (spawnNear(a, px, pz)) a.on = want; a.inView = false; continue; }
+          if (!a.leader) { nAct++; if (a.dist < 60) n60++; else if (a.dist > 90 && !a.inView && nOut < 6) outIdx[nOut++] = i; }
+          if (a.dist < 9) { // sidestep the player: drift laterally away, slow down when blocked
+            const rx = px - a.x, rz = pz - a.z, along = rx * P.dx + rz * P.dz, side = -rx * P.dz + rz * P.dx;
+            let target = 0, slow = 1;
+            if (along > -0.6 && along < 4.5 && Math.abs(side) < 1.1) {
+              target = (side > 0 ? -1 : 1) * (1.15 - Math.abs(side)) * Math.min(1, (4.5 - along) / 2.5);
+              if (Math.abs(side) < 0.55 && along > 0 && along < 1.4) slow = 0.35 + 0.65 * (along / 1.4);
+            }
+            a.av += (target - a.av) * (1 - Math.exp(-5 * step));
+            if (!a.leader) a.slow += (slow - a.slow) * (1 - Math.exp(-6 * step));
+          } else if (a.av !== 0 || a.slow !== 1) { a.av *= 1 - Math.min(1, 2 * step * every); if (!a.leader) a.slow = 1; }
+          const ry = Math.atan2(P.dx, P.dz) - a.av * 0.15;
+          if (a.dist < 40) { let d = ry - a.ryS; d = Math.atan2(Math.sin(d), Math.cos(d)); a.ryS += d * (1 - Math.exp(-9 * step)); } else a.ryS = ry;
+          a.ry = a.ryS;
+          a.head = a.leader ? (a.dl > 0 ? -0.35 : 0.35) * (0.5 + 0.5 * Math.sin(t * 0.45 + i)) : 0;
+        }
+      } else {
+        if ((frame + i) % 4 === 0 || force || !a.seen) a.dist = Math.hypot(a.x - px, a.z - pz);
+        if (!a.seen || force || (!a.inView && a.dist > 40)) a.on = want;
+        a.seen = true;
+        if (!a.on) { a.inView = false; continue; }
+      }
+      wanted += emit(a, px, pz, step);
+    }
+    // keep the near ring filled: free walking spreads people evenly over the network, so pull out-of-view walkers
+    // from the outer ring onto footways within 60 m (out of shot, preferably just beside the view)
+    if (nAct > 0 && n60 < nAct * NEAR_SHARE) for (let j = 0; j < Math.min(nOut, 3); j++) { const a = agents[outIdx[j]]; spawnNear(a, px, pz, false, 58); a.lodAcc = 0; }
+    // Greek life: people hanging out at the fraternity / sorority houses (simulated only near the player)
+    greekT -= step;
+    if (greekT <= 0 || force) { greekT = 1; greekScan(px, pz, hour, w); }
+    for (let hI = 0; hI < houses.length; hI++) {
+      const H = houses[hI];
+      if (!H.agents) continue;
+      if (Math.abs(H.cx - px) > 160 || Math.abs(H.cz - pz) > 160) { if (H.live) { H.live = false; for (const ag of H.agents) { ag.seen = false; ag.inView = false; } } continue; }
+      H.live = true;
+      const gf = greekFrac;
+      for (let j = 0; j < H.agents.length; j++) {
+        const a = H.agents[j];
+        if ((frame + j) % 4 === 0 || force || !a.seen) a.dist = Math.hypot(a.x - px, a.z - pz);
+        if (!a.seen || force || (!a.inView && a.dist > 40)) a.on = a.act < gf;
+        a.seen = true;
+        if (!a.on) { a.inView = false; continue; }
+        wanted += emit(a, px, pz, step);
+      }
+    }
+    // keep the visible count inside the budget by adapting the draw radius
+    if (wanted > TOTAL_CAP || far.k >= FAR_CAP) R = Math.max(70, R * 0.97); else if (wanted < TOTAL_CAP * 0.85) R = Math.min(RMAX, R * 1.01 + 0.1);
+    finish(near); finish(far);
+  }
+  function emit(a, px, pz, step) {
+      if (a.dist > R) { a.inView = false; return 0; }
+      a.inView = a.dist < 18 || !camOK || visibleAt(a.x, a.z);
+      if (!a.inView) return 0;
+      // never overlap the player: smooth push-out (sitters stay on their bench)
+      let x = a.x, z = a.z;
+      if (a.dist < 3 && a.type !== BENCH && a.type !== LAWN) {
+        const ex = x - px, ez = z - pz, d = Math.hypot(ex, ez), MIN = 0.64;
+        let tx = 0, tz = 0;
+        if (d < MIN) { const f = (MIN - d) / (d || 1); tx = ex * f; tz = ez * f; if (d < 1e-3) tx = MIN; }
+        a.pushX += (tx - a.pushX) * (1 - Math.exp(-14 * step)); a.pushZ += (tz - a.pushZ) * (1 - Math.exp(-14 * step));
+        x += a.pushX; z += a.pushZ;
+        const ex2 = x - px, ez2 = z - pz, d2 = Math.hypot(ex2, ez2);
+        if (d2 < MIN) { const f = MIN / (d2 || 1); x = px + (d2 > 1e-3 ? ex2 * f : MIN); z = pz + (d2 > 1e-3 ? ez2 * f : 0); }
+      } else if (a.pushX !== 0 || a.pushZ !== 0) { a.pushX *= 0.8; a.pushZ *= 0.8; if (Math.abs(a.pushX) + Math.abs(a.pushZ) < 1e-3) a.pushX = a.pushZ = 0; x += a.pushX; z += a.pushZ; }
+      if (near.k + far.k >= TOTAL_CAP) return 1;
+      if (a.dist < NEAR_D && near.k < NEAR_CAP) write(near, a, x, z);
+      else if (far.k < FAR_CAP) write(far, a, x, z);
+      return 1;
+  }
+  return { count: agents.length, update, mesh: near.mesh, farMesh: far.mesh, caps: [NEAR_CAP, FAR_CAP, TOTAL_CAP], tris: [triNear, triFar] };
 }

@@ -264,13 +264,75 @@ export class Audio {
     }
   }
 
-  step(gain = 0.08, surface = 'stone') {
+  // Footstep: a heel strike then a softer toe roll, textured by surface.
+  // surface: 'concrete' | 'brick' | 'asphalt' | 'grass' | 'snow' | 'wet' | 'wood' | 'stone'; run = 0..1; foot 'L'|'R'
+  step(gain = 0.1, surface = 'concrete', run = 0, foot = 'L') {
+    if (!this.ac || this.ac.state !== 'running') return;
+    const t = this.ac.currentTime + 0.005, r = Math.random, side = foot === 'R' ? 1.04 : 0.97;
+    const g = gain * (0.85 + r() * 0.3), toe = 0.07 - run * 0.035;   // running: heel and toe almost together
+    const thud = (at, k, f = 140) => this._noise(at, { dur: 0.07 + run * 0.03, gain: g * k, f0: f * side, type: 'lowpass', q: 0.9, buffer: this.brown });
+    switch (surface) {
+      case 'grass':
+        thud(t, 0.9, 110);
+        for (let i = 0; i < 5; i++) this._noise(t + i * 0.022 + r() * 0.012, { dur: 0.05 + r() * 0.04, gain: g * (0.32 - i * 0.04), f0: 3200 + r() * 2600, type: 'highpass', q: 0.4 });
+        this._noise(t + toe, { dur: 0.09, gain: g * 0.18, f0: 4200, type: 'highpass', q: 0.4 });
+        break;
+      case 'snow':
+        thud(t, 0.8, 120);
+        for (let i = 0; i < 9; i++) this._noise(t + i * 0.017 + r() * 0.01, { dur: 0.02 + r() * 0.02, gain: g * (0.55 - i * 0.04), f0: 1400 + r() * 2600, q: 2.2 });
+        break;
+      case 'wet':
+        thud(t, 0.7, 150);
+        this._noise(t, { dur: 0.13, gain: g * 0.55, f0: 2600 * side, f1: 900, q: 0.9 });
+        for (let i = 0; i < 3; i++) this._tone(t + 0.02 + r() * 0.08, 900 + r() * 900, { dur: 0.05, gain: g * 0.08, f1: 1900 + r() * 900, type: 'sine' });
+        break;
+      case 'wood':
+        thud(t, 1.1, 200);
+        this._tone(t, 150 * side, { dur: 0.09, gain: g * 0.35, f1: 120, type: 'triangle' });
+        this._noise(t, { dur: 0.04, gain: g * 0.5, f0: 1300, q: 1.4 });
+        this._noise(t + toe, { dur: 0.035, gain: g * 0.3, f0: 1100, q: 1.4 });
+        break;
+      default: { // hard surfaces
+        const c = surface === 'asphalt' ? 1500 : surface === 'brick' ? 1900 : surface === 'stone' ? 2500 : 2200;
+        const grit = surface === 'asphalt' ? 0.3 : surface === 'brick' ? 0.2 : 0.12;
+        thud(t, 0.9);
+        this._noise(t, { dur: 0.035, gain: g * 0.85, f0: c * side * (0.92 + r() * 0.16), q: 1.6 });          // heel click
+        this._noise(t + 0.004, { dur: 0.08, gain: g * grit, f0: 5200, type: 'highpass', q: 0.5 });           // grit / scuff
+        this._noise(t + toe, { dur: 0.03, gain: g * 0.42, f0: c * 1.25 * side, q: 1.8 });                     // toe
+        if (run > 0.5) this._noise(t + toe + 0.02, { dur: 0.07, gain: g * 0.15, f0: 6000, type: 'highpass' }); // sole slide
+      }
+    }
+  }
+  // Car horn (two detuned square tones through a band-pass), gain by distance
+  horn(gain = 0.08, long = false) {
+    if (!this.ac || this.ac.state !== 'running' || gain < 0.004) return;
+    const ac = this.ac, t = ac.currentTime, dur = long ? 0.55 : 0.22;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.9;
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + 0.015);
+    g.gain.setValueAtTime(gain, t + dur - 0.04); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    bp.connect(g).connect(this.sfx);
+    for (const f of [392, 494]) { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = f * (1 + (Math.random() - 0.5) * 0.01); o.connect(bp); o.start(t); o.stop(t + dur + 0.02); }
+  }
+  // Vehicle engine bed: rpm 0..1, throttle 0..1 (0,0 = silent)
+  setEngine(rpm = 0, throttle = 0, on = false) {
     if (!this.ac) return;
-    const t = this.ac.currentTime;
-    if (surface === 'snow') { this._noise(t, { dur: 0.16, gain: gain * 1.2, f0: 900, f1: 500, q: 0.7 }); return; }
-    if (surface === 'grass') { this._noise(t, { dur: 0.09, gain: gain * 0.8, f0: 2800, type: 'highpass', q: 0.5 }); return; }
-    this._noise(t, { dur: 0.06, gain, f0: 1600 + Math.random() * 400, q: 1.1 });
-    this._noise(t, { dur: 0.05, gain: gain * 0.6, f0: 220, type: 'lowpass', buffer: this.brown });
+    const ac = this.ac, t = ac.currentTime;
+    if (!this._eng) {
+      const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 40;
+      const o2 = ac.createOscillator(); o2.type = 'square'; o2.frequency.value = 20;
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = 2;
+      const g2 = ac.createGain(); g2.gain.value = 0.35;
+      const g = ac.createGain(); g.gain.value = 0;
+      o.connect(lp); o2.connect(g2).connect(lp); lp.connect(g).connect(this.sfx);
+      o.start(); o2.start();
+      this._eng = { o, o2, lp, g, rumble: this._bed(this.brown, 'lowpass', 180, 0, 0.8) };
+    }
+    const e = this._eng, f = 34 + rpm * 95;
+    e.o.frequency.setTargetAtTime(f, t, 0.08);
+    e.o2.frequency.setTargetAtTime(f * 0.5, t, 0.08);
+    e.lp.frequency.setTargetAtTime(220 + rpm * 700 + throttle * 600, t, 0.08);
+    e.g.gain.setTargetAtTime(on ? 0.05 + throttle * 0.06 + rpm * 0.03 : 0, t, on ? 0.08 : 0.3);
+    e.rumble.gain.setTargetAtTime(on ? 0.12 + rpm * 0.25 : 0, t, 0.15);
   }
   jump() { if (this.ac) this._noise(this.ac.currentTime, { dur: 0.22, gain: 0.05, f0: 600, f1: 1800, q: 0.7 }); }
   land(strength = 1) {
@@ -284,6 +346,27 @@ export class Audio {
     const t = this.ac.currentTime;
     [784, 988, 1175, 1568, 1976].forEach((f, i) => this._tone(t + i * 0.075, f, { dur: 0.9, gain: 0.07, type: 'triangle', rev: true }));
     this._tone(t + 0.4, 392, { dur: 1.4, gain: 0.05, type: 'sine', rev: true });
+  }
+  // locomotive bell: bright bronze clang, a few strokes
+  trainBell() {
+    if (!this.ac) return;
+    const ac = this.ac;
+    for (let k = 0; k < 3; k++) {
+      const t = ac.currentTime + k * 0.42;
+      const out = ac.createGain(); out.gain.value = 0.16; out.connect(this.sfx); out.connect(this.revSend);
+      for (const [r, a, dec] of [[1, 1, 1.6], [2.0, 0.5, 1.0], [2.76, 0.35, 0.7], [5.4, 0.15, 0.35]]) {
+        const o = ac.createOscillator(); o.frequency.value = 660 * r;
+        const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+        o.connect(g).connect(out); o.start(t); o.stop(t + dec + 0.05);
+      }
+    }
+  }
+  trainDoor(open = true) {
+    if (!this.ac) return;
+    const t = this.ac.currentTime;
+    this._noise(t, { dur: 0.12, gain: 0.16, f0: 160, type: 'lowpass', buffer: this.brown });
+    this._noise(t + 0.01, { dur: 0.05, gain: 0.08, f0: 1700, q: 2 });
+    if (open) this._noise(t + 0.25, { dur: 0.5, gain: 0.07, f0: 120, f1: 300, type: 'lowpass', buffer: this.brown }); // engine catches
   }
   whistle() {
     if (!this.ac) return;

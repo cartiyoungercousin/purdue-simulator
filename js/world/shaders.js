@@ -9,6 +9,12 @@ export const WU = {
   tCloud: { value: null },
   uTimeC: { value: 0 },
   uRain: { value: 0 },
+  uSeasonV: { value: new THREE.Vector4(1, 0, 0, 0) }, // foliage, autumn, spring, dormant (see seasons.js)
+  uLitter: { value: 0.1 },
+  uBare: { value: 0 },
+  tGMask: { value: null }, // RG ground detail mask (R lawn density, G worn), built in nature.js
+  uGMaskXf: { value: new THREE.Vector3(0, 0, 1) },
+  uGMaskOn: { value: 0 },
 };
 export function initWorldUniforms(ctx, tex) {
   const U = ctx.uniforms || {};
@@ -74,7 +80,9 @@ export function patch(mat, o) {
     if (o.uniforms) Object.assign(sh.uniforms, o.uniforms);
     if (o.clouds) Object.assign(sh.uniforms, { uCloudCover: WU.uCloudCover, uWindC: WU.uWindC, uSunDirW: WU.uSunDirW, tCloud: WU.tCloud, uTimeC: WU.uTimeC });
     if (o.puddles) Object.assign(sh.uniforms, { uRain: WU.uRain, uTimeC: WU.uTimeC });
-    let vp = (o.vertexPars || '') + '\n';
+    if (o.season) Object.assign(sh.uniforms, { uSeasonV: WU.uSeasonV, uLitter: WU.uLitter, uBare: WU.uBare });
+    const SEASON_PARS = o.season ? 'uniform vec4 uSeasonV; uniform float uLitter; uniform float uBare;\n' : '';
+    let vp = SEASON_PARS + (o.vertexPars || '') + '\n';
     if (o.world) vp += 'varying vec3 vWPos;\n';
     if (o.layerBias) vp += 'attribute float aLayer;\n';
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vp);
@@ -103,7 +111,7 @@ export function patch(mat, o) {
 
     let fp = GLSL_COMMON + (o.clouds ? CLOUD_PARS : '') +
       (o.puddles ? 'uniform float uRain;\n' + (o.clouds ? '' : 'uniform float uTimeC;\n') : '') +
-      (o.fragmentPars || '') + '\n';
+      SEASON_PARS + (o.fragmentPars || '') + '\n';
     if (o.world) fp += 'varying vec3 vWPos;\n';
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + fp);
     if (o.clouds && o.world) {

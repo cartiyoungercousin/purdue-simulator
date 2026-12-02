@@ -1,12 +1,13 @@
-// Purdue Memorial Union (1924–) — Collegiate Gothic / Tudor: red brick, heavy Indiana-limestone trim and
-// quoins, Tudor-arched leaded windows with drip-mould hoods that glow warmly at night, steep slate
-// cross-gabled ranges with coped gable parapets, finials, dormers and chimneys, and the crenellated
-// central entrance tower on the west front. Built in world coordinates over the OSM footprint
-// (which is axis-aligned, so the ranges are simple rectangles).
+// Purdue Memorial Union - Collegiate Gothic / Tudor, matched to Commons photos: orange-red brick with Indiana
+// limestone trim, the 1930s Union tower on the State Street front (full-height limestone frontispiece: round-
+// arched entrance with fan tracery, carved panels, mullioned window grid flanked by sculpted figures, round-
+// arched upper window; a chamfered crown banded in brick and limestone with carved panels), round-arched
+// ground-floor windows, steep slate cross-gabled ranges with coped gables, dormers and chimneys, and the
+// Union Club wing to the east. World coordinates over the axis-aligned OSM footprint.
 import {
   THREE, getMats, Bucket, cleanPoly, orientOut, toLocal, edgesOf, wallsGeo, capGeo, bandGeos, corniceGeos, parapetGeos,
   quoinGeos, merlonGeos, gableRoofGeos, hipRoofGeos, facadeWindows, addWindow, frameM, boxGeo, cylGeo, xform,
-  archGlassGeo, archRingGeo, beamGeo, textTex, updateNight, label, rng, traceryGeos, weatherize, brickTex, slateTex,
+  archGlassGeo, archRingGeo, beamGeo, textTex, updateNight, label, rng, traceryGeos, weatherize, brickTex, slateTex, lodify, polyFace,
 } from './_sharedB.js';
 
 export function build(ctx, lm) {
@@ -20,20 +21,21 @@ export function build(ctx, lm) {
 
   // warmer, redder Purdue brick and darker slate for the Union
   if (!M.pmuBrick) {
-    const bt = brickTex('pmu', { base: '#9b3d26', vary: 24, dark: 0.07, seed: 1924, mortar: '#b9ad9a' });
+    const bt = brickTex('pmu', { base: '#a64a2c', vary: 26, dark: 0.08, seed: 1924, mortar: '#bdb2a0' });
     M.pmuBrick = weatherize(ctx, new THREE.MeshStandardMaterial({ map: bt.map, normalMap: bt.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.88 }), { wash: 0.85 });
-    const st = slateTex('pmu', { base: '#3a3f47', vary: 14, seed: 77 });
+    const st = slateTex('pmu', { base: '#3e4651', vary: 16, seed: 77 });
     M.pmuSlate = weatherize(ctx, new THREE.MeshStandardMaterial({ map: st.map, normalMap: st.normal, roughness: 0.74, metalness: 0.05 }));
   }
 
-  // ---- the great tower: behind the south range, on the sight line from the Gateway arch / State & Grant corner
-  const T = { x0: 216.2, x1: 236.2, z0: 262.0, z1: 282.0 }; const TH = 30.5;
-  const TCX = (T.x0 + T.x1) / 2, TCZ = (T.z0 + T.z1) / 2;
-  const nearTower = () => false;
-  const PAV = [226.2, 299.2]; // entrance frontispiece on the south range
+  // ---- the Union tower: its frontispiece sits on the footprint's 7.3 m projection at x 247.7-255 on the
+  //      south (State St) front, so the tower block is centred on it and its face is the facade line
+  const T = { x0: 240.6, x1: 262.1, z0: 279.0, z1: 299.35 }; const TH = 31.5;
+  const TCX = (T.x0 + T.x1) / 2 + 0.6, TCZ = (T.z0 + T.z1) / 2;
+  const inTowerX = (x) => x > T.x0 - 1.2 && x < T.x1 + 1.2;
+  const nearTower = (e) => e.mid[1] > 296 && inTowerX(e.mid[0]);
 
   // secondary entrances: carved Tudor doorways [x, z, nx, nz]
-  const DOORS = [[234.6, 200.3, 0, -1], [226.2, 299.7, 0, 1], [258.5, 230.6, 1, 0], [296.9, 281.6, 1, 0]];
+  const DOORS = [[234.6, 200.3, 0, -1], [258.5, 230.6, 1, 0], [296.9, 281.6, 1, 0]];
 
   // ---- walls
   add('pmuBrick', wallsGeo(P, 0, EAVE));
@@ -47,9 +49,9 @@ export function build(ctx, lm) {
   facadeWindows(b, P, {
     seed: 11, bay: 3.7, margin: 1.4, minLen: 3.0, glass: 'leaded', trim: 'lime', litRatio: 0.78,
     skip: nearTower,
-    skipAt: (px, pz, fl) => Math.hypot(px - PAV[0], pz - PAV[1]) < 5.2 || fl.y < 3 && DOORS.some(([dx, dz]) => Math.hypot(px - dx, pz - dz) < 2.7),
+    skipAt: (px, pz, fl) => (pz > 296 && inTowerX(px)) || fl.y < 3 && DOORS.some(([dx, dz]) => Math.hypot(px - dx, pz - dz) < 2.7),
     floors: [
-      { y: 1.55, h: 2.6, w: 1.9, kind: 'tudor', lintel: 'hood', mullions: 1, surround: 0.16 },
+      { y: 1.4, h: 3.0, w: 1.9, kind: 'round', lintel: 'none', mullions: 1, surround: 0.2 },
       { y: 5.5, h: 2.6, w: 1.9, kind: 'rect', lintel: 'hood', mullions: 1, surround: 0.14 },
       { y: 9.85, h: 2.2, w: 1.7, kind: 'rect', lintel: 'none', mullions: 1, surround: 0.14 },
     ],
@@ -111,8 +113,8 @@ export function build(ctx, lm) {
       // gable window (tracery) high in the gable
       const nx = alongX ? (i === 0 ? -1 : 1) : 0, nz = alongX ? 0 : (i === 0 ? 1 : -1);
       const m = frameM(alongX ? e : cx, 0, alongX ? cz : e, nx, nz);
-      addWindow(b, m, { x: 0, y: EAVE + 0.6, w: 2.0, h: Math.min(3.2, rise - 1.2), kind: 'pointed', glass: rnd() < 0.7 ? 'leadedLit' : 'leadedDim', trim: 'lime', surround: 0.25, depth: 0.25, lintel: 'none', mullions: 0 });
-      b.add('lime', traceryGeos(2.0, Math.min(3.2, rise - 1.2), 0.2, 0.11), m.clone().multiply(new THREE.Matrix4().makeTranslation(0, EAVE + 0.6, 0.02)));
+      addWindow(b, m, { x: 0, y: EAVE + 0.6, w: 2.0, h: Math.min(3.2, rise - 1.2), kind: 'round', glass: rnd() < 0.7 ? 'leadedLit' : 'leadedDim', trim: 'lime', surround: 0.25, depth: 0.25, lintel: 'none', mullions: 2 });
+      if (false) b.add('lime', traceryGeos(2.0, Math.min(3.2, rise - 1.2), 0.2, 0.11), m.clone().multiply(new THREE.Matrix4().makeTranslation(0, EAVE + 0.6, 0.02)));
     });
     return gr;
   };
@@ -145,11 +147,11 @@ export function build(ctx, lm) {
     b.add('limeSmooth', xform(new THREE.ConeGeometry(0.22, 0.7, 4), 0, y1 + rr + 0.75, 0.12, Math.PI / 4), m);
     addWindow(b, m, { x: 0, y: y0 + 0.45, w: 1.3, h: 1.65, glass: rnd() < 0.7 ? 'leadedLit' : 'leadedDim', trim: 'limeSmooth', surround: 0.12, depth: 0.32, lintel: 'none', mullions: 1, kind: 'tudor' });
   };
-  for (const z of [220, 227.5, 252.5, 260, 267.5, 275]) dormer(201.5 + 0.8, z, -1, 0);
-  for (const x of [222, 230, 238, 246]) dormer(x, 200.6 + 0.8, 0, -1);
-  for (const x of [208, 216, 224, 232, 240, 248]) dormer(x, 299.2 - 0.8, 0, 1);
-  for (const z of [226, 241, 256, 271]) dormer(253.5 - 0.8, z, 1, 0);
-  for (const x of [262, 270, 278, 286, 292]) dormer(x, 298.6 - 0.8, 0, 1, THREE.MathUtils.degToRad(52), 2.0);
+  for (const z of [222, 260, 274]) dormer(201.5 + 0.8, z, -1, 0);
+  for (const x of [224, 236, 246]) dormer(x, 200.6 + 0.8, 0, -1);
+  for (const x of [210, 222, 232]) dormer(x, 299.2 - 0.8, 0, 1);
+  for (const z of [228, 248, 268]) dormer(253.5 - 0.8, z, 1, 0);
+  for (const x of [270, 281, 291]) dormer(x, 298.6 - 0.8, 0, 1, THREE.MathUtils.degToRad(52), 2.0);
 
   // ---- chimneys on the ridges
   const chimney = (x, z, ry) => {
@@ -159,84 +161,91 @@ export function build(ctx, lm) {
     for (const dz of [-0.75, 0, 0.75]) b.cyl('concrete', x, ry + 2.2, z + dz, 0.17, 0.2, 0.7, 8);
   };
   const ryN = ridges[0].ridgeY;
-  chimney(208.75, 230, ryN); chimney(208.75, 268, ryN); chimney(246.25, 238, ryN); chimney(246.25, 262, ryN); chimney(226, 207.8, ryN); chimney(244, 291.6, ryN);
+  chimney(208.75, 230, ryN); chimney(208.75, 268, ryN); chimney(246.25, 238, ryN); chimney(246.25, 262, ryN); chimney(226, 207.8, ryN); chimney(230, 291.6, ryN);
 
-  // ---- the great tower: a broad, square red-brick block (~20 m x 20 m x 30 m) rising behind the south range,
-  //      brick piers with limestone set-offs, flat limestone-coped parapet with low crenellation and stepped
-  //      corner blocks, and a huge round-arched traceried window facing State Street (south)
-  const TP = orientOut([[T.x0, T.z0], [T.x1, T.z0], [T.x1, T.z1], [T.x0, T.z1]]);
-  add('pmuBrick', wallsGeo(TP, 0, TH - 1.4));
-  add('roofFlat', capGeo(TP, TH - 1.4, true));
-  for (const y of [EAVE + 0.6, 21.4, 27.0]) add('lime', bandGeos(TP, 0.12, y, y + 0.32));
-  add('limeSmooth', corniceGeos(TP, TH - 1.95, [[0.08, 0.22], [0.22, 0.18]]));
-  add('limeSmooth', parapetGeos(TP, 0.5, TH - 1.4, TH, 0.18, 0.22));
-  add('limeSmooth', merlonGeos(TP, TH + 0.22, { w: 1.7, h: 0.5, t: 0.55, sp: 3.4 }));
-  for (const e of edgesOf(TP)) {
-    const piers = [[1.05, 2.1, 0.6, true], [e.len - 1.05, 2.1, 0.6, true], [e.len / 2 - 7.15, 1.2, 0.38, false], [e.len / 2 + 7.15, 1.2, 0.38, false]];
-    for (const [s, pw, pd, corner] of piers) {
-      const m = frameM(e.a[0] + e.d[0] * s + e.n[0] * pd / 2, 0, e.a[1] + e.d[1] * s + e.n[1] * pd / 2, e.n[0], e.n[1]);
-      const top = corner ? TH + 1.3 : TH - 1.4;
-      b.add('pmuBrick', boxGeo(pw, top, pd), m.clone().multiply(new THREE.Matrix4().makeTranslation(0, top / 2, 0)));
-      for (const y of [EAVE + 0.6, 21.4, 27.0]) b.add('lime', boxGeo(pw + 0.14, 0.36, pd + 0.14), m.clone().multiply(new THREE.Matrix4().makeTranslation(0, y + 0.16, 0)));
-      if (corner) { b.add('limeSmooth', boxGeo(pw + 0.25, 0.3, pd + 0.25), m.clone().multiply(new THREE.Matrix4().makeTranslation(0, top + 0.15, 0))); }
-    }
-  }
+  // ---- the Union tower
   const T2 = (m, x, y, z) => m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
-  // great round-arched window (south): limestone surround, 5 mullions running up into the arch, 2 transoms,
-  // an inner arch of tracery, keystone, and carved shields + medallions high on the face
-  {
-    const m = frameM(TCX, 0, T.z1, 0, 1); const w = 11.8, h = 13.8, y0 = 14.4, R = w / 2, ys = y0 + h - R;
-    addWindow(b, m, { x: 0, y: y0, w, h, kind: 'round', glass: 'leadedLit', trim: 'lime', surround: 0.75, depth: 0.6, lintel: 'none', frame: false });
-    b.add('limeSmooth', archRingGeo(w + 1.5, h + 0.75, 'round', 0.3, 0.75), T2(m, 0, y0, 0));
-    for (let k = 1; k <= 5; k++) {
-      const x = -R + (w * k) / 6, top = ys + Math.sqrt(Math.max(0, R * R - x * x)) - 0.05;
-      b.add('lime', boxGeo(0.3, top - y0, 0.34), T2(m, x, (y0 + top) / 2, 0.17));
+  const TP = orientOut([[T.x0, T.z0], [T.x1, T.z0], [T.x1, T.z1], [T.x0, T.z1]]);
+  const TB = 25.2, ch = 1.5; // banded crown starts at TB, corners chamfered
+  const CP = orientOut([[T.x0 + ch, T.z0], [T.x1 - ch, T.z0], [T.x1, T.z0 + ch], [T.x1, T.z1 - ch], [T.x1 - ch, T.z1], [T.x0 + ch, T.z1], [T.x0, T.z1 - ch], [T.x0, T.z0 + ch]]);
+  add('pmuBrick', wallsGeo(TP, 0, TB));
+  add('lime', bandGeos(TP, 0.14, 0, 1.0));
+  add('lime', bandGeos(TP, 0.1, EAVE + 0.4, EAVE + 0.75));
+  add('lime', bandGeos(TP, 0.16, TB - 0.45, TB));
+  add('lime', capGeo(TP, TB, true));
+  add('pmuBrick', wallsGeo(CP, TB, TH + 1.1));
+  for (let y = TB + 0.5; y < TH - 0.4; y += 1.1) add('lime', bandGeos(CP, 0.04, y, y + 0.4)); // brick / limestone banding
+  add('limeSmooth', corniceGeos(CP, TH - 0.2, [[0.08, 0.2], [0.24, 0.22]]));
+  add('limeSmooth', parapetGeos(CP, 0.45, TH + 1.1, TH + 1.35, 0.14, 0.18));
+  add('roofFlat', capGeo(CP, TH + 0.6, true));
+  // vertical stone strips, carved panels and pendant drops in the crown, on all four faces
+  for (const e of edgesOf(CP)) {
+    if (e.len < 5) continue; const n = Math.max(2, Math.round(e.len / 3.4));
+    for (let k = 0; k <= n; k++) {
+      const sx = 0.5 + (k * (e.len - 1)) / n; const m = frameM(e.a[0] + e.d[0] * sx, 0, e.a[1] + e.d[1] * sx, e.n[0], e.n[1]);
+      b.add('lime', boxGeo(0.62, TH + 0.9 - (TB - 1.6), 0.14), T2(m, 0, (TH + 0.9 + TB - 1.6) / 2, 0.07));
+      b.add('limeSmooth', boxGeo(0.95, 0.9, 0.26), T2(m, 0, TH - 1.0, 0.13));
+      b.add('limeSmooth', boxGeo(0.5, 0.8, 0.22), T2(m, 0, TB - 2.0, 0.11));
     }
-    for (const y of [y0 + 3.0, y0 + 5.9]) b.add('lime', boxGeo(w, 0.26, 0.32), T2(m, 0, y, 0.16));
-    b.add('lime', new THREE.TorusGeometry(R * 0.62, 0.16, 5, 24, Math.PI), T2(m, 0, ys, 0.2));
-    for (const sx of [-1, 1]) b.add('lime', new THREE.TorusGeometry(R * 0.31, 0.12, 5, 16, Math.PI), T2(m, sx * R * 0.31, ys, 0.2));
-    b.add('lime', new THREE.TorusGeometry(R * 0.2, 0.12, 5, 18), T2(m, 0, ys + R * 0.75, 0.2));
-    b.add('limeSmooth', boxGeo(1.1, 1.4, 0.9), T2(m, 0, y0 + h + 0.45, 0.45)); // keystone
+  }
+  // crest gablet at the top centre of the front
+  {
+    const m = frameM(TCX, 0, T.z1, 0, 1); const w = 3.2, y0 = TH + 1.3;
+    b.add('limeSmooth', polyFace([[TCX - w / 2, y0, T.z1 + 0.05], [TCX + w / 2, y0, T.z1 + 0.05], [TCX, y0 + 1.5, T.z1 + 0.05]], [0, 0, 1]));
+    b.add('limeSmooth', boxGeo(w, 0.3, 0.5), T2(m, 0, y0 + 0.15, -0.2));
+    b.add('limeSmooth', boxGeo(0.4, 0.8, 0.4), T2(m, 0, y0 + 1.7, -0.1));
+  }
+  // limestone frontispiece on the State St face
+  {
+    const FW = 7.6, FD = 3.45, FH = 17.6, z1 = T.z1 + FD; const m = frameM(TCX, 0, z1, 0, 1); // on the footprint's projecting bay
+    b.add('lime', boxGeo(FW, FH, FD + 0.2), T2(m, 0, FH / 2, -(FD + 0.2) / 2));
+    for (const sx of [-1, 1]) b.add('limeSmooth', boxGeo(0.7, FH + 0.4, FD + 0.5), T2(m, sx * (FW / 2 + 0.1), (FH + 0.4) / 2, -(FD + 0.5) / 2 + 0.15));
+    // round-arched entrance: deep moulded reveal, leaded fan tracery, double oak doors
+    const ew = 4.3, eh = 6.3, es = eh - ew / 2;
+    b.add('leadedLit', archGlassGeo(ew, eh, 'round'), T2(m, 0, 0, 0.02));
+    b.add('door', new THREE.PlaneGeometry(ew - 0.3, es).translate(0, es / 2, 0), T2(m, 0, 0, 0.05));
+    for (const x of [-ew / 4, 0, ew / 4]) b.add('wood', boxGeo(0.1, es, 0.1), T2(m, x, es / 2, 0.08));
+    for (let k = 1; k < 6; k++) { const t = (k / 6) * Math.PI; b.add('limeSmooth', boxGeo(0.08, ew / 2 - 0.15, 0.1), T2(m, Math.cos(t) * (ew / 4), es + Math.sin(t) * (ew / 4), 0.06).multiply(new THREE.Matrix4().makeRotationZ(t - Math.PI / 2))); }
+    b.add('limeSmooth', archRingGeo(ew, eh, 'round', 0.45, 0.55), m);
+    b.add('lime', archRingGeo(ew + 0.9, eh + 0.45, 'round', 0.3, 0.3), m);
+    // carved fluted band, mullioned window grid with sculpted figures either side, upper carved band
+    for (let k = -4; k <= 4; k++) b.add('limeSmooth', boxGeo(0.22, 2.4, 0.14), T2(m, k * 0.62, 8.3, 0.07));
+    addWindow(b, m, { x: 0, y: 10.0, w: 4.6, h: 5.6, glass: 'leadedLit', trim: 'limeSmooth', surround: 0.2, depth: 0.3, lintel: 'none', mullions: 4, mullKey: 'limeSmooth' });
+    for (const y of [11.9, 13.8]) b.add('limeSmooth', boxGeo(4.6, 0.14, 0.14), T2(m, 0, y, 0.07));
     for (const sx of [-1, 1]) {
-      b.add('limeSmooth', boxGeo(1.25, 1.5, 0.22), T2(m, sx * 8.1, 28.6, 0.4)); // shields
-      b.add('gold', boxGeo(0.7, 0.85, 0.06), T2(m, sx * 8.1, 28.65, 0.53));
-      b.add('limeSmooth', new THREE.TorusGeometry(0.62, 0.12, 5, 18), T2(m, sx * 8.1, 24.4, 0.15)); // medallions
-      b.add('limeSmooth', new THREE.CircleGeometry(0.55, 18), T2(m, sx * 8.1, 24.4, 0.1));
+      const x = sx * 3.05;
+      b.add('limeSmooth', boxGeo(1.2, 0.5, 0.7), T2(m, x, 10.0, 0.35)); // corbel
+      b.add('limeSmooth', xform(new THREE.CapsuleGeometry(0.36, 2.6, 3, 8), x, 11.85, 0.45, 0, 0, 0, 1, 1, 0.7), m); // robed figure
+      b.add('limeSmooth', xform(new THREE.SphereGeometry(0.27, 8, 6), x, 13.75, 0.45), m);
+      b.add('limeSmooth', xform(new THREE.CapsuleGeometry(0.22, 1.5, 3, 6), x - sx * 0.5, 11.4, 0.45, 0, 0, 0, 1, 1, 0.7), m); // smaller figure
+      b.add('limeSmooth', boxGeo(1.25, 0.35, 0.75), T2(m, x, 14.5, 0.37)); // canopy
+    }
+    for (let k = -3; k <= 3; k++) b.add('limeSmooth', boxGeo(0.42, 0.9, 0.24), T2(m, k * 0.95, 16.3, 0.12));
+    b.add('limeSmooth', boxGeo(FW + 0.5, 0.35, 0.4), T2(m, 0, FH - 0.2, 0.1));
+    // round-arched upper window set in the brick, fan tracery in the head
+    const mw = frameM(TCX, 0, T.z1, 0, 1); const ww = 7.4, wh = 6.6, wy = 17.95, wr = ww / 2, wys = wy + wh - wr;
+    addWindow(b, mw, { x: 0, y: wy, w: ww, h: wh, kind: 'round', glass: 'leadedLit', trim: 'lime', surround: 0.5, depth: 0.45, lintel: 'none', mullions: 4, mullKey: 'limeSmooth', frame: false });
+    b.add('limeSmooth', boxGeo(ww, 0.16, 0.2), T2(mw, 0, wys - 0.9, 0.1));
+    for (let k = 1; k < 8; k++) { const t = (k / 8) * Math.PI; b.add('limeSmooth', boxGeo(0.1, wr - 0.6, 0.14), T2(mw, Math.cos(t) * (wr / 2 + 0.3), wys + Math.sin(t) * (wr / 2 + 0.3), 0.08).multiply(new THREE.Matrix4().makeRotationZ(t - Math.PI / 2))); }
+    b.add('limeSmooth', new THREE.TorusGeometry(wr * 0.42, 0.1, 4, 18, Math.PI), T2(mw, 0, wys, 0.1));
+    // granite steps out to the footprint projection, globe lamp standards on pedestals either side
+    for (let k = 0; k < 4; k++) b.add('granite', boxGeo(FW + 2.6 - k * 0.3, 0.16, 3.2 - k * 0.7), T2(m, 0, 0.08 + k * 0.16, 1.6 - k * 0.35));
+    for (const sx of [-1, 1]) {
+      const x = sx * (FW / 2 + 1.45);
+      b.add('limeSmooth', boxGeo(1.1, 1.3, 1.1), T2(m, x, 0.65, 2.3));
+      b.add('black', xform(cylGeo(0.07, 0.11, 3.4, 8), x, 1.3, 2.3), m);
+      for (const [dx, dy] of [[0, 4.95], [-0.42, 4.55], [0.42, 4.55]]) b.add('lamp', xform(new THREE.SphereGeometry(0.21, 10, 8), x + dx, dy, 2.3), m);
+      b.add('black', boxGeo(0.95, 0.06, 0.06), T2(m, x, 4.32, 2.3));
     }
   }
-  // east face: a smaller arched window with mullions; west/north faces: paired tall round-arched lights
-  {
-    const m = frameM(T.x1, 0, TCZ, 1, 0);
-    addWindow(b, m, { x: 0, y: 17.2, w: 5.6, h: 9.2, kind: 'round', glass: 'leadedLit', trim: 'lime', surround: 0.5, depth: 0.45, lintel: 'none', mullions: 2, frame: false });
-    b.add('lime', boxGeo(5.6, 0.22, 0.3), T2(m, 0, 20.4, 0.15));
-    for (const [nx, nz, px, pz] of [[-1, 0, T.x0, TCZ], [0, -1, TCX, T.z0]]) {
-      const mm = frameM(px, 0, pz, nx, nz);
-      for (const x of [-4.2, 4.2]) addWindow(b, mm, { x, y: 19.0, w: 1.9, h: 6.6, kind: 'round', glass: 'leadedLit', trim: 'lime', surround: 0.32, depth: 0.35, lintel: 'none', mullions: 1 });
-    }
-  }
-  // entrance frontispiece on the south range, in front of the tower (round-arched entrance, oriel window,
-  // inscription, stepped limestone parapet)
-  {
-    const m = frameM(PAV[0], 0, PAV[1], 0, 1); const pw = 9.0, ph = 15.2;
-    for (const [w2, y1, y2] of [[pw, 0, ph], [pw - 2.4, ph, ph + 1.0], [pw - 5.0, ph + 1.0, ph + 1.8]]) b.add('lime', boxGeo(w2, y2 - y1, 1.1), T2(m, 0, (y1 + y2) / 2, 0.55 - 0.6));
-    for (const sx of [-1, 1]) b.add('limeSmooth', boxGeo(0.9, ph + 0.5, 1.4), T2(m, sx * (pw / 2 - 0.45), (ph + 0.5) / 2, 0.1));
-    b.add('limeSmooth', boxGeo(pw + 0.3, 0.3, 1.35), T2(m, 0, ph, 0.05));
-    addWindow(b, T2(m, 0, 0, 0.5), { x: 0, y: 6.2, w: 4.6, h: 5.4, kind: 'tudor', glass: 'leadedLit', trim: 'limeSmooth', surround: 0.3, depth: 0.4, lintel: 'hood', mullions: 2 });
-    b.add('limeSmooth', boxGeo(4.6, 0.2, 0.25), T2(m, 0, 8.9, 0.62));
-    const insc = textTex('pmuInsc', 'PURDUE MEMORIAL UNION', { w: 1024, h: 96, font: 'bold 64px "Times New Roman", serif', color: '#3a3226', bg: '#ddd3bb', spacing: 8 });
-    M.pmuInsc = weatherize(ctx, new THREE.MeshStandardMaterial({ map: insc, roughness: 0.8 }), { wash: 0.6 });
-    b.add('pmuInsc', xform(new THREE.PlaneGeometry(6.6, 0.62), 0, 5.2, 0.52), m);
-    b.add('limeSmooth', xform(boxGeo(7.2, 1.0, 0.16), 0, 5.2, 0.44), m);
-    b.add('gold', boxGeo(1.0, 1.2, 0.1), T2(m, 0, 13.4, 0.55));
-  }
 
-
-  b.build(group, M, { noCast: ['leadedLit', 'leadedDim', 'curtainLit', 'lamp', 'lantern', 'pmuInsc'] });
+  const meshes = b.build(group, M, { noCast: ['leadedLit', 'leadedDim', 'curtainLit', 'lamp'] });
+  lodify(group, meshes, ['pmuBrick', 'pmuSlate', 'roofFlat', 'leadedLit', 'leadedDim'], { dist: 250, center: [lm.x, lm.z] });
   group.updateMatrixWorld(true);
 
   ctx.collide.addPolygon(lm.p, 0, EAVE + 2);
   ctx.collide.addBox(TCX, TCZ, T.x1 - T.x0, T.z1 - T.z0, 0, 0, TH);
-  ctx.collide.addBox(PAV[0], PAV[1] + 0.05, 9.2, 1.4, 0, 0, 15);
+  ctx.collide.addBox(TCX, T.z1 + 1.8, 8.4, 3.6, 0, 0, 17.6);
   label(ctx, 'Purdue Memorial Union', lm.x, lm.z, 85);
   return { group, update() { updateNight(ctx); } };
 }

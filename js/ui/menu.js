@@ -148,7 +148,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     character: () => buildCharacterPanel(settings),
     settings: () => buildSettingsPanel(settings, QUALITY, DEFAULTS),
     controls: () => buildControlsPanel(),
-    destinations: () => buildDestinationsBoard({ onPick: (id) => travel(id), onHover: sfxHover }),
+    destinations: () => buildDestinationsBoard({ onPick: (id) => travel(id), onHover: sfxHover, onGo: () => sfx('click') }),
   };
   const bodies = {};
   const panelEls = {};
@@ -271,7 +271,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     rowEls[0].disabled = false;
     el.classList.add('is-ready');
     refreshPlay();
-    setText(footTxt, 'All aboard. Press Enter to board.');
+    setText(footTxt, 'All aboard. Click anywhere or press Enter to board.');
     burst();
     if (state.open && !state.panel && (!document.activeElement || document.activeElement === document.body)) rowEls[0].focus({ preventScroll: true });
   }
@@ -382,6 +382,13 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
   window.addEventListener('keydown', (e) => {
     if (!state.open || state.panel || e.key !== 'Enter' || e.repeat) return;
     if (document.activeElement && document.activeElement !== document.body) return;
+    firePlay();
+  });
+  // A click anywhere that isn't a control boards the train too (or closes an open panel first)
+  el.addEventListener('click', (e) => {
+    if (!state.open || e.button !== 0) return;
+    if (e.target.closest?.('button, a, input, select, label, textarea, .pu-panel, .pu-ticket')) return;
+    if (state.panel) { closePanel(); return; }
     firePlay();
   });
 

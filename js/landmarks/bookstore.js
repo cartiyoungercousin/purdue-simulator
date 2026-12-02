@@ -4,7 +4,7 @@
 // mannequin, glazed lantern, stucco cap) facing the intersection. Built in world coordinates.
 import {
   THREE, getMats, Bucket, cleanPoly, orientOut, toLocal, edgesOf, wallsGeo, capGeo, bandGeos, corniceGeos, parapetGeos,
-  frameM, boxGeo, cylGeo, xform, polyFace, customTex, nightMat, updateNight, label, weatherize, PURDUE_GOLD,
+  frameM, boxGeo, cylGeo, xform, polyFace, customTex, nightMat, updateNight, label, weatherize, PURDUE_GOLD, rectFrameGeo, lodify,
 } from './_sharedB.js';
 
 const INTERSECTION = [314.6, 364.7];
@@ -106,6 +106,13 @@ export function build(ctx, lm) {
       if (towerBay) { // brick panel with raised serif lettering
         b.add('ubsLetterShadow', new THREE.PlaneGeometry(Math.min(bw - 1.2, 4.4), 1.75), T(0.05, 2.55, 0.04));
         b.add('ubsLetters', new THREE.PlaneGeometry(Math.min(bw - 1.2, 4.4), 1.75), T(0, 2.6, 0.08));
+      } else if (e.n[0] < -0.85) { // Grant St side (photo): punched windows in the brick, one door
+        for (const x of [-bw / 4, bw / 4]) {
+          b.add('storefrontLit', new THREE.PlaneGeometry(1.4, 2.3), T(x, 2.35, 0.03));
+          b.add('metalDark', rectFrameGeo(1.4, 2.3, 0.07, 0.07), T(x, 1.2, 0.03));
+          b.add('lime', boxGeo(1.7, 0.12, 0.25), T(x, 1.14, 0.1));
+        }
+        if (k % 3 === 1) { b.add('black', new THREE.PlaneGeometry(1.2, 2.5), T(0, 1.25, 0.05)); b.add('metal', boxGeo(0.04, 0.5, 0.06), T(0.3, 1.2, 0.09)); }
       } else {
         const gw = bw - 1.3;
         b.add('storefrontLit', new THREE.PlaneGeometry(gw, 3.3), T(0, 0.65 + 1.65, 0.03));
@@ -207,7 +214,8 @@ export function build(ctx, lm) {
     for (const sx of [-1, 1]) b.add('ubsBlue', xform(boxGeo(0.06, 0.15, 0.06), mx + Math.cos(ry) * sx * 0.2, 0.075, mz - Math.sin(ry) * sx * 0.2));
   }
 
-  b.build(group, M, { noCast: ['storefrontLit', 'curtainLit', 'ubsGlass', 'ubsInterior', 'ubsLetters', 'ubsLetterShadow', 'ubsRed', 'ubsAwning'] });
+  const meshes = b.build(group, M, { noCast: ['storefrontLit', 'curtainLit', 'ubsGlass', 'ubsInterior', 'ubsLetters', 'ubsLetterShadow', 'ubsRed', 'ubsAwning'] });
+  lodify(group, meshes, ['brick', 'ubsStucco', 'roofFlat', 'storefrontLit', 'ubsAwning', 'curtainLit'], { dist: 220, center: [lm.x, lm.z] });
   group.updateMatrixWorld(true);
 
   ctx.collide.addPolygon(lm.p, 0, HP);

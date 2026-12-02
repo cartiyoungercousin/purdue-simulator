@@ -5,13 +5,17 @@ A walkable, 1:1 3D simulator of Purdue University's West Lafayette campus that r
 **Play:** https://cartiyoungercousin.github.io/purdue-simulator/
 
 - **Real campus layout:** every building, road, footpath, lawn, parking lot and tree comes from OpenStreetMap, at real scale and height.
-- **Hand-modeled landmarks:** Purdue Bell Tower (walk through its arches; the clock shows the real time), Engineering Fountain, Unfinished Block P, Loeb Fountain, the John Purdue memorial, Purdue Memorial Union, Hovde Hall, Elliott Hall of Music, Neil Armstrong Hall and statue, Mackey Arena, Ross–Ade Stadium and the Boilermaker Special.
-- **Beautiful details:** windows you can see into, wind-blown grass, fallen leaves, ivy, cloud shadows, puddles that reflect the sky, snow on roofs and trees, floodlit landmarks at night, sun glare with god rays, bird flocks, walking students and parked cars. Beyond campus the Wabash valley, West Lafayette and Lafayette fill the horizon.
+- **Hand-modeled landmarks, checked against real photos:** Purdue Bell Tower (walk through its arches; the clock shows the real time), Engineering Fountain, Gateway to the Future arch, Unfinished Block P, Loeb Fountain, the John Purdue memorial, Purdue Memorial Union, University Book Store, Hovde Hall, Elliott Hall of Music, Neil Armstrong Hall and statue, Mackey Arena, Ross–Ade Stadium and the Boilermaker Special. Fraternity and sorority houses carry their chapter letters.
+- **A living campus:** crowds that surge at class changes (:20 and :50 on weekdays), moving traffic that stops at real signals, CityBus buses, cyclists and e-scooters, campus squirrels, and Greek-house life on the porches and lawns.
+- **Seasons that follow the real date:** bare branches in winter, blossoms in spring, Purdue's maples turning in autumn (or pick a season yourself).
+- **Drive the Boilermaker Special** around campus, with whistle, bell and steam.
+- **Go anywhere by typing** a building name, code (WALC, LWSN…), street or street address.
+- **Beautiful details:** reflective windows you can see into, flower beds, bike racks, blue-light phones, wind-blown grass, fallen leaves, ivy, cloud shadows, puddles that reflect the sky, snow on roofs and trees, floodlit landmarks at night, sun glare with god rays, bird flocks, walking students, parked and moving cars. Beyond campus the Wabash valley, West Lafayette and Lafayette fill the horizon.
 - **Live West Lafayette sky:** the sun and moon follow the real local time (America/Indiana/Indianapolis). Weather comes live from Open-Meteo (rain, snow, fog and clouds), or you can pick it yourself.
 - **Lighting and effects:** shadows, ambient occlusion, bloom, fog, and windows and lamps that light up at night.
 - **Collectibles:** 12 golden Boilermaker Specials are hidden around campus.
 - **Gadgets:** a jetpack (fly up and land on any rooftop), a glider (launch with an updraft, or switch to it mid-flight from the jetpack), a skateboard, and a photo mode that saves PNG screenshots.
-- **Sound:** generative ambient music that changes between day and night, plus synthesized footsteps, jetpack roar, wind rush, birds, fountains, a distant freight horn, and the Bell Tower striking the hour.
+- **Sound:** generative ambient music that changes between day and night, plus synthesized footsteps that change with the surface (concrete, brick, grass, snow, puddles), jetpack roar, wind rush, birds, fountains, a distant freight horn, and the Bell Tower striking the hour.
 - **First- and third-person** walking, sprinting and jumping, with a minimap, a full campus map and building names that appear as you get close.
 
 ## Controls
@@ -28,16 +32,17 @@ Controls are shown on screen: a controls card (press H to hide it), hints for th
 | C | Camera follows your heading while flying (on/off) |
 | P | Photo mode (Enter saves a picture) |
 | R | Return to spawn (Bell Tower) |
-| J | Destinations board (fast travel to 13 landmarks, plus a "Sky View" glider drop) |
+| J | Destinations: type an address or building to go there, or fast travel to landmarks and a "Sky View" glider drop |
+| E (at the Boilermaker Special) | Drive it: W/S throttle and brake, A/D steer, Space handbrake, G whistle, B bell, C camera, E get out |
 | H | Show/hide the on-screen controls card |
-| O | Conditions: weather (incl. thunderstorm), time of day presets, live clock, time-lapse 60×/600× |
+| O | Conditions: weather (incl. thunderstorm), season, time of day presets, live clock, time-lapse 60×/600× |
 | Mouse | Look around (click to capture the mouse) |
 | V | Switch between first and third person |
 | M | Full map |
 | E | Interact (ring the bell, blow the train whistle) |
 | T | Move the clock forward an hour |
 | F | FPS counter |
-| Esc | Menu |
+| Esc | Pause (click or press any key to continue); press again for the menu |
 
 On touch screens, drag the left half to move and the right half to look. Double-tap to jump.
 
@@ -82,6 +87,8 @@ python tools/preprocess.py
 
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the Open Database License (ODbL).
 - Weather by [Open-Meteo](https://open-meteo.com).
+- Address search by [Nominatim](https://nominatim.org) (OpenStreetMap data). Greek-house locations were geocoded with the U.S. Census Bureau geocoder.
+- Landmarks were modelled by comparing against freely licensed photos on Wikimedia Commons; no photos are included in the project.
 - Inspired by the MIT campus simulator. This is an unofficial fan project and is not affiliated with Purdue University.
 
 Code is released under the MIT License.

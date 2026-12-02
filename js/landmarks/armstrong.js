@@ -1,12 +1,13 @@
-// Neil Armstrong Hall of Engineering (2007) — modern brick + limestone bars with two angled wings that
-// embrace a south-facing entry court, a full-height curved glass curtain-wall atrium bulging into the court,
-// a cantilevered silver entrance canopy, flat roofs with zinc copings. In the court: the bronze statue of a
-// young Neil Armstrong seated on a stone block (books beside him), a trail of 20 lunar-boot footprints in
-// the pavement leading to it, and a moon-rock style plaque.
+// Neil Armstrong Hall of Engineering (2007), matched to Commons photos: red brick bars with thin limestone bands,
+// tall paired-storey windows and a recessed top-floor ribbon of glazing under a deep white metal overhang; at the
+// NE corner on Stadium Ave a full-height glass atrium (lit interior, suspended capsule) crowned by the huge rust-
+// red folded metal prow; a flat glass curtain wall with sun-shade blades and red coping on the south court. In
+// front of the NE entrance: the bronze statue of a young Neil Armstrong seated on a limestone block, a trail of
+// 20 lunar-boot prints leading to it, a name plaque and a moon-rock style plaque.
 import {
   THREE, getMats, Bucket, toLocal, toWorld, cleanPoly, orientOut, edgesOf, wallsGeo, capGeo, bandGeos, parapetGeos,
-  facadeWindows, frameM, boxGeo, cylGeo, xform, customTex, textTex, updateNight, label, slabAlong, stripAlong, polyFace, geoFrom, rng,
-  weatherize, nightMat, windowTex,
+  facadeWindows, frameM, boxGeo, cylGeo, xform, customTex, updateNight, label, polyFace, rng,
+  weatherize, nightMat, windowTex, offsetPoly, ringGeo, beamGeo, lodify,
 } from './_sharedB.js';
 
 // capsule limb from p0 to p1
@@ -72,174 +73,128 @@ function bootTexture() {
 export function build(ctx, lm) {
   if (!lm || !lm.p) return null;
   const M = getMats(ctx);
-  const a = (lm.a ?? -3.112) + Math.PI; // local +z = south (the entry court / Stadium Mall side)
+  const a = (lm.a ?? -3.112) + Math.PI; // local +x = east, +z = south
   const ox = lm.x, oz = lm.z;
   const group = new THREE.Group(); group.name = 'Neil Armstrong Hall of Engineering';
   group.position.set(ox, 0, oz); group.rotation.y = -a;
   const P = orientOut(cleanPoly(toLocal(lm.p, ox, oz, a)));
   const b = new Bucket(); const rnd = rng(1969);
   const add = (k, gs) => b.add(k, gs);
-  const H = 16.5;
+  const HB = 12.2, HG = 15.6, H = 16.6; // brick top, ribbon-glazing top, roof
 
-  // ---- court geometry: the concave front edge (z ~ 10.6) between the wings
-  const front = edgesOf(P).filter((e) => e.n[1] > 0.95 && e.len > 40).sort((p, q) => q.len - p.len)[0];
-  const FZ = front ? front.mid[1] : 10.6; const FXa = front ? Math.min(front.a[0], front.b[0]) : -40, FXb = front ? Math.max(front.a[0], front.b[0]) : 38;
-  const AX0 = -17, AX1 = 15, SAG = 7.0, AH = 19.2; // curved atrium
-  const arc = []; { const half = (AX1 - AX0) / 2, R = (half * half + SAG * SAG) / (2 * SAG), cx = (AX0 + AX1) / 2, cz = FZ + SAG - R; const th = Math.asin(half / R);
-    for (let i = 0; i <= 24; i++) { const t = -th + (2 * th * i) / 24; arc.push([cx + R * Math.sin(t), cz + R * Math.cos(t)]); } }
-  const isAtrium = (e) => e.n[1] > 0.95 && e.len > 40;
+  // ---- key edges: the NE diagonal (glass atrium under the prow, Stadium Ave entrance) and the south court front
+  const E = edgesOf(P);
+  const ne = E.filter((e) => e.n[0] > 0.4 && e.n[1] < -0.4).sort((p, q) => q.len - p.len)[0];
+  const front = E.filter((e) => e.n[1] > 0.95 && e.len > 40).sort((p, q) => q.len - p.len)[0];
+  const isNE = (e) => ne && Math.abs(e.mid[0] - ne.mid[0]) < 0.01 && Math.abs(e.mid[1] - ne.mid[1]) < 0.01;
+  const FZ = front ? front.mid[1] : 10.6;
+  const GX0 = -17, GX1 = 15; // south glass curtain wall span on the court front
+  const inSouthGlass = (x, z) => Math.abs(z - FZ) < 0.6 && x > GX0 - 0.5 && x < GX1 + 0.5;
 
-  // ---- main mass: limestone base, modern brick, limestone bands, zinc coping
-  add('brickModern', wallsGeo(P, 0, H - 1.0));
-  add('lime', bandGeos(P, 0.1, 0, 1.4));
-  add('limeSmooth', bandGeos(P, 0.06, 4.8, 5.2));
-  add('limeSmooth', bandGeos(P, 0.06, 9.8, 10.2));
-  add('limeSmooth', wallsGeo(P, H - 2.6, H - 1.0).applyMatrix4(new THREE.Matrix4())); // limestone attic band (flush)
-  add('zinc', parapetGeos(P, 0.3, H - 1.0, H, 0.15, 0.12));
-  add('roofFlat', capGeo(P, H - 1.0, true));
+  // ---- main mass (photos): modern red brick with thin limestone bands, tall paired-storey windows, a recessed
+  //      continuous ribbon of glazing on the top floor under a deep white metal overhang
+  for (const e of E) if (!isNE(e)) add('brickModern', wallsGeo([e.a, e.b], 0, HB, false));
+  add('lime', bandGeos(P, 0.06, 0, 0.9));
+  add('limeSmooth', bandGeos(P, 0.05, 6.1, 6.35));
+  add('limeSmooth', bandGeos(P, 0.08, HB - 0.35, HB));
+  const PI = offsetPoly(P, -0.7);
+  { const g = wallsGeo(PI, HB, HG); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 1.6, (uv.getY(i) - HB) / (HG - HB)); add('curtainLit', g); }
+  add('limeSmooth', ringGeo(PI, P, HB, true));
+  add('white', bandGeos(P, 1.6, HG, H)); add('white', ringGeo(offsetPoly(P, -0.05), offsetPoly(P, 1.6), HG, false));
+  add('roofFlat', capGeo(P, H - 0.02, true));
   facadeWindows(b, P, {
-    seed: 7, bay: 3.1, margin: 1.4, minLen: 3.5, glass: 'curtain', trim: 'limeSmooth', litRatio: 0.8,
-    skip: (e) => isAtrium(e),
-    floors: [
-      { y: 1.6, h: 2.6, w: 2.3, lintel: 'none', surround: 0.12, depth: 0.25 },
-      { y: 5.7, h: 3.2, w: 2.3, lintel: 'none', surround: 0.12, depth: 0.25 },
-      { y: 10.7, h: 3.0, w: 2.3, lintel: 'none', surround: 0.12, depth: 0.25 },
-    ],
+    seed: 7, bay: 4.2, margin: 2.0, minLen: 5, glass: 'curtain', trim: 'limeSmooth', litRatio: 0.8,
+    skip: (e) => isNE(e), skipAt: (x, z) => inSouthGlass(x, z),
+    floors: [{ y: 1.4, h: 9.4, w: 1.25, lintel: 'none', surround: 0.12, depth: 0.25, mullions: 0 }],
   });
-  // the front edge outside the atrium: limestone-clad with tall window slots
-  if (front) {
-    for (const [x0, x1] of [[FXa, AX0], [AX1, FXb]]) {
-      const n = Math.max(1, Math.floor((x1 - x0 - 2) / 3.1)), sp = (x1 - x0 - 2) / n;
-      b.box('limeSmooth', (x0 + x1) / 2, (H - 1) / 2, FZ + 0.05, x1 - x0, H - 1, 0.12);
-      for (let k = 0; k < n; k++) {
-        const x = x0 + 1 + (k + 0.5) * sp;
-        b.add(rnd() < 0.8 ? 'curtainLit' : 'curtainDim', xform(new THREE.PlaneGeometry(1.6, 12.4), x, 1.6 + 6.2, FZ + 0.13));
-        b.box('metalDark', x, 7.8, FZ + 0.1, 1.85, 12.65, 0.05);
-        for (const y of [5.0, 10.0]) b.box('metalDark', x, y, FZ + 0.16, 1.6, 0.12, 0.06);
-      }
-    }
-  }
-  // wing-tip glass prows: vertical glass at the two southern tips
-  for (const e of edgesOf(P)) {
-    if (e.len < 3 || e.len > 9 || e.mid[1] < 20) continue;
-    const m = frameM(e.mid[0], 0, e.mid[1], e.n[0], e.n[1]);
-    b.add('curtainLit', xform(new THREE.PlaneGeometry(e.len - 0.8, H - 3.2), 0, (H - 3.2) / 2 + 1.4, 0.06), m);
+  b.box('metal', -20, H + 1.2, -8, 14, 2.4, 7); b.box('metalDark', 25, H + 0.9, -10, 9, 1.8, 5);
+
+  // ---- south court: flat glass curtain wall with horizontal sun-shade blades and a red sloped coping
+  {
+    const w = GX1 - GX0, cx = (GX0 + GX1) / 2, gz = FZ + 0.4, gh = H + 1.6;
+    const g = new THREE.PlaneGeometry(w, gh); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 3.0, uv.getY(i) * gh / 4.6);
+    b.add('curtainLit', xform(g, cx, gh / 2, gz));
+    for (let x = GX0; x <= GX1 + 0.01; x += 1.6) b.box('metal', x, gh / 2, gz + 0.08, 0.1, gh, 0.16);
+    for (let y = 6; y < gh - 1; y += 1.8) b.box('silver', cx, y, gz + 0.55, w, 0.06, 0.7);
+    b.add('rustPanel', polyFace([[GX0 - 0.4, gh + 0.9, gz - 6], [GX1 + 0.4, gh - 0.2, gz - 6], [GX1 + 0.4, gh - 0.2, gz + 1.4], [GX0 - 0.4, gh + 0.9, gz + 1.4]], [0, 1, 0]));
+    b.box('rustPanel', cx, gh - 0.1, gz + 1.4, w + 0.8, 0.5, 0.12);
+    b.box('limeSmooth', cx, (H + gh) / 2, gz - 3, w, gh - H + 0.6, 6);
+    b.add('storefrontLit', xform(new THREE.PlaneGeometry(6, 3.0), cx, 1.5, gz + 0.3));
+    b.box('silver', cx, 3.3, gz + 1.5, 8.5, 0.3, 2.6);
   }
 
-  // ---- curved glass atrium
-  {
-    const pos = [], nor = [], uv = []; let u = 0;
-    for (let i = 0; i < arc.length - 1; i++) {
-      const p = arc[i], q = arc[i + 1]; const l = Math.hypot(q[0] - p[0], q[1] - p[1]); const nx = -(q[1] - p[1]) / l, nz = (q[0] - p[0]) / l;
-      // arc goes from AX0 to AX1 (west->east); left normal must point south (+z)
-      const s = nz >= 0 ? 1 : -1;
-      const vs = [[p, 0, u], [q, 0, u + l], [q, AH, u + l], [p, 0, u], [q, AH, u + l], [p, AH, u]];
-      const tri = s > 0 ? vs : [vs[0], vs[2], vs[1], vs[3], vs[5], vs[4]];
-      for (const [pp, y, uu] of tri) { pos.push(pp[0], y, pp[1]); nor.push(nx * s, 0, nz * s); uv.push(uu / 3.0, y / 4.6); }
-      u += l;
-    }
-    add('atriumGlass', geoFrom(pos, nor, uv));
-    // vertical fins & floor transoms
-    for (let i = 0; i < arc.length; i += 1) { const [x, z] = arc[i]; b.add('metal', xform(boxGeo(0.12, AH, 0.35), x, AH / 2, z, Math.atan2(x - (AX0 + AX1) / 2, 30))); }
-    for (const y of [0.15, 5.0, 10.0, 15.0]) add('metal', slabAlong(arc, 0.25, y, y + 0.3));
-    // roof slab + zinc fascia band
-    add('zinc', slabAlong(arc, 1.2, AH, AH + 0.9));
-    add('roofFlat', polyFace([...arc.map(([x, z]) => [x, AH + 0.9, z]), [AX1, AH + 0.9, FZ - 6], [AX0, AH + 0.9, FZ - 6]], [0, 1, 0]));
-    b.box('limeSmooth', (AX0 + AX1) / 2, (H - 1 + AH + 0.9) / 2, FZ - 3.05, AX1 - AX0, AH + 0.9 - H + 1, 5.9);
-  }
-  // ---- visible atrium interior behind the (transparent) curved glass: floor, lit back wall with
-  //      balcony windows, three cantilevered floor levels with glass balustrades and downlights,
-  //      and a suspended Apollo command/service-module model hanging on cables
-  {
+  // ---- NE corner: full-height glass atrium (Stadium Ave entrance) with visible lit interior + the red prow
+  let SM = null, statueWorld = null, nem = null;
+  if (ne) {
+    const n3 = [ne.n[0], 0, ne.n[1]]; const mid = ne.mid; const L = ne.len;
+    nem = frameM(mid[0], 0, mid[1], ne.n[0], ne.n[1]); const T = (x, y, z) => nem.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
     const ct = windowTex('curtain');
-    M.atriumGlass = new THREE.MeshStandardMaterial({ map: ct.map, color: '#d8ecf4', transparent: true, opacity: 0.32, roughness: 0.04, metalness: 0.25, depthWrite: false, emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0 });
-    nightMat(M.atriumGlass, 0, 0.12);
-    M.atriumWall = weatherize(ctx, nightMat(new THREE.MeshStandardMaterial({ color: '#efe6d4', roughness: 0.8, emissive: new THREE.Color('#ffe2b5') }), 0.05, 0.75), { snow: 0 });
-    const chordIn = (s) => arc.map(([x, z]) => [x, FZ + (z - FZ) * s]);
-    const floorPoly = orientOut(chordIn(0.97));
-    add('paving', capGeo(floorPoly, 0.04, true));
-    b.box('atriumWall', (AX0 + AX1) / 2, AH / 2, FZ + 0.03, AX1 - AX0, AH, 0.06);
-    for (const y of [5.6, 10.6, 15.4]) for (const x of [-12, -6, 0, 6, 11]) b.add('curtainLit', xform(new THREE.PlaneGeometry(4.2, 2.8), x, y + 1.4, FZ + 0.08));
-    for (const y of [5.0, 10.0, 15.0]) {
-      const S = orientOut(chordIn(0.42));
-      add('white', wallsGeo(S, y - 0.35, y)); add('white', capGeo(S, y, true)); add('white', capGeo(S, y - 0.35, false));
-      const edge = chordIn(0.42);
-      for (let i = 0; i < edge.length - 1; i += 2) {
-        const [x0, z0] = edge[i], [x1, z1] = edge[Math.min(edge.length - 1, i + 2)];
-        b.add('atriumGlass', xform(new THREE.PlaneGeometry(Math.hypot(x1 - x0, z1 - z0), 1.0), (x0 + x1) / 2, y + 0.5, (z0 + z1) / 2, -Math.atan2(z1 - z0, x1 - x0)));
-        b.box('lamp', (x0 + x1) / 2, y - 0.38, (z0 + z1) / 2 - 0.3, 0.6, 0.04, 0.3);
-      }
-      add('metal', slabAlong(edge, 0.05, y + 1.0, y + 1.06));
-    }
-    // suspended Apollo CSM model (tilted), on three cables
-    const mx = -1.5, my = 12.6, mz = FZ + 4.1;
-    const cm = new THREE.Matrix4().compose(new THREE.Vector3(mx, my, mz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.4, Math.PI / 2 - 0.25, 'YXZ')), new THREE.Vector3(1, 1, 1));
-    b.add('silver', xform(new THREE.ConeGeometry(1.25, 1.5, 20, 1), 0, 2.75, 0), cm); // command module
-    b.add('metalDark', xform(new THREE.CylinderGeometry(1.27, 1.27, 0.12, 20), 0, 2.0, 0), cm); // heat shield
-    b.add('white', xform(new THREE.CylinderGeometry(1.25, 1.25, 3.2, 20), 0, 0.3, 0), cm); // service module
-    b.add('gold', xform(new THREE.CylinderGeometry(1.27, 1.27, 0.25, 20), 0, 1.4, 0), cm);
-    b.add('metalDark', xform(new THREE.CylinderGeometry(0.35, 0.8, 1.4, 14, 1, true), 0, -2.0, 0), cm); // SPS engine bell
-    for (let k = 0; k < 4; k++) b.add('metal', xform(boxGeo(0.25, 0.25, 0.25), Math.cos(k * Math.PI / 2) * 1.3, 1.0, Math.sin(k * Math.PI / 2) * 1.3), cm); // RCS quads
-    for (const [dx, dz] of [[-1.6, 0], [1.4, 0.6], [1.0, -0.8]]) b.add('metalDark', xform(cylGeo(0.012, 0.012, AH - my, 4), mx + dx, my + 0.6, mz + dz));
+    M.atriumGlass = M.atriumGlass || nightMat(new THREE.MeshStandardMaterial({ map: ct.map, color: '#d8ecf4', transparent: true, opacity: 0.34, roughness: 0.04, metalness: 0.25, depthWrite: false, emissive: new THREE.Color('#ffd9a0') }), 0, 0.12);
+    M.atriumWall = M.atriumWall || weatherize(ctx, nightMat(new THREE.MeshStandardMaterial({ color: '#efe6d4', roughness: 0.8, emissive: new THREE.Color('#ffe2b5') }), 0.05, 0.75), { snow: 0 });
+    const AH = H + 2.2, D = 11; // atrium height, depth of the lit interior wedge
+    { const g = new THREE.PlaneGeometry(L, AH); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * L / 3.0, uv.getY(i) * AH / 4.6); b.add('atriumGlass', g, T(0, AH / 2, 0.02)); }
+    for (let x = -L / 2; x <= L / 2 + 0.01; x += 1.5) b.add('metal', boxGeo(0.1, AH, 0.2), T(x, AH / 2, 0.1));
+    for (const y of [0.15, 5.4, 10.6, 15.6, AH - 0.2]) b.add('metal', boxGeo(L, 0.18, 0.22), T(0, y, 0.1));
+    for (const sx of [-1, 1]) b.add('limeSmooth', boxGeo(1.0, AH + 0.4, 1.2), T(sx * (L / 2 + 0.4), (AH + 0.4) / 2, -0.3));
+    // interior wedge: lit back walls, floors with glass rails and downlights, suspended capsule model
+    const A = [-L / 2, 0], B = [L / 2, 0], I = [0, -D];
+    for (const [p, q] of [[A, I], [I, B]]) b.add('atriumWall', polyFace([[p[0], 0, p[1]], [q[0], 0, q[1]], [q[0], AH, q[1]], [p[0], AH, p[1]]].map(([x, y, z]) => { const v = new THREE.Vector3(x, y, z).applyMatrix4(nem); return [v.x, v.y, v.z]; }), (() => { const v = new THREE.Vector3((p[1] + q[1]) / 2 * 0 + 0, 0, 1).transformDirection(nem); return [v.x, v.y, v.z]; })()));
+    const tri = (y, s, key) => b.add(key, polyFace([[A[0] * s, y, -D * (1 - s)], [B[0] * s, y, -D * (1 - s)], [0, y, -D]].map(([x, yy, z]) => { const v = new THREE.Vector3(x, yy, z).applyMatrix4(nem); return [v.x, v.y, v.z]; }), [0, 1, 0]));
+    tri(0.05, 1, 'paving'); tri(AH - 0.1, 1, 'white');
+    for (const y of [5.4, 10.6]) { tri(y, 0.55, 'white'); b.add('atriumGlass', new THREE.PlaneGeometry(L * 0.55, 1.0), T(0, y + 0.5, -D * 0.45)); b.add('lamp', boxGeo(L * 0.5, 0.05, 0.25), T(0, y - 0.05, -D * 0.45 + 0.2)); }
+    const cm = T(0, 11.8, -4.0).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, 0.5, Math.PI / 2 - 0.3)));
+    b.add('silver', xform(new THREE.ConeGeometry(1.2, 1.45, 18, 1), 0, 2.7, 0), cm);
+    b.add('metalDark', xform(new THREE.CylinderGeometry(1.22, 1.22, 0.12, 18), 0, 1.95, 0), cm);
+    b.add('white', xform(new THREE.CylinderGeometry(1.2, 1.2, 3.1, 18), 0, 0.3, 0), cm);
+    b.add('metalDark', xform(new THREE.CylinderGeometry(0.33, 0.78, 1.3, 12, 1, true), 0, -1.9, 0), cm);
+    for (const dx of [-1.5, 1.4]) b.add('metalDark', xform(cylGeo(0.012, 0.012, AH - 12.4, 4), dx, 12.4, -4.0), nem);
+    // entrance doors + slim canopy at the foot of the glass
+    b.add('storefrontLit', new THREE.PlaneGeometry(7.0, 3.0), T(0, 1.5, 0.12));
+    b.add('silver', boxGeo(9.0, 0.3, 2.4), T(0, 3.35, 1.2));
+    // the prow: a huge rust-red folded metal blade rising from the roof over the atrium to a point
+    const W = (x, y, z) => { const v = new THREE.Vector3(x, y, z).applyMatrix4(nem); return [v.x, v.y, v.z]; };
+    const tip = W(0, 38.5, 13.5), root = W(0, H + 0.6, -24), bl = W(-L / 2 - 1.5, H + 0.4, -3), br = W(L / 2 + 1.5, H + 0.4, -3), vtx = W(0, H + 6.5, 1.5);
+    add('rustPanel', polyFace([root, bl, tip], [0, 1, 0])); add('rustPanel', polyFace([root, tip, br], [0, 1, 0]));
+    add('rustPanel', polyFace([bl, vtx, tip], [0, -1, 0])); add('rustPanel', polyFace([vtx, br, tip], [0, -1, 0])); // folded underside (the V seen through the opening)
+    b.add('rustPanel', beamGeo(W(0, H + 0.5, -1.5), W(0, 26, 6.5), 0.6, 0.6)); // strut
+    // lettering on the brick beside the atrium
+    const lt = customTex('armstrongLetters', 1024, 64, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#d9dde0'; g.font = 'bold 44px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; try { g.letterSpacing = '4px'; } catch { /* */ } g.fillText('NEIL ARMSTRONG HALL OF ENGINEERING', w / 2, h / 2); }, { clamp: true });
+    M.armstrongLetters = M.armstrongLetters || new THREE.MeshStandardMaterial({ map: lt, transparent: true, alphaTest: 0.4, roughness: 0.3, metalness: 0.8 });
+    const side = E.filter((e) => !isNE(e) && e.len > 12).map((e) => ({ e, d: Math.hypot(e.a[0] - ne.b[0], e.a[1] - ne.b[1]) })).sort((p, q) => p.d - q.d)[0];
+    if (side) { const e = side.e; const m = frameM(e.a[0] + e.d[0] * 9, 0, e.a[1] + e.d[1] * 9, e.n[0], e.n[1]); b.add('armstrongLetters', new THREE.PlaneGeometry(13, 0.8), m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 4.0, 0.05))); }
+    // plaza in front of the corner + statue frame (seated figure faces out toward Stadium Ave)
+    add('paving', capGeo(orientOut([W(-L / 2 - 4, 0, 0), W(L / 2 + 4, 0, 0), W(L / 2 + 12, 0, 18), W(-L / 2 - 12, 0, 18)].map((v) => [v[0], v[2]])), 0.035, true));
+    SM = nem.clone().multiply(new THREE.Matrix4().makeTranslation(-L / 2 + 5.5, 0, 4.2));
+    statueWorld = new THREE.Vector3(0, 0, 0).applyMatrix4(SM);
+    void n3;
   }
-  // curved cantilevered silver entrance canopy following the glass, lettering on its fascia
-  const CD = 4.6, CA = arc.slice(5, 20);
-  add('silver', slabAlong(CA, CD, 4.4, 4.75));
-  const CO = CA.map((p, i) => { const pa = CA[Math.max(0, i - 1)], pb = CA[Math.min(CA.length - 1, i + 1)]; const dx = pb[0] - pa[0], dz = pb[1] - pa[1], l = Math.hypot(dx, dz); return [p[0] - (dz / l) * CD, p[1] + (dx / l) * CD]; });
-  const CZ0 = CO[7][1] - CD, CW = 13;
-  for (const i of [1, CO.length - 2]) b.cyl('metal', CO[i][0] - (CO[i][0] > 0 ? 0.5 : -0.5) * 0, 0, CO[i][1] - 0.5, 0.11, 0.11, 4.4, 10);
-  const fasc = textTex('armstrongFascia', 'NEIL ARMSTRONG HALL OF ENGINEERING', { w: 2048, h: 96, font: 'bold 64px Helvetica, Arial, sans-serif', color: '#1d1d1d', bg: '#d4d8db', spacing: 10 });
-  M.armstrongFascia = new THREE.MeshStandardMaterial({ map: fasc, roughness: 0.4, metalness: 0.5 });
-  b.add('armstrongFascia', stripAlong(CO, 4.42, 4.73, 0.015));
-  for (let i = 1; i < CO.length - 1; i += 2) b.box('lamp', (CA[i][0] + CO[i][0]) / 2, 4.37, (CA[i][1] + CO[i][1]) / 2, 0.45, 0.05, 0.45);
-  void CW;
-  // rooftop mechanical penthouses
-  b.box('metal', -20, H + 1.4, -8, 16, 2.8, 8); b.box('metalDark', 25, H + 1.0, -10, 10, 2.0, 6); b.box('metal', 55, H + 0.9, 0, 6, 1.8, 6);
 
-  // ---- entry court paving
-  const court = [[FXa + 0.5, FZ + 0.05], [FXb - 0.5, FZ + 0.05], [FXb + 15, FZ + 18.2], [FXb + 2, FZ + 29], [8, FZ + 37], [-10, FZ + 37], [FXa + 2, FZ + 27], [FXa - 3.2, FZ + 25], [FXa + 5, FZ + 12.6], [FXa + 8.3, FZ + 9.7]];
-  add('paving', capGeo(court.map(([x, z]) => [x, z]), 0.035, true));
-  // seat-wall ring around the statue (open to the south for the footprint trail)
-  const SX = -1, SZ = 30.5, RR = 6.5;
-  for (let i = 0; i < 28; i++) {
-    const t = (i / 28) * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) < 0.45) continue; // gap facing +z
-    const x = SX + Math.sin(t) * RR, z = SZ + Math.cos(t) * RR;
-    b.box('limeSmooth', x, 0.24, z, 1.48, 0.48, 0.5, t);
-  }
-  add('granite', capGeo([...Array(32)].map((_, i) => { const t = -(i / 32) * Math.PI * 2; return [SX + Math.sin(t) * (RR - 0.3), SZ + Math.cos(t) * (RR - 0.3)]; }), 0.05, true));
-
-  // ---- the statue: plinth, limestone block, bronze figure, books
-  b.box('granite', SX, 0.16, SZ, 3.2, 0.32, 2.4);
-  b.box('lime', SX, 0.32 + 0.31, SZ, 2.1, 0.62, 0.9);
-  // weathered bronze: brown base, verdigris runs, hand-polished highlights
-  const pat = customTex('armstrongPatina', 256, 256, (g, w, h, r) => {
-    g.fillStyle = '#6b4a2a'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '84,56,30' : '120,86,48'},${0.25 * r()})`; g.beginPath(); g.arc(r() * w, r() * h, 4 + r() * 22, 0, Math.PI * 2); g.fill(); }
-    for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(78,128,108,${0.18 + 0.3 * r()})`; const x = r() * w; g.fillRect(x, r() * h, 1.5 + r() * 4, 10 + r() * 60); }
-    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(214,170,110,${0.25 * r()})`; g.beginPath(); g.arc(r() * w, r() * h, 3 + r() * 9, 0, Math.PI * 2); g.fill(); }
-  }, { size: [0.6, 0.6] });
-  M.bronzePatina = weatherize(ctx, new THREE.MeshStandardMaterial({ map: pat, roughness: 0.48, metalness: 0.78 }));
-  // bronze name plaque on the front of the block
-  const ntex = customTex('armstrongName', 512, 96, (g, w, h) => {
-    g.fillStyle = '#5e4124'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c9a25e'; g.lineWidth = 5; g.strokeRect(5, 5, w - 10, h - 10);
-    g.fillStyle = '#e6c88a'; g.font = 'bold 38px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('NEIL ARMSTRONG · 1930–2012', w / 2, h / 2 + 2);
-  }, { clamp: true });
-  M.armstrongName = weatherize(ctx, new THREE.MeshStandardMaterial({ map: ntex, roughness: 0.35, metalness: 0.8 }));
-  b.add('armstrongName', xform(new THREE.PlaneGeometry(1.3, 0.24), SX, 0.62, SZ + 0.452));
-  b.box('bronze', SX, 0.62, SZ + 0.44, 1.36, 0.3, 0.02);
-  const sm = new THREE.Matrix4().compose(new THREE.Vector3(SX - 0.25, 0.94, SZ + 0.05), new THREE.Quaternion(), new THREE.Vector3(1.12, 1.12, 1.12));
-  for (const g of statueGeos()) b.add('bronzePatina', g, sm);
-  // books stacked beside him
-  const bk = [[0.3, 0.06, 0.23, 0.02], [0.28, 0.05, 0.21, -0.12], [0.25, 0.065, 0.19, 0.25]];
-  let by = 0.94;
-  for (const [w, h, d, r] of bk) { b.add('bronzePatina', xform(boxGeo(w, h, d), SX + 0.42, by + h / 2, SZ + 0.1, r)); by += h; }
-  // moon-rock style plaque near the trail
-  {
+  // ---- the statue on its limestone block, books, patina, name plaque, moon-rock plaque, boot-print trail
+  if (SM) {
+    const S = (g, key) => b.add(key, g, SM);
+    S(xform(boxGeo(3.6, 0.3, 2.6), 0, 0.15, 0), 'granite');
+    S(xform(boxGeo(2.6, 0.95, 1.2), 0, 0.3 + 0.475, 0), 'lime');
+    const pat = customTex('armstrongPatina', 256, 256, (g, w, h, r) => {
+      g.fillStyle = '#6b4a2a'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '84,56,30' : '120,86,48'},${0.25 * r()})`; g.beginPath(); g.arc(r() * w, r() * h, 4 + r() * 22, 0, Math.PI * 2); g.fill(); }
+      for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(78,128,108,${0.18 + 0.3 * r()})`; g.fillRect(r() * w, r() * h, 1.5 + r() * 4, 10 + r() * 60); }
+      for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(214,170,110,${0.25 * r()})`; g.beginPath(); g.arc(r() * w, r() * h, 3 + r() * 9, 0, Math.PI * 2); g.fill(); }
+    }, { size: [0.6, 0.6] });
+    M.bronzePatina = M.bronzePatina || weatherize(ctx, new THREE.MeshStandardMaterial({ map: pat, roughness: 0.48, metalness: 0.78 }));
+    const fig = SM.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(-0.35, 1.25, 0.1), new THREE.Quaternion(), new THREE.Vector3(1.15, 1.15, 1.15)));
+    for (const g of statueGeos()) b.add('bronzePatina', g, fig);
+    let by = 1.25; for (const [w, h, d, r] of [[0.3, 0.06, 0.23, 0.02], [0.28, 0.05, 0.21, -0.12], [0.25, 0.065, 0.19, 0.25]]) { S(xform(boxGeo(w, h, d), 0.45, by + h / 2, 0.15, r), 'bronzePatina'); by += h; }
+    const ntex = customTex('armstrongName', 512, 96, (g, w, h) => {
+      g.fillStyle = '#5e4124'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c9a25e'; g.lineWidth = 5; g.strokeRect(5, 5, w - 10, h - 10);
+      g.fillStyle = '#e6c88a'; g.font = 'bold 38px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('NEIL ARMSTRONG · 1930–2012', w / 2, h / 2 + 2);
+    }, { clamp: true });
+    M.armstrongName = M.armstrongName || weatherize(ctx, new THREE.MeshStandardMaterial({ map: ntex, roughness: 0.35, metalness: 0.8 }));
+    S(xform(new THREE.PlaneGeometry(1.3, 0.24), 0, 0.8, 0.605), 'armstrongName');
     const rock = new THREE.IcosahedronGeometry(0.6, 1); const p = rock.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); const k = 1 + 0.18 * Math.sin(x * 9.1 + y * 4.3) * Math.cos(z * 7.7 - x * 3.1); p.setXYZ(i, x * k, y * k * 0.72, z * k); }
     rock.computeVertexNormals();
     M.moonRock = M.moonRock || weatherize(ctx, new THREE.MeshStandardMaterial({ color: '#57534e', roughness: 0.95, flatShading: true }));
-    b.add('moonRock', xform(rock, SX + 3.3, 0.38, SZ + 2.9));
+    S(xform(rock, 3.4, 0.38, 2.6), 'moonRock');
     const ptex = customTex('armstrongPlaque', 512, 320, (g, w, h) => {
       g.fillStyle = '#6b4b28'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c9a25e'; g.lineWidth = 10; g.strokeRect(12, 12, w - 24, h - 24);
       g.fillStyle = '#e2c27e'; g.textAlign = 'center'; g.font = 'bold 40px Georgia, serif'; g.fillText('NEIL A. ARMSTRONG', w / 2, 80);
@@ -247,35 +202,38 @@ export function build(ctx, lm) {
       g.fillText('First person to walk on the Moon', w / 2, 175); g.fillText('July 20, 1969', w / 2, 215);
       g.font = 'italic 22px Georgia, serif'; g.fillText('"One small step for a man..."', w / 2, 262);
     });
-    M.armstrongPlaque = new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.35, metalness: 0.8 });
-    const pm = new THREE.Matrix4().compose(new THREE.Vector3(SX + 3.3, 0.78, SZ + 3.05), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.75, 0.35, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
+    M.armstrongPlaque = M.armstrongPlaque || new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.35, metalness: 0.8 });
+    const pm = SM.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(3.4, 0.78, 2.75), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.75, 0.35, 0, 'YXZ')), new THREE.Vector3(1, 1, 1)));
     b.add('armstrongPlaque', new THREE.PlaneGeometry(0.62, 0.39), pm);
-    b.add('bronze', xform(boxGeo(0.66, 0.43, 0.03), 0, 0, -0.02), pm);
   }
 
-  b.build(group, M, { noCast: ['atriumGlass', 'atriumWall', 'curtainLit', 'curtainDim', 'lamp', 'paving', 'armstrongName', 'armstrongFascia', 'armstrongPlaque'] });
+  const meshes = b.build(group, M, { noCast: ['atriumGlass', 'atriumWall', 'curtainLit', 'curtainDim', 'lamp', 'paving', 'armstrongLetters', 'armstrongPlaque', 'armstrongName', 'storefrontLit'] });
 
-  // ---- 20 lunar boot prints (InstancedMesh), alternating feet, leading north to the statue
-  const bootMat = new THREE.MeshStandardMaterial({ map: bootTexture(), transparent: true, depthWrite: false, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const bootGeo = new THREE.PlaneGeometry(0.17, 0.34); bootGeo.rotateX(-Math.PI / 2);
-  const boots = new THREE.InstancedMesh(bootGeo, bootMat, 20); boots.name = 'armstrongFootprints'; boots.receiveShadow = true;
-  const dm = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-  for (let i = 0; i < 20; i++) {
-    const z = SZ + 1.5 + (19 - i) * 0.72, side = i % 2 ? 1 : -1, x = SX + side * 0.17 + Math.sin(i * 0.4) * 0.12;
-    q.setFromEuler(e.set(0, side * 0.08 + Math.PI, 0)); dm.compose(new THREE.Vector3(x, 0.045, z), q, new THREE.Vector3(1, 1, 1));
-    boots.setMatrixAt(i, dm);
+  // ---- 20 lunar boot prints (InstancedMesh) leading from the plaza to the statue
+  if (SM) {
+    const bootMat = new THREE.MeshStandardMaterial({ map: bootTexture(), transparent: true, depthWrite: false, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    const bootGeo = new THREE.PlaneGeometry(0.17, 0.34); bootGeo.rotateX(-Math.PI / 2);
+    const boots = new THREE.InstancedMesh(bootGeo, bootMat, 20); boots.name = 'armstrongFootprints'; boots.receiveShadow = true;
+    const dm = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    for (let i = 0; i < 20; i++) {
+      const z = 1.6 + (19 - i) * 0.72, side = i % 2 ? 1 : -1, x = side * 0.17 + Math.sin(i * 0.4) * 0.12;
+      q.setFromEuler(e.set(0, side * 0.08 + Math.PI, 0)); dm.compose(new THREE.Vector3(x, 0.045, z), q, new THREE.Vector3(1, 1, 1));
+      boots.setMatrixAt(i, SM.clone().multiply(dm));
+    }
+    boots.instanceMatrix.needsUpdate = true; group.add(boots);
   }
-  boots.instanceMatrix.needsUpdate = true; group.add(boots);
+  lodify(group, meshes, ['brickModern', 'curtainLit', 'white', 'roofFlat', 'rustPanel', 'atriumGlass'], { dist: 240 });
   group.updateMatrixWorld(true);
 
   // ---- colliders & labels
   ctx.collide.addPolygon(lm.p, 0, H);
-  ctx.collide.addPolygon(toWorld([...arc, [AX1, FZ - 1], [AX0, FZ - 1]], ox, oz, a), 0, AH);
-  const W = (x, z) => toWorld([[x, z]], ox, oz, a);
-  { const [x, z] = W(SX, SZ); ctx.collide.addBox(x, z, 2.2, 1.0, -a, 0, 0.94); ctx.collide.addCircle(x, z, 0.45, 0.9, 2.0); label(ctx, 'Neil Armstrong Statue', x, z, 14); }
-  { const [x, z] = W(SX + 3.3, SZ + 2.9); ctx.collide.addCircle(x, z, 0.55, 0, 0.8); }
-  for (const i of [1, CO.length - 2]) { const [x, z] = W(CO[i][0], CO[i][1] - 0.5); ctx.collide.addCircle(x, z, 0.2, 0, 4.4); }
-  void CZ0;
+  const W2 = (x, z) => toWorld([[x, z]], ox, oz, a);
+  if (statueWorld) {
+    const [x, z] = W2(statueWorld.x, statueWorld.z);
+    ctx.collide.addBox(x, z, 2.6, 1.2, -a + Math.atan2(ne.n[0], ne.n[1]), 0, 1.25); ctx.collide.addCircle(x, z, 0.45, 1.2, 2.3);
+    label(ctx, 'Neil Armstrong Statue', x, z, 14);
+  }
   label(ctx, 'Neil Armstrong Hall of Engineering', lm.x, lm.z, 90);
+  void rnd;
   return { group, update() { updateNight(ctx); } };
 }

@@ -3,7 +3,7 @@
 export const QUALITY = {
   low:    { name: 'low',    pixelRatio: 0.75, shadows: false, shadowMapSize: 1024, ao: false, bloom: false, drawDistance: 650,  treeDensity: 0.45, anisotropy: 2,  detail: 'low',  fog: 1.4 },
   medium: { name: 'medium', pixelRatio: 1.0,  shadows: true,  shadowMapSize: 2048, ao: false, bloom: true,  drawDistance: 1000, treeDensity: 0.8,  anisotropy: 4,  detail: 'med',  fog: 1.0 },
-  high:   { name: 'high',   pixelRatio: 1.25, shadows: true,  shadowMapSize: 4096, ao: false,  bloom: true,  drawDistance: 1600, treeDensity: 1.0,  anisotropy: 8,  detail: 'high', fog: 0.8 },
+  high:   { name: 'high',   pixelRatio: 1.25, shadows: true,  shadowMapSize: 2048, ao: false,  bloom: true,  drawDistance: 1600, treeDensity: 1.0,  anisotropy: 8,  detail: 'high', fog: 0.8 },
   ultra:  { name: 'ultra',  pixelRatio: 2.0,  shadows: true,  shadowMapSize: 4096, ao: true,  bloom: true,  drawDistance: 2400, treeDensity: 1.0,  anisotropy: 16, detail: 'high', fog: 0.6 },
 };
 
@@ -17,6 +17,7 @@ export const DEFAULTS = {
   fixedHour: 14,              // 0..24 when timeMode = 'fixed'
   timeSpeed: 1,               // time-lapse multiplier (1, 60, 600)
   weather: 'live',            // 'live' | 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog'
+  season: 'live',             // 'live' (real date) | 'spring' | 'summer' | 'autumn' | 'winter'
   showMinimap: true,
   showLabels: true,
   showFps: false,

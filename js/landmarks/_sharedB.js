@@ -173,6 +173,55 @@ export function seamTex(key, o = {}) {
   });
 }
 
+// terracotta barrel tiles: tile 1.2 x 1.2 m (6 courses x 5 tiles)
+export function tileTex(key = 'terracotta', o = {}) {
+  return cached('tile:' + key, () => {
+    const { base = '#b4583a', seed = 41 } = o;
+    const W = 256, H = 256, c = mkCanvas(W, H), g = c.getContext('2d'), hc = mkCanvas(W, H), hg = hc.getContext('2d');
+    const rnd = rng(seed); const [r0, g0, b0] = hexRgb(base); const cols = 5, rows = 6, tw = W / cols, th = H / rows;
+    for (let r = 0; r < rows; r++) for (let k = -1; k <= cols; k++) {
+      const x = k * tw + (r % 2) * tw * 0.5, y = r * th; const v = (rnd() - 0.5) * 34, o2 = (rnd() - 0.5) * 12;
+      const gr = g.createLinearGradient(x, 0, x + tw, 0);
+      gr.addColorStop(0, rgb((r0 + v) * 0.62, (g0 + v) * 0.62, (b0 + v) * 0.62)); gr.addColorStop(0.45, rgb(r0 + v + 18 + o2, g0 + v + 10, b0 + v + 4)); gr.addColorStop(1, rgb((r0 + v) * 0.7, (g0 + v) * 0.66, (b0 + v) * 0.66));
+      g.fillStyle = gr; g.fillRect(x, y, tw, th);
+      g.fillStyle = 'rgba(30,10,5,0.35)'; g.fillRect(x, y + th - 3, tw, 3);
+      const hg2 = hg.createLinearGradient(x, 0, x + tw, 0); hg2.addColorStop(0, '#303030'); hg2.addColorStop(0.5, '#f0f0f0'); hg2.addColorStop(1, '#303030');
+      hg.fillStyle = hg2; hg.fillRect(x, y, tw, th);
+    }
+    speckle(g, W, H, 3500, 1.5, 0.14, rnd, 240, 30);
+    for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(60,70,40,0.08)'; g.fillRect(rnd() * W, rnd() * H, 6 + rnd() * 30, 3 + rnd() * 8); } // lichen
+    const size = [1.2, 1.2];
+    return { map: finish(c, { size }), normal: finish(normalFromHeight(hc, 3), { srgb: false, size }) };
+  });
+}
+// rectangular metal cladding panels (rust-red), tile 4 x 4 m with 1.33 x 1 m panels
+export function panelTex(key = 'rust') {
+  return cached('panel:' + key, () => {
+    const W = 256, c = mkCanvas(W, W), g = c.getContext('2d'); const rnd = rng(13);
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) {
+      const v = (rnd() - 0.5) * 16; g.fillStyle = rgb(138 + v, 58 + v * 0.6, 38 + v * 0.5); g.fillRect((k * W) / 3, (r * W) / 4, W / 3, W / 4);
+      const gr = g.createLinearGradient(0, (r * W) / 4, 0, ((r + 1) * W) / 4); gr.addColorStop(0, 'rgba(255,190,150,0.10)'); gr.addColorStop(1, 'rgba(0,0,0,0.12)'); g.fillStyle = gr; g.fillRect((k * W) / 3, (r * W) / 4, W / 3, W / 4);
+    }
+    g.fillStyle = 'rgba(30,10,5,0.7)'; for (let r = 0; r <= 4; r++) g.fillRect(0, (r * W) / 4 - 1, W, 2); for (let k = 0; k <= 3; k++) g.fillRect((k * W) / 3 - 1, 0, 2, W);
+    return finish(c, { size: [4, 4] });
+  });
+}
+
+// Distance LOD: moves everything currently in `group` into the near level and builds a cheap far level from
+// shared geometry of the listed bucket meshes (no extra memory). center = LOD pivot in group-local space.
+export function lodify(group, meshes, farKeys, o = {}) {
+  const { dist = 230, center = [0, 0], extraFar = [] } = o;
+  const lod = new THREE.LOD(); lod.name = (group.name || 'landmark') + ' LOD'; lod.position.set(center[0], 0, center[1]);
+  const near = new THREE.Group(), far = new THREE.Group(); near.position.set(-center[0], 0, -center[1]); far.position.copy(near.position);
+  while (group.children.length) near.add(group.children[0]);
+  const addFar = (m) => { const f = new THREE.Mesh(m.geometry, m.material); f.name = m.name + '~far'; f.castShadow = m.castShadow; f.receiveShadow = false; f.matrixAutoUpdate = false; f.matrix.copy(m.matrix); far.add(f); };
+  for (const k of farKeys) if (meshes[k]) addFar(meshes[k]);
+  for (const m of extraFar) addFar(m);
+  lod.addLevel(near, 0); lod.addLevel(far, dist);
+  group.add(lod);
+  return lod;
+}
+
 export function concreteTex(key = 'concrete', o = {}) {
   return cached('conc:' + key, () => {
     const { base = '#b9b6ae', seed = 9, lines = 0, tile = [4, 4], speck = 0.2 } = o;
@@ -316,6 +365,11 @@ const WX_FRAG_SURF = `#include <metalnessmap_fragment>
     float upB = clamp( vWNB.y, 0.0, 1.0 );
     float wetB = uWetB * uWetKB * ( 0.35 + 0.65 * upB );
     diffuseColor.rgb *= 1.0 - 0.42 * wetB;
+    // subtle large-scale tone variation + ground grime on walls (weathering)
+    float lvB = sin( vWPB.x * 0.071 + vWPB.y * 0.05 ) * sin( vWPB.z * 0.063 - vWPB.x * 0.031 ) + 0.5 * sin( vWPB.x * 0.23 + vWPB.z * 0.19 );
+    diffuseColor.rgb *= 1.0 + 0.055 * lvB * uGrimeKB;
+    float grB = ( 1.0 - smoothstep( 0.0, 1.4, vWPB.y ) ) * ( 1.0 - abs( vWNB.y ) );
+    diffuseColor.rgb *= 1.0 - 0.22 * grB * uGrimeKB;
     roughnessFactor = mix( roughnessFactor, 0.1, wetB * 0.85 );
     float nB = fract( sin( dot( floor( vWPB.xz * 1.7 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
     float snowB = uSnowB * uSnowKB * smoothstep( 0.4 + 0.15 * nB, 0.75, vWNB.y );
@@ -332,9 +386,9 @@ const WX_FRAG_EMI = `#include <emissivemap_fragment>
   }`;
 export function weatherize(ctx, mat, o = {}) {
   if (!mat || mat.userData.wxB) return mat;
-  const { wash = 0, washH = 13, washCol = '#ffcb8e', snow = 1, wet = 1 } = o;
+  const { wash = 0, washH = 13, washCol = '#ffcb8e', snow = 1, wet = 1, grime = 1 } = o;
   const U = ctx?.uniforms || {};
-  const u = { uWashB: { value: wash }, uWashHB: { value: washH }, uWashColB: { value: new THREE.Color(washCol) }, uSnowKB: { value: snow }, uWetKB: { value: wet } };
+  const u = { uWashB: { value: wash }, uWashHB: { value: washH }, uWashColB: { value: new THREE.Color(washCol) }, uSnowKB: { value: snow }, uWetKB: { value: wet }, uGrimeKB: { value: grime } };
   mat.userData.wxB = u;
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
@@ -346,11 +400,11 @@ export function weatherize(ctx, mat, o = {}) {
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWNB = normalize( mat3( modelMatrix ) * objectNormal );')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPB = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWNB;\nvarying vec3 vWPB;\nuniform float uSnowB, uWetB, uNightB, uWashB, uWashHB, uSnowKB, uWetKB;\nuniform vec3 uWashColB;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWNB;\nvarying vec3 vWPB;\nuniform float uSnowB, uWetB, uNightB, uWashB, uWashHB, uSnowKB, uWetKB, uGrimeKB;\nuniform vec3 uWashColB;')
       .replace('#include <metalnessmap_fragment>', WX_FRAG_SURF)
       .replace('#include <emissivemap_fragment>', WX_FRAG_EMI);
   };
-  mat.customProgramCacheKey = () => 'wxB1' + (prev && prev !== THREE.Material.prototype.onBeforeCompile ? 'p' : '');
+  mat.customProgramCacheKey = () => 'wxB2' + (prev && prev !== THREE.Material.prototype.onBeforeCompile ? 'p' : '');
   return mat;
 }
 const std = (o) => new THREE.MeshStandardMaterial(o);
@@ -359,7 +413,7 @@ const nscale = (s) => new THREE.Vector2(s, s);
 export function getMats(ctx) {
   if (M._ready) return M;
   ANISO = ctx?.quality?.anisotropy || 8;
-  const brick = brickTex('purdue');
+  const brick = brickTex('purdue', { base: '#9d4b2f', vary: 24, dark: 0.07 });
   M.brick = std({ map: brick.map, normalMap: brick.normal, normalScale: nscale(0.9), roughness: 0.9 });
   const brick2 = brickTex('dark', { base: '#7a3b2b', vary: 30, dark: 0.14, seed: 21 });
   M.brickDark = std({ map: brick2.map, normalMap: brick2.normal, normalScale: nscale(0.9), roughness: 0.9 });
@@ -411,6 +465,16 @@ export function getMats(ctx) {
   const ct = windowTex('curtain');
   M.curtainGrand = nightMat(std({ map: ct.map, emissiveMap: ct.emi, emissive: new THREE.Color('#ffffff'), roughness: 0.08, metalness: 0.4 }), 0, 2.3);
   M.frame = std({ color: '#ebe5d6', roughness: 0.5 });
+  // terracotta barrel-tile roofs (Hovde, Elliott), copper-tan standing seam (Mackey dome),
+  // rust-red metal panels (Armstrong prow), cream metal fascia
+  const tile = tileTex('terracotta');
+  M.tile = std({ map: tile.map, normalMap: tile.normal, normalScale: nscale(1.2), roughness: 0.72 });
+  const ctan = seamTex('copperTan', { base: '#c09468', alt: '#b0855c', streak: 'rgba(90,60,35,0.18)', seam: 'rgba(255,240,215,0.5)', pitch: 0.9, tile: [5.4, 5.4] });
+  M.copperTan = std({ map: ctan.map, normalMap: ctan.normal, roughness: 0.42, metalness: 0.6 });
+  M.rustPanel = std({ map: panelTex('rust'), roughness: 0.48, metalness: 0.45, side: THREE.DoubleSide });
+  M.fascia = std({ color: '#ddd0b2', roughness: 0.55, metalness: 0.15 });
+  for (const k of ['tile', 'copperTan', 'rustPanel']) weatherize(ctx, M[k]);
+  weatherize(ctx, M.fascia, { wash: 0.9 });
   // weather + facade wash on every opaque architectural material
   const W = (k, o) => weatherize(ctx, M[k], o);
   for (const k of ['brick', 'brickDark', 'brickModern']) W(k, { wash: 0.85 });

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, rng, Grid } from './util.js';
 import { patch } from './shaders.js';
+import { InstanceSet } from './vegetation.js';
 
 const tmpC = new THREE.Color();
 const lin = (h) => { tmpC.set(h); return [tmpC.r, tmpC.g, tmpC.b]; };
@@ -22,11 +23,11 @@ const cyl = (r0, r1, h, s, x, y, z, c, open = false) => { const g = new THREE.Cy
 function acornGeo() {
   const K = lin('#17191a');
   const parts = [
-    cyl(0.2, 0.16, 0.5, 10, 0, 0, 0, K),
-    cyl(0.12, 0.1, 0.18, 10, 0, 0.5, 0, K),
-    cyl(0.075, 0.06, 3.0, 8, 0, 0.68, 0, K),
-    cyl(0.1, 0.12, 0.1, 10, 0, 3.68, 0, K),
-    cyl(0.16, 0.2, 0.12, 10, 0, 3.78, 0, K), // fitter under globe
+    cyl(0.2, 0.16, 0.5, 8, 0, 0, 0, K),
+    cyl(0.12, 0.1, 0.18, 8, 0, 0.5, 0, K),
+    cyl(0.075, 0.06, 3.0, 6, 0, 0.68, 0, K, true),
+    cyl(0.1, 0.12, 0.1, 8, 0, 3.68, 0, K, true),
+    cyl(0.16, 0.2, 0.12, 8, 0, 3.78, 0, K), // fitter under globe
   ];
   // cap + finial above globe (globe centre ~4.25)
   const cap = new THREE.ConeGeometry(0.26, 0.22, 10); cap.translate(0, 4.72, 0); parts.push(colored(cap, K));
@@ -86,7 +87,7 @@ function bannerMat(ctx, mask, bg, fg, key) {
 }
 
 function acornGlobe() {
-  const g = new THREE.SphereGeometry(0.27, 12, 8);
+  const g = new THREE.SphereGeometry(0.27, 10, 7);
   g.scale(1, 1.35, 1);
   g.translate(0, 4.27, 0);
   return g;
@@ -154,8 +155,6 @@ export function buildProps(ctx, parent, helpers) {
 
   const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 });
   const furn = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1 });
-  const globeMat = new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.3, metalness: 0, emissive: 0xffc27a, emissiveIntensity: 0.05, transparent: false });
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0xd8d6cf, roughness: 0.25, metalness: 0, emissive: 0xffb466, emissiveIntensity: 0.05 });
   const poolMat = new THREE.MeshBasicMaterial({ map: null, color: 0xffd9a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 });
 
   const acorns = [], cobras = [];
@@ -216,16 +215,50 @@ export function buildProps(ctx, parent, helpers) {
 
   const tex = helpers.textures;
   poolMat.map = tex.pool;
-  instanced(acornGeo(), metal, acorns, parent, detail === 'high');
-  instanced(acornGlobe(), globeMat, acorns, parent, false);
-  instanced(cobraGeo(), metal, cobras, parent, detail === 'high');
-  instanced(cobraLens(), lensMat, cobras, parent, false);
+  // ---- lamps: post + emissive globe/lens merged into one geometry (aEm = 1 on the glowing part),
+  // hi/lo LOD with distance culling (was ~640k triangles drawn at every distance)
+  const uLampI = { value: 0.05 };
+  const lampMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 });
+  patch(lampMat, {
+    key: 'world-lamp-v1',
+    uniforms: { uLampI },
+    vertexPars: 'attribute float aEm; varying float vEm;',
+    vBegin: 'vEm = aEm;',
+    fragmentPars: 'uniform float uLampI; varying float vEm;',
+    frag: {
+      metalnessmap_fragment: { after: 'metalnessFactor = mix(metalnessFactor, 0.0, vEm); roughnessFactor = mix(roughnessFactor, 0.3, vEm);' },
+      emissivemap_fragment: { after: 'totalEmissiveRadiance += vEm * vec3(1.0, 0.76, 0.46) * uLampI;' },
+    },
+  });
+  const withEm = (g, e) => { g.setAttribute('aEm', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(e), 1)); return g; };
+  const GLOW = lin('#f4efe4'), KK = lin('#17191a'), GG = lin('#8a8d8f');
+  const acornHi = mergeGeometries([withEm(acornGeo(), 0), withEm(colored(acornGlobe(), GLOW), 1)]);
+  const oct = new THREE.OctahedronGeometry(0.3, 0); oct.scale(1, 1.3, 1); oct.translate(0, 4.27, 0);
+  const acornLo = mergeGeometries([withEm(cyl(0.12, 0.07, 4.0, 5, 0, 0, 0, KK), 0), withEm(colored(oct, GLOW), 1)]);
+  const cobraHi = mergeGeometries([withEm(cobraGeo(), 0), withEm(colored(cobraLens(), GLOW), 1)]);
+  const arm = new THREE.BoxGeometry(2.8, 0.1, 0.1); arm.translate(1.4, 9.05, 0);
+  const cobraLo = mergeGeometries([withEm(cyl(0.14, 0.08, 9.2, 5, 0, 0, 0, GG), 0), withEm(colored(arm, GG), 0), withEm(colored(cobraLens(), GLOW), 1)]);
+  for (const g of [acornHi, acornLo, cobraHi, cobraLo]) g.computeBoundingSphere();
+  const lampSets = [];
+  const lm4 = new THREE.Matrix4(), lq = new THREE.Quaternion(), lv = new THREE.Vector3(), ls = new THREE.Vector3(1, 1, 1), LY = new THREE.Vector3(0, 1, 0), lc = new THREE.Color(1, 1, 1);
+  const mkSet = (hiG, loG, mat, list, cast) => {
+    const set = new InstanceSet(hiG, loG, mat, Math.max(1, list.length));
+    for (const it of list) { lv.set(it.x, 0, it.z); lq.setFromAxisAngle(LY, it.ry || 0); set.add(lm4.compose(lv, lq, ls), lc, it.x, it.z); }
+    set.finalize(parent, cast);
+    lampSets.push(set);
+    return set;
+  };
+  mkSet(acornHi, acornLo, lampMat, acorns, detail === 'high');
+  mkSet(cobraHi, cobraLo, lampMat, cobras, detail === 'high');
+  const bannerSets = [];
   if (detail !== 'low') {
     const mask = bannerMask();
     const withB = acorns.filter((a) => hash2(a.x * 0.7, a.z * 1.3) < 0.75);
-    instanced(bannerGeo(1), bannerMat(ctx, mask, '#0c0c0c', '#cfb991', 'world-banner-k'), withB, parent, false);
-    instanced(bannerGeo(-1), bannerMat(ctx, mask, '#c9a861', '#101010', 'world-banner-g'), withB, parent, false);
+    bannerSets.push(mkSet(bannerGeo(1), null, bannerMat(ctx, mask, '#0c0c0c', '#cfb991', 'world-banner-k'), withB, false));
+    bannerSets.push(mkSet(bannerGeo(-1), null, bannerMat(ctx, mask, '#c9a861', '#101010', 'world-banner-g'), withB, false));
   }
+  const lampHiD = detail === 'high' ? 230 : 160, lampLoD = Math.min(1100, ctx.quality.drawDistance || 1100), bannerD = detail === 'high' ? 240 : 150;
+  let lampLX = Infinity, lampLZ = Infinity, lampT = 0;
 
   // light pools
   const pools = [];
@@ -289,8 +322,15 @@ export function buildProps(ctx, parent, helpers) {
     lamps: acorns.length + cobras.length,
     update(dt, env) {
       const n = env.night ?? ctx.uniforms.uNight.value;
-      globeMat.emissiveIntensity = 0.05 + n * 4.1;
-      lensMat.emissiveIntensity = 0.05 + n * 5.25;
+      uLampI.value = 0.05 + n * 4.4;
+      const pp = env.player, px = pp ? pp.x : 0, pz = pp ? pp.z : 0;
+      lampT += dt;
+      const mv = (px - lampLX) ** 2 + (pz - lampLZ) ** 2;
+      if (mv > 144 || (lampT > 2 && mv > 4) || lampLX === Infinity) {
+        lampLX = px; lampLZ = pz; lampT = 0;
+        lampSets[0].update(px, pz, lampHiD, lampLoD); lampSets[1].update(px, pz, lampHiD, lampLoD);
+        for (const b of bannerSets) b.update(px, pz, bannerD, 0);
+      }
       poolMat.opacity = Math.min(1, n * 1.1) * 0.38;
       if (poolMesh) poolMesh.visible = n > 0.03;
     },

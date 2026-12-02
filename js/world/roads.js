@@ -5,7 +5,7 @@ import { ChunkedBatches, Grid, hash2, segDist2, yieldFrame } from './util.js';
 import { patch, weatherGLSL, puddleGLSL } from './shaders.js';
 import { layerY } from './ground.js';
 
-export const CHUNK = 300;
+export const CHUNK = 420;
 
 const VEH = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'service', 'primary_link', 'secondary_link', 'tertiary_link', 'track']);
 const KERBED = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'primary_link', 'secondary_link', 'tertiary_link']);
@@ -22,7 +22,18 @@ function makeMaterials(ctx, tex) {
     uniforms: { tAsphalt: { value: tex.asphalt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
     fragmentPars: 'uniform sampler2D tAsphalt; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet;',
     frag: {
-      color_fragment: { after: 'vec4 as_ = texture2D(tAsphalt, vWPos.xz * 0.125); vec3 mc_ = texture2D(tMacro, vWPos.xz / 80.0).rgb; diffuseColor.rgb *= as_.rgb * (0.88 + 0.24 * mc_.g); float rB_ = (as_.a - 1.0) * 0.006 * (1.0 - smoothstep(0.03, 0.15, length(fwidth(vWPos.xz)))) * (1.0 - 0.85 * uWet);' },
+      color_fragment: { after: `vec4 as_ = texture2D(tAsphalt, vWPos.xz * 0.125); vec3 mc_ = texture2D(tMacro, vWPos.xz / 80.0).rgb; diffuseColor.rgb *= as_.rgb * (0.88 + 0.24 * mc_.g);
+        { // manhole covers (cast iron, procedural, ~1 per 31 m cell where it lands on a road)
+          vec2 mcc_ = vWPos.xz / 31.0; vec2 mid_ = floor(mcc_);
+          vec2 mp_ = (mid_ + 0.5 + (vec2(wHash12(mid_ + 1.1), wHash12(mid_ + 2.2)) - 0.5) * 0.7) * 31.0;
+          vec2 dq_ = vWPos.xz - mp_; float md_ = length(dq_);
+          if (wHash12(mid_ + 5.1) < 0.6 && md_ < 0.42) {
+            float rim_ = smoothstep(0.3, 0.33, md_);
+            float hatch_ = step(0.5, fract((dq_.x + dq_.y) * 9.0)) * step(0.5, fract((dq_.x - dq_.y) * 9.0));
+            vec3 iron_ = vec3(0.13, 0.12, 0.11) * (0.8 + 0.35 * hatch_);
+            diffuseColor.rgb = mix(iron_, vec3(0.2, 0.19, 0.17), rim_) * (1.0 - smoothstep(0.38, 0.42, md_)) + diffuseColor.rgb * smoothstep(0.38, 0.42, md_);
+          }
+        } float rB_ = (as_.a - 1.0) * 0.006 * (1.0 - smoothstep(0.03, 0.15, length(fwidth(vWPos.xz)))) * (1.0 - 0.85 * uWet);` },
       normal_fragment_maps: { after: 'normal = wBump(normal, rB_, -vViewPosition);' },
       lights_physical_fragment: { before: weatherGLSL(0.55, 0.4, 0.8) + puddleGLSL('tMacro', 1.0) },
     },
@@ -35,7 +46,13 @@ function makeMaterials(ctx, tex) {
     vBegin: 'vPUv = uv;',
     fragmentPars: 'uniform sampler2D tSide; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; varying vec2 vPUv;',
     frag: {
-      color_fragment: { after: 'vec4 sw_ = texture2D(tSide, vPUv / 1.5); vec3 mc_ = texture2D(tMacro, vWPos.xz / 70.0).rgb; diffuseColor.rgb *= sw_.rgb * (0.86 + 0.26 * mc_.b); float pB_ = (sw_.a - 1.0) * 0.006;' },
+      color_fragment: { after: `vec4 sw_ = texture2D(tSide, vPUv / 1.5); vec3 mc_ = texture2D(tMacro, vWPos.xz / 70.0).rgb; diffuseColor.rgb *= sw_.rgb * (0.86 + 0.26 * mc_.b);
+        { // damp darker patches + gum specks + faint grime
+          diffuseColor.rgb *= 1.0 - 0.09 * smoothstep(0.58, 0.8, texture2D(tMacro, vWPos.xz / 9.0).g);
+          vec2 gg_ = vWPos.xz * 3.0; float gh_ = wHash12(floor(gg_));
+          float gs_ = step(gh_, 0.022) * (1.0 - smoothstep(0.08, 0.16, length(fract(gg_) - 0.5))) * (1.0 - smoothstep(0.1, 0.3, fwidth(gg_.x)));
+          diffuseColor.rgb *= 1.0 - 0.45 * gs_;
+        } float pB_ = (sw_.a - 1.0) * 0.006;` },
       normal_fragment_maps: { after: 'normal = wBump(normal, pB_, -vViewPosition);' },
       lights_physical_fragment: { before: weatherGLSL(0.85, 0.3, 0.6) + puddleGLSL('tMacro', 0.7) },
     },
@@ -194,7 +211,7 @@ export async function buildRoads(ctx, tex, parent, lod, groundMats) {
     const hw = Math.max(3, Math.min(r.w || 6, 24)) / 2;
     for (let i = 0; i < r.p.length / 2 - 1; i++) {
       const ax = r.p[2 * i], az = r.p[2 * i + 1], bx = r.p[2 * i + 2], bz = r.p[2 * i + 3];
-      vehSeg.addBox(Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw, { ax, az, bx, bz, hw, id });
+      vehSeg.addBox(Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw, { ax, az, bx, bz, hw, id, t: r.t, ow: !!r.ow });
     }
   }
   // true if (x,z) lies on the surface of a vehicular road other than 'id' (inset by margin)
@@ -248,16 +265,16 @@ export async function buildRoads(ctx, tex, parent, lod, groundMats) {
         flatQuad(PB, ax, az, bx, bz, dx, dz, lw / 2, py, col2, exL(16), 'world');
       });
       if (big && !r.ow) {
-        mk(offsetPoly(p, M, 0.13), 0.11, YELLOW, 3, 0);
-        mk(offsetPoly(p, M, -0.13), 0.11, YELLOW, 3, 0);
+        mk(offsetPoly(p, M, 0.13), 0.11, YELLOW, 6, 0);
+        mk(offsetPoly(p, M, -0.13), 0.11, YELLOW, 6, 0);
       } else if (big && r.ow && w >= 7) {
         mk(p, 0.12, WHITE, 3, 9);
       } else if ((r.t === 'tertiary' || r.t === 'unclassified') && !r.ow && w >= 7) {
         mk(p, 0.11, YELLOW, 3, 6);
       }
       if (big && w >= 9) {
-        mk(offsetPoly(p, M, w / 2 - 0.35), 0.12, WHITE, 3, 0);
-        mk(offsetPoly(p, M, -(w / 2 - 0.35)), 0.12, WHITE, 3, 0);
+        mk(offsetPoly(p, M, w / 2 - 0.35), 0.12, WHITE, 6, 0);
+        mk(offsetPoly(p, M, -(w / 2 - 0.35)), 0.12, WHITE, 6, 0);
         if (w >= 13 && !r.ow) {
           // 4-lane: dashed lane dividers
           mk(offsetPoly(p, M, w / 4), 0.11, WHITE, 3, 9);
@@ -272,7 +289,7 @@ export async function buildRoads(ctx, tex, parent, lod, groundMats) {
         for (const side of [1, -1]) {
           const kp = offsetPoly(p, M, side * (w / 2 + kw / 2));
           let u = 0;
-          pieces(kp, 2.5, 0, (ax, az, bx, bz, dx, dz) => {
+          pieces(kp, 6, 0, (ax, az, bx, bz, dx, dz) => {
             const L = Math.hypot(bx - ax, bz - az);
             const mx = (ax + bx) / 2, mz = (az + bz) / 2;
             if (nearJ(mx, mz, 2.5) || onOther(mx, mz, ri, -0.4)) { u += L; return; }
@@ -301,6 +318,28 @@ export async function buildRoads(ctx, tex, parent, lod, groundMats) {
       const py = layerY(16.5);
       const lw = Math.max(2.4, w);
       pieces(p, 0.5, 0.6, (ax, az, bx, bz, dx, dz) => flatQuad(PB, ax, az, bx, bz, dx, dz, lw / 2, py, WHITE, exL(16.5), 'world'));
+      // stop bars on each approach lane (US: right-hand traffic), on two-way kerbed roads
+      if (detail !== 'low') {
+        const n2 = p.length / 2;
+        const mx = (p[0] + p[2 * n2 - 2]) / 2, mz = (p[1] + p[2 * n2 - 1]) / 2;
+        let host = null, bd = Infinity;
+        vehSeg.query(mx, mz, 1, (sg) => {
+          const d2 = segDist2(mx, mz, sg.ax, sg.az, sg.bx, sg.bz);
+          if (d2 < bd && d2 < sg.hw * sg.hw) { bd = d2; host = sg; }
+        });
+        if (host && KERBED.has(host.t) && !host.ow && host.hw >= 3) {
+          let dx = host.bx - host.ax, dz = host.bz - host.az;
+          const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+          const nx = dz, nz = -dx;
+          let t = ((mx - host.ax) * dx + (mz - host.az) * dz);
+          const qx = host.ax + dx * t, qz = host.az + dz * t;
+          const off = lw / 2 + 1.3, bl = host.hw - 0.5;
+          for (const sd of [1, -1]) {
+            const cxb = qx + dx * sd * off + nx * sd * (bl / 2 + 0.25), czb = qz + dz * sd * off + nz * sd * (bl / 2 + 0.25);
+            flatQuad(PB, cxb - nx * bl / 2, czb - nz * bl / 2, cxb + nx * bl / 2, czb + nz * bl / 2, nx, nz, 0.22, py, WHITE, exL(16.5), 'world');
+          }
+        }
+      }
       continue;
     }
     const w = Math.max(1.2, Math.min(r.w || 2, 8));
