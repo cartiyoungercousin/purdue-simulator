@@ -95,7 +95,7 @@ export class CollisionWorld {
   groundAt(x, z, feetY, r = 0.3) {
     let g = 0;
     this.query(x - r, z - r, x + r, z + r, (s) => {
-      if (s.maxY > g && s.maxY <= feetY + STEP + 1e-3 && s.maxY < 60 && CollisionWorld.inside(s, x, z)) g = s.maxY;
+      if (s.maxY > g && s.maxY <= feetY + STEP + 1e-3 && s.maxY < 400 && CollisionWorld.inside(s, x, z)) g = s.maxY;
     });
     return g;
   }

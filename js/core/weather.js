@@ -66,7 +66,7 @@ export class WeatherFX {
           vS = seed;
         }`,
       fragmentShader: `uniform float uOpacity; uniform vec3 uLight; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
-          gl_FragColor = vec4(uLight, uOpacity * smoothstep(0.5, 0.1, d)); }`,
+          gl_FragColor = vec4(uLight, uOpacity * (1.0 - smoothstep(0.1, 0.5, d))); }`,
       transparent: true, depthWrite: false,
     });
     this.snow = new THREE.Points(sg, this.snowMat);

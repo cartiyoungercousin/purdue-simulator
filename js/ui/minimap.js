@@ -243,7 +243,7 @@ export class FullMap {
     c.fillRect(0, 0, this.canvas.width, this.canvas.height);
     if (!this.model) {
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c.fillStyle = 'rgba(207,185,145,.7)'; c.font = '12px "IBM Plex Mono", monospace'; c.textAlign = 'center';
+      c.fillStyle = 'rgba(207,185,145,.7)'; c.font = '12px "JetBrains Mono", monospace'; c.textAlign = 'center';
       c.fillText('SURVEYING CAMPUS…', W / 2, H / 2);
       return;
     }
@@ -268,7 +268,7 @@ export class FullMap {
     const steps = [25, 50, 100, 250, 500, 1000];
     const step = steps.find((st) => st * v.scale >= 90) || 1000;
     c.lineWidth = 1;
-    c.font = '500 10px "IBM Plex Mono", ui-monospace, monospace';
+    c.font = '500 10px "JetBrains Mono", ui-monospace, monospace';
     c.textBaseline = 'top';
     const sx = (wx) => (wx - v.cx) * v.scale + W / 2, sz = (wz) => (wz - v.cz) * v.scale + H / 2;
     c.beginPath();
@@ -303,7 +303,7 @@ export class FullMap {
     c.fillStyle = '#daaa00'; c.strokeStyle = '#0b0b0c'; c.lineWidth = 2.2; c.lineJoin = 'round';
     c.stroke(); c.fill();
     c.restore();
-    c.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
+    c.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
     c.textAlign = 'left'; c.textBaseline = 'middle';
     this._halo(c, 'YOU', X + 16, Y - 10, '#daaa00');
 
@@ -336,12 +336,12 @@ export class FullMap {
       if (!l.lm && !l.poi && pxArea < 380) continue;
       let txt, font, color;
       if (l.lm) {
-        txt = l.name; font = `italic 600 ${Math.round(clamp(12 + v.scale * 2, 13, 19))}px "Cormorant Garamond", Georgia, serif`; color = '#e9d7ad';
+        txt = l.name; font = `700 ${Math.round(clamp(13 + v.scale * 2, 14, 20))}px "Barlow Condensed", "Arial Narrow", sans-serif`; color = '#e9d7ad';
       } else {
         const short = v.scale < 0.75 && l.code;
         if (v.scale < 0.45 && !l.code && !l.poi) continue;
         txt = (short ? l.code : l.name).toUpperCase();
-        font = `500 ${v.scale > 2.5 ? 11 : 10}px "IBM Plex Mono", ui-monospace, monospace`;
+        font = `500 ${v.scale > 2.5 ? 11 : 10}px "JetBrains Mono", ui-monospace, monospace`;
         color = l.poi ? 'rgba(170,200,150,0.85)' : 'rgba(236,228,212,0.82)';
       }
       c.font = font;

@@ -13,7 +13,8 @@ export const CHUNK = 300;
 const S = { BRICK: 0, STONE: 1, MODERN: 2, SIDING: 3, PARKING: 4, RESBRICK: 5, GREEN: 6, INDUS: 7, TRIM: 8, CONC: 9, RETAIL: 10, METAL: 11, BRICKHOUSE: 12 };
 const BAYW = { 0: 3.1, 1: 3.3, 2: 1.6, 3: 3.4, 4: 7.5, 5: 2.7, 6: 0.8, 7: 4.0, 10: 3.4, 12: 3.3 };
 
-const BRICKS = ['#a4553b', '#9b4a35', '#ae5e40', '#8e4836', '#a85a3d', '#965244', '#b46a49', '#84402f', '#a2654a', '#9c4f3a', '#b0573a'];
+// Purdue's warm red-orange brick family (plus a few deeper reds / browns for variety)
+const BRICKS = ['#b25b3a', '#a9512f', '#bb6640', '#a04a31', '#c4714a', '#a85640', '#94452f', '#b6603f', '#c27a52', '#9c4b37', '#b8583a', '#ad6a4c', '#8a4433'];
 const SIDING = ['#ece8de', '#ddd0b2', '#b5b9b9', '#8d9ca8', '#e3d7a2', '#a9b292', '#f2efe8', '#c9bfae', '#8a4234', '#5f7186'];
 const SHINGLE = ['#3c3c3e', '#4b4541', '#5b5751', '#30333a', '#6b5547', '#4f3b34', '#606368', '#46484c'];
 const FLATROOF = ['#8e8d88', '#a3a29d', '#7a7974', '#b4b2ab', '#6e6d69', '#99938a'];
@@ -212,7 +213,11 @@ const FACADE_GLSL = /* glsl */`
   col = mix(col, trimCol, stoneM);
   col = mix(col, (seed > 0.72 ? vec3(0.32, 0.06, 0.05) : vec3(0.06, 0.09, 0.07)), clamp(shut, 0.0, 1.0));
   col = mix(col, frameCol, frm);
-  vec3 gcol = mix(glassF0, inside, max(blind, isPark));
+  // window reveal: lintel shadow along the top and one jamb, dark AO ring on the wall around the opening
+  float reveal = ((1.0 - smoothstep(0.0, 0.12, 1.0 - lc.y)) * 0.6 + (1.0 - smoothstep(0.0, 0.07, lc.x)) * 0.35) * (1.0 - far) * (1.0 - isPark);
+  float aoRing = clamp(wBox(cell, wr.xy - vec2(0.035, 0.03), wr.zw + vec2(0.035, 0.03), cw) - winA, 0.0, 1.0) * okW * (1.0 - far);
+  col *= 1.0 - 0.22 * aoRing * (1.0 - stoneM * 0.5);
+  vec3 gcol = mix(glassF0, inside, max(blind, isPark)) * (1.0 - reveal * 0.65);
   col = mix(col, gcol, glass);
   // weathering: vertical streaks + ground splash
   float streak = texture2D(tConc, vec2(fuv.x * 0.07, fuv.y * 0.006)).r;
@@ -222,9 +227,9 @@ const FACADE_GLSL = /* glsl */`
   float fRough = mix(mix(wallRough, 0.78, stoneM), 0.45, frm);
   fRough = mix(fRough, mix(0.06, 0.9, isPark), glass);
   float fMetal = glass * (1.0 - isPark) * (1.0 - blind * 0.8) * 0.82;
-  vec3 fEmit = emit * glass * uNight * 1.7;
+  vec3 fEmit = emit * glass * uNight * 1.2 * (1.0 - reveal * 0.45);
   fEmit += col * 0.012 * uNight;
-  if ((sti == 0 || sti == 1 || sti == 10) && seed > 0.3) fEmit += vec3(1.0, 0.72, 0.42) * exp(-hy * 0.42) * 0.2 * uNight * (1.0 - glass) * (0.6 + 0.4 * col.r);
+  if ((sti == 0 || sti == 1 || sti == 10) && seed > 0.3) fEmit += vec3(1.0, 0.72, 0.42) * exp(-hy * 0.42) * 0.14 * uNight * (1.0 - glass) * (0.6 + 0.4 * col.r);
   float fBump = (bump * (1.0 - stoneM) + (tS.a - 1.0) * 0.004 * stoneM) * (1.0 - win) * (1.0 - far) - win * 0.035 * (1.0 - far);
 `;
 
@@ -425,7 +430,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     const holes = (b.holes || []).map((h) => cw(cleanRing(h))).filter((h) => h.length >= 6);
     const area = Math.abs(signedArea(ring));
     const [cx, cz] = centroid(ring);
-    footprints.push({ p: ring, holes, bb: bbox(ring), h: b.h, lm: !!b.lm });
+    footprints.push({ p: ring, holes, bb: bbox(ring), h: b.h, lm: !!b.lm, k: b.k, mh: b.mh || 0, area, named: !!b.n });
     if (b.lm) continue;
 
     const base = b.mh || 0;
@@ -588,7 +593,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
         // inner parapet face (visible from the roof): reversed inner ring
         const innerRev = [];
         for (let i = inner.length / 2 - 1; i >= 0; i--) innerRev.push(inner[2 * i], inner[2 * i + 1]);
-        const capY = corn && detail !== 'low' ? top + 0.12 : top;
+        const capY = corn && detail !== 'low' ? top + 0.12 : top + 0.05;
         addWallRing(WB, innerRev, roofY, capY, to);
         if (corn && detail !== 'low') {
           const out = offsetRing(rg, 0.28, 2);
@@ -597,7 +602,12 @@ export async function buildBuildings(ctx, tex, parent, lod) {
           addStrip(WB, rg, out, yb, false, trimTint, { aFac: [-1, yb - base, H, to.sw] });
           addStrip(WB, out, inner, top + 0.12, true, trimTint, { aFac: [-1, top - base, H, to.sw] });
         } else {
-          addStrip(WB, rg, inner, top, true, trimTint, { aFac: [-1, top - base, H, to.sw] });
+          // metal coping: slight overhang + cap
+          const cop = { base, H, sw: encSW(S.METAL, seed), tint: lin(style === S.MODERN ? '#4c4f53' : '#7d8082'), bayW: 0 };
+          const out = offsetRing(rg, 0.06, 2);
+          addWallRing(WB, out, top - 0.16, top + 0.05, cop);
+          addStrip(WB, rg, out, top - 0.16, false, cop.tint, { aFac: [-1, top - 0.16 - base, H, cop.sw] });
+          addStrip(WB, out, inner, top + 0.05, true, cop.tint, { aFac: [-1, top - base, H, cop.sw] });
         }
       }
     }

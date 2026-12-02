@@ -56,6 +56,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
   settings.onChange?.((k, v) => {
     if (k === 'camera') firstPerson = v === 'first';
     applySettings();
+  hud.setGadget({ active: 'walk', fuel: 1, flying: false });
   });
   applySettings();
 
@@ -81,6 +82,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       root.classList.remove('is-map');
     }
     for (const cb of mapCbs) { try { cb(open); } catch (e) { console.error(e); } }
+    try { window.dispatchEvent(new CustomEvent('ui:sfx', { detail: { name: 'map' } })); } catch { /* ignore */ }
     window.dispatchEvent(new CustomEvent('ui:mapchange', { detail: { open } }));
     return open;
   }
@@ -134,7 +136,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
     setLabel: (name) => hud.setLabel(name),
     setPrompt: (text) => hud.setPrompt(text),
     updateHUD(st = {}) {
-      const { x, z, heading, hour, weather, tempC, fps, firstPerson: fp } = st;
+      const { x, z, heading, hour, weather, tempC, fps, firstPerson: fp, altitude, speed } = st;
       if (Number.isFinite(x)) player.x = x;
       if (Number.isFinite(z)) player.z = z;
       if (Number.isFinite(heading)) player.heading = heading;
@@ -144,6 +146,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       hud.setClock(hour);
       hud.setWeather(weather, tempC);
       hud.setFps(fps, performance.now());
+      if (altitude !== undefined || speed !== undefined) hud.setAir(altitude, speed);
       if (fullMap.open) fullMap.setPlayer(player.x, player.z, player.heading);
       else if (settings.get('showMinimap')) {
         if (!pre && campusData && buildTimer) buildMaps();
@@ -161,6 +164,8 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       return menu.handleEscape();
     },
     setData,
+    setGadget: (g) => hud.setGadget(g || {}),
+    setHudVisible(v) { root.classList.toggle('is-hud-hidden', !v); },
     setCameraMode(mode) { firstPerson = mode === 'first'; hud.setCrosshair(firstPerson); },
     // extras
     toggleMap,

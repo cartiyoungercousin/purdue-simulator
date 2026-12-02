@@ -6,13 +6,15 @@ import { buildRoads } from './roads.js';
 import { buildBuildings } from './buildings.js';
 import { buildVegetation } from './vegetation.js';
 import { buildProps } from './props.js';
+import { buildLife } from './life.js';
 import { Grid, LodRegistry, pointInPoly, segDist2, yieldFrame } from './util.js';
 
 const VEH = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'service', 'primary_link', 'secondary_link', 'tertiary_link', 'track']);
 
 function makeSegGrid(data) {
   const grid = new Grid(30);
-  for (const r of data.roads) {
+  for (let id = 0; id < data.roads.length; id++) {
+    const r = data.roads[id];
     const p = r.p;
     if (!p || p.length < 4) continue;
     const veh = VEH.has(r.t);
@@ -25,7 +27,7 @@ function makeSegGrid(data) {
       const l = Math.hypot(bx - ax, bz - az);
       if (l < 1e-3) continue;
       const dx = (bx - ax) / l, dz = (bz - az) / l;
-      const s = { ax, az, bx, bz, dx, dz, nx: dz, nz: -dx, hw, veh, major };
+      const s = { ax, az, bx, bz, dx, dz, nx: dz, nz: -dx, hw, veh, major, id, t: r.t, cross: r.fw === 'crossing' };
       grid.addBox(Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw, s);
     }
   }
@@ -74,22 +76,26 @@ export async function buildWorld(ctx) {
   const fpGrid = new Grid(60);
   for (const f of bld.footprints) fpGrid.addBox(f.bb[0], f.bb[1], f.bb[2], f.bb[3], f);
   const inBuilding = (x, z) => fpGrid.query(x, z, 0, (f) => x >= f.bb[0] && x <= f.bb[2] && z >= f.bb[1] && z <= f.bb[3] && pointInPoly(x, z, f.p, f.holes));
-  const helpers = { inBuilding, nearRoad: onAnyWay, onAnyWay, nearestSeg, segGrid, textures: tex };
+  const helpers = { inBuilding, nearRoad: onAnyWay, onAnyWay, nearestSeg, segGrid, textures: tex, footprints: bld.footprints };
 
   ctx.progress(0.75, 'Planting trees');
   await yieldFrame();
   const veg = await buildVegetation(sub(0.75, 0.93), root, helpers);
   ctx.progress(0.93, 'Placing lamps and benches');
   await yieldFrame();
-  const props = buildProps(sub(0.93, 1), root, helpers);
+  const props = buildProps(sub(0.93, 0.97), root, helpers);
+  ctx.progress(0.97, 'Bringing campus to life');
+  await yieldFrame();
+  const life = buildLife(sub(0.97, 1), root, helpers);
   root.updateMatrixWorld(true);
 
   const env0 = ctx.env || { player: new THREE.Vector3(), night: 0 };
   veg.update(0, env0, true);
   props.update(0, env0);
+  life.update(0, env0, true);
   lod.update(env0.player ? env0.player.x : 0, env0.player ? env0.player.z : 0, ctx.quality.drawDistance || 1600);
   ctx.progress(1, 'World ready');
-  if (typeof console !== 'undefined') console.info(`[world] built in ${Math.round(performance.now() - t0)} ms: ${veg.count} trees, ${veg.bushCount} shrubs, ${props.lamps} lamps`);
+  if (typeof console !== 'undefined') console.info(`[world] built in ${Math.round(performance.now() - t0)} ms: ${veg.count} trees, ${veg.bushCount} shrubs, ${props.lamps} lamps, ${life.cars} cars, ${life.bikes} bikes, ${life.people} people, ${life.doors} doors`);
 
   let lodTimer = 0;
   return {
@@ -97,6 +103,7 @@ export async function buildWorld(ctx) {
     update(dt, env) {
       veg.update(dt, env);
       props.update(dt, env);
+      life.update(dt, env);
       lodTimer += dt;
       if (lodTimer > 0.3 && env.player) {
         lodTimer = 0;

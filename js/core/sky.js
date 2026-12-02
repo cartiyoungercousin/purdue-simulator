@@ -45,7 +45,7 @@ export class SkySystem {
           vA = 0.65 + 0.35 * sin(uTime * (1.5 + fract(seed) * 3.0) + seed);
           gl_PointSize = size * uPR * 1.4; }`,
       fragmentShader: `uniform float uOpacity; varying float vA;
-        void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); float a = smoothstep(0.5, 0.0, d);
+        void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); float a = 1.0 - smoothstep(0.0, 0.5, d);
           gl_FragColor = vec4(vec3(1.0, 0.97, 0.9) * 1.6, a * vA * uOpacity); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     });
@@ -182,11 +182,11 @@ export class SkySystem {
     const warm = 1 - smooth(2, 25, elevDeg);
     const sunCol = this.sunColor.setRGB(1, 1 - warm * 0.35, 1 - warm * 0.62);
     const dayI = smooth(-4, 10, elevDeg);
-    const moonI = night * 0.35 * (0.3 + 0.7 * (1 - Math.abs(ph - 0.5) * 2));
+    const moonI = night * 0.28 * (0.3 + 0.7 * (1 - Math.abs(ph - 0.5) * 2));
     const useMoon = dayI < 0.08;
     const lightDir = useMoon ? this.moonDir : this.sunDir;
     this.sun.color.copy(useMoon ? tmpC.setRGB(0.62, 0.72, 1.0) : sunCol);
-    this.sun.intensity = useMoon ? moonI * (1 - overcast * 0.7) : (0.15 + 3.9 * dayI) * (1 - overcast * 0.72) * (1 - cover * 0.25);
+    this.sun.intensity = useMoon ? moonI * (1 - overcast * 0.7) : (0.12 + 2.85 * dayI) * (1 - overcast * 0.72) * (1 - cover * 0.25);
     // shadow camera follows player, snapped to texels
     const p = env.player;
     const texel = 220 / this.sun.shadow.mapSize.x;
@@ -197,7 +197,7 @@ export class SkySystem {
     this.sun.target.updateMatrixWorld();
 
     // hemisphere
-    this.hemi.intensity = THREE.MathUtils.lerp(0.16, 0.42, dayI) * (1 - overcast * 0.2) + overcast * 0.45 * dayI;
+    this.hemi.intensity = THREE.MathUtils.lerp(0.14, 0.5, dayI) * (1 - overcast * 0.2) + overcast * 0.45 * dayI;
     this.hemi.color.setRGB(0.62 + 0.15 * dayI, 0.72 + 0.1 * dayI, 1.0).lerp(tmpC.setRGB(0.75, 0.78, 0.82), overcast);
     this.hemi.groundColor.setRGB(0.32 * (0.3 + dayI), 0.27 * (0.3 + dayI), 0.22 * (0.3 + dayI));
     if (night > 0.5) this.hemi.color.lerp(tmpC.setRGB(0.25, 0.3, 0.5), (night - 0.5) * 1.6);
@@ -219,7 +219,7 @@ export class SkySystem {
     cm.uSun.value.copy(this.sunDir);
 
     // exposure
-    ctx.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.95, 0.62, dayI) * (1 + overcast * 0.15);
+    ctx.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.82, 0.58, dayI) * (1 + overcast * 0.12);
 
     // environment map refresh
     this._envTimer += dt;
@@ -232,7 +232,7 @@ export class SkySystem {
       this.envRT = this.pmrem.fromScene(this.envScene, 0, 1, 2000);
       ctx.scene.environment = this.envRT.texture;
     }
-    ctx.scene.environmentIntensity = THREE.MathUtils.lerp(0.06, 0.42, dayI) * (1 - overcast * 0.2);
+    ctx.scene.environmentIntensity = THREE.MathUtils.lerp(0.05, 0.48, dayI) * (1 - overcast * 0.2);
     this.night = night; this.dayI = dayI;
   }
 

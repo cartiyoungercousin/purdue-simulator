@@ -8,6 +8,7 @@ import { Post } from './core/post.js';
 import { WeatherFX } from './core/weather.js';
 import { Collectibles } from './core/collectibles.js';
 import { Audio } from './core/audio.js';
+import { Cinematic } from './core/cinematic.js';
 import { localHour, formatClock, LiveWeather } from './core/env.js';
 
 const PALETTE = {
@@ -103,7 +104,7 @@ async function loadData() {
 }
 
 let sky, player, post, weather, collectibles, audio, liveWeather, worldRes, landmarksRes;
-let ready = false, playing = false;
+let ready = false, playing = false, cinematic = null, photo = false, captureNext = false;
 
 async function boot() {
   ctx.data = await loadData();
@@ -139,7 +140,16 @@ async function boot() {
   player = new Player(ctx, collision, renderer.domElement);
   const bt = ctx.data.landmarks.bellTower || { x: 0, z: 0 };
   player.spawn(bt.x + 4, bt.z + 34, 0.12);
-  env.player = player.pos;
+  env.player = new THREE.Vector3().copy(player.pos); // LOD/shadow focus (player in game, shot target in menu)
+  player.onGadgetChange = (id) => { audio.select(); ui.setGadget?.({ active: id, fuel: player.fuel, flying: !player.grounded }); };
+
+  // gadgets (jetpack / glider / skateboard models) — optional module
+  try {
+    const { createGadgets } = await import('./core/gadgets.js');
+    player.attachGadgets(createGadgets(ctx));
+  } catch (e) { console.warn('[gadgets] unavailable', e); }
+  ui.setGadget?.({ active: 'walk', fuel: 1, flying: false });
+  cinematic = new Cinematic(ctx, document.getElementById('fade'));
 
   post = new Post(ctx);
   Object.assign(ctx, { player, sky, post, weather, collectibles, collision }); // debugging handles
@@ -156,6 +166,7 @@ async function boot() {
   ctx.progress(1, 'Ready');
   ready = true;
   ui.setReady();
+  cinematic.start();
 }
 
 // ---------- environment ----------
@@ -196,6 +207,7 @@ ui.onPlay(() => {
   if (!ready) return;
   audio.unlock();
   ui.hideMenu();
+  cinematic?.stop();
   playing = true;
   player.enabled = true;
   renderer.domElement.focus();
@@ -207,7 +219,16 @@ function pause() {
   playing = false;
   player.enabled = false;
   player.keys.clear();
+  if (photo) togglePhoto();
   ui.showMenu(true);
+  cinematic?.start();
+}
+function togglePhoto() {
+  photo = !photo;
+  player.setPhoto(photo, camera);
+  ui.setHudVisible?.(!photo);
+  document.getElementById('osm-credit').style.opacity = photo ? '0' : '';
+  ui.toast?.(photo ? 'Photo mode: WASD + Space/Q to fly, scroll to zoom, Enter to save a picture, P to exit' : 'Photo mode off', photo ? 5 : 1.5);
 }
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement !== renderer.domElement && playing && !ui.isMapOpen?.() && !matchMedia('(pointer: coarse)').matches) pause();
@@ -226,6 +247,8 @@ addEventListener('keydown', (e) => {
     ui.toast(`Time set to ${formatClock((Math.floor(h) + 1) % 24)}`, 1.6);
   }
   if (e.code === 'KeyF') settings.set('showFps', !settings.get('showFps'));
+  if (e.code === 'KeyP') togglePhoto();
+  if (e.code === 'Enter' && photo) captureNext = true;
   if (e.code === 'KeyE' && currentInteract) currentInteract.action();
 });
 
@@ -272,7 +295,7 @@ function autoTune() {
   const avg = tune.frames / secs;
   const order = ['low', 'medium', 'high', 'ultra'];
   let i = order.indexOf(settings.get('quality'));
-  if (avg < 24 && i > 0) i = Math.max(0, i - (avg < 15 ? 2 : 1));
+  if (avg < 20 && i > 0) i = Math.max(0, i - (avg < 11 ? 2 : 1));
   settings.set('autoTuned', true);
   if (order[i] !== settings.get('quality')) {
     settings.set('quality', order[i]);
@@ -290,9 +313,18 @@ function frame() {
   if (!ready) return;
 
   updateEnv();
-  if (playing) player.update(dt);
-  else { player.yaw += dt * 0.03; } // slow idle orbit behind the menu
-  player.updateCamera(camera, dt);
+  if (playing) {
+    player.update(dt, env);
+    player.updateCamera(camera, dt);
+    env.player.copy(player.pos);
+    drainPlayerEvents();
+  } else if (cinematic?.update(dt, camera)) {
+    env.player.copy(cinematic.focus);
+  } else {
+    player.yaw += dt * 0.03;
+    player.updateCamera(camera, dt);
+  }
+  if (ctx.debugCam) { ctx.debugCam(camera); env.player.set(camera.position.x, 0, camera.position.z); } // console debugging hook
   weather.update(dt, env);
   sky.update(dt, env, simDate(), weather.state);
   worldRes?.update?.(dt, env);
@@ -313,8 +345,22 @@ function frame() {
     // footsteps
     if (player.grounded && player.speed > 1) {
       const ph = Math.floor(player.character.phase / Math.PI);
-      if (ph !== lastStepPhase) { lastStepPhase = ph; audio.step(player.speed > 6 ? 0.07 : 0.045, env.snow); }
+      if (ph !== lastStepPhase && player.gadget !== 'board') { lastStepPhase = ph; audio.step(player.speed > 6 ? 0.07 : 0.045, env.snow > 0.3 ? 'snow' : player.pos.y > 0.3 ? 'stone' : 'stone'); }
     }
+    const sp3 = Math.hypot(player.speed, player.vel.y);
+    audio.setGadgetSound?.(player.thrust, Math.max(0, Math.min(1, (sp3 - 9) / 18)) * (player.grounded ? 0.4 : 1), player.gadget === 'board' && player.grounded ? Math.min(1, player.speed / 12) : 0);
+    if (player.gadget === 'jetpack') ui.setGadget?.({ active: 'jetpack', fuel: player.fuel, flying: !player.grounded });
+  } else audio.setGadgetSound?.(0, 0, 0);
+  audio.update?.(dt, env);
+  // fountains: water noise by distance
+  {
+    const L = ctx.data.landmarks; let w = 0;
+    for (const k of ['engineeringFountain', 'loebFountain', 'purdueMemorialFountain']) {
+      const f = L[k]; if (!f) continue;
+      const d = Math.hypot(camera.position.x - f.x, camera.position.z - f.z);
+      w = Math.max(w, Math.max(0, 1 - d / (k === 'engineeringFountain' ? 70 : 45)));
+    }
+    audio.setWater?.(w * w * 0.16);
   }
 
   labelTimer -= dt;
@@ -345,8 +391,34 @@ function frame() {
     lastChimeHour = h;
   }
 
-  ui.updateHUD({ x: player.pos.x, z: player.pos.z, heading: player.yaw, hour: env.hour, weather: env.weather, tempC: liveWeather.tempC, fps, firstPerson: player.mode === 'first' });
+  ui.updateHUD({ x: player.pos.x, z: player.pos.z, heading: player.yaw, hour: env.hour, weather: env.weather, tempC: liveWeather.tempC, fps, firstPerson: player.mode === 'first' && !photo,
+    altitude: player.pos.y + (player.grounded ? 0 : 0), speed: Math.hypot(player.speed, player.vel.y) });
   post.render(dt, env);
+  if (captureNext) { captureNext = false; savePhoto(); }
+}
+
+function drainPlayerEvents() {
+  for (const ev of player.events) {
+    if (ev === 'jump') audio.jump();
+    else if (ev.startsWith('land:')) audio.land(+ev.slice(5));
+    else if (ev === 'deploy') audio.deploy();
+    else if (ev === 'stow') audio.stow();
+    else if (ev === 'updraft') { audio.updraft(); ui.toast?.('Updraft! Glide with WASD — A/D to bank', 2.5); }
+  }
+  player.events.length = 0;
+}
+
+function savePhoto() {
+  audio.shutter?.();
+  renderer.domElement.toBlob((blob) => {
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `purdue-simulator-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    ui.toast?.('📸 Saved photo', 2);
+  }, 'image/png');
 }
 
 boot().catch((e) => { console.error(e); fatal(`Failed to load the campus: ${e.message}`); });

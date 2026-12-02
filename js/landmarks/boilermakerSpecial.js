@@ -323,7 +323,7 @@ function createSmoke(ctx, origin, count = 90) {
         vec2 c = gl_PointCoord - 0.5;
         float d = length(c);
         if (d > 0.5) discard;
-        float a = smoothstep(0.5, 0.1, d);
+        float a = 1.0 - smoothstep(0.1, 0.5, d);
         float shade = mix(0.92, 0.62, smoothstep(-0.2, 0.4, c.y)) * mix(1.0, 0.75, vK);
         vec3 col = vec3(shade) * mix(1.0, 0.22, uNight);
         gl_FragColor = vec4(col, a * vA * 0.55);

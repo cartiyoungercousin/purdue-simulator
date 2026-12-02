@@ -92,7 +92,9 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
         add(toggle('Minimap', 'Bottom-left site plan', () => g('showMinimap'), st('showMinimap'))),
         add(toggle('Building labels', 'Names fade in as you approach', () => g('showLabels'), st('showLabels'))),
         add(toggle('FPS counter', 'Also toggled with F', () => g('showFps'), st('showFps')))),
-      section('Audio', add(slider('Master volume', { min: 0, max: 1, step: 0.01, get: () => g('volume'), set: st('volume'), fmt: (v) => `${Math.round(v * 100)}%` })))),
+      section('Audio',
+        add(slider('Sound effects', { min: 0, max: 1, step: 0.01, get: () => g('volume') ?? 0.6, set: st('volume'), fmt: (v) => `${Math.round(v * 100)}%` })),
+        add(slider('Music', { min: 0, max: 1, step: 0.01, get: () => g('music') ?? 0.35, set: st('music'), fmt: (v) => `${Math.round(v * 100)}%` })))),
   );
 
   const reset = () => {
@@ -100,6 +102,7 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
       if (k === 'collected' || k === 'character') continue;
       settings.set(k, structuredClone(DEFAULTS[k]));
     }
+    if (!('music' in DEFAULTS)) settings.set('music', 0.35);
   };
   const actions = h('div', { class: 'pu-panel-actions' },
     h('button', { class: 'pu-btn-ghost', type: 'button', onclick: reset, text: 'Reset to defaults' }),
@@ -127,22 +130,26 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
 // ------------------------------------------------------------------ controls
 const KB_ROWS = [
   [['Esc', 1.25, 'MENU']],
-  [['Tab', 1.5], ['Q'], ['W', 1, 'FWD'], ['E', 1, 'USE'], ['R'], ['T', 1, 'TIME'], ['Y']],
-  [['Caps', 1.75], ['A', 1, 'LEFT'], ['S', 1, 'BACK'], ['D', 1, 'RIGHT'], ['F', 1, 'FPS'], ['G'], ['H']],
-  [['Shift', 2.25, 'SPRINT'], ['Z'], ['X'], ['C'], ['V', 1, 'VIEW'], ['B'], ['N'], ['M', 1, 'MAP']],
-  [['Ctrl', 1.5], ['Alt', 1.25], ['Space', 6.25, 'JUMP']],
+  [['`'], ['1', 1, 'WALK'], ['2', 1, 'JET'], ['3', 1, 'GLIDE'], ['4', 1, 'BOARD'], ['5'], ['6'], ['7']],
+  [['Tab', 1.5], ['Q'], ['W', 1, 'FWD'], ['E', 1, 'USE'], ['R'], ['T', 1, 'TIME'], ['Y'], ['U'], ['I'], ['O'], ['P', 1, 'PHOTO']],
+  [['Caps', 1.75], ['A', 1, 'LEFT'], ['S', 1, 'BACK'], ['D', 1, 'RIGHT'], ['F', 1, 'FPS'], ['G'], ['H'], ['J'], ['K'], ['L']],
+  [['Shift', 2.25, 'SPRINT'], ['Z'], ['X'], ['C', 1, 'FOLLOW'], ['V', 1, 'VIEW'], ['B'], ['N'], ['M', 1, 'MAP']],
+  [['Ctrl', 1.5], ['Alt', 1.25], ['Space', 6.25, 'JUMP · THRUST']],
 ];
 const LEGEND = [
-  [['W', 'A', 'S', 'D'], 'Walk', 'move'],
-  [['Shift'], 'Sprint', 'Shift'],
-  [['Space'], 'Jump', 'Space'],
+  [['W', 'A', 'S', 'D'], 'Walk', 'move', 'W/S pitch · A/D bank while gliding'],
+  [['Shift'], 'Sprint · boost', 'Shift'],
+  [['Space'], 'Jump', 'Space', 'Hold to thrust (jetpack) · tap mid-air to deploy glider'],
+  [['1', '2', '3', '4'], 'Select gadget', 'gadgets', 'Walk · Jetpack · Glider · Skateboard'],
   [['Mouse'], 'Look around', 'Mouse'],
   [['V'], 'First / third person', 'V'],
+  [['C'], 'Camera follow', 'C', 'Toggle while flying'],
+  [['P'], 'Photo mode', 'P', 'Hides HUD · free camera · scroll for FOV'],
   [['M'], 'Full campus map', 'M'],
   [['E'], 'Interact', 'E'],
-  [['Esc'], 'Menu · back', 'Esc'],
   [['T'], 'Cycle time of day', 'T', '+1 h in fixed mode'],
   [['F'], 'Toggle FPS counter', 'F'],
+  [['Esc'], 'Menu · back', 'Esc'],
 ];
 
 export function buildControlsPanel() {
@@ -171,7 +178,7 @@ export function buildControlsPanel() {
       h('span', { class: 'pu-legend-keys' }, caps.map((c) => h('kbd', { text: c }))),
       h('span', { class: 'pu-legend-dots', 'aria-hidden': 'true' }),
       h('span', { class: 'pu-legend-label' }, label, sub ? h('small', { text: sub }) : null));
-    const targets = ref === 'move' ? ['W', 'A', 'S', 'D'] : [ref];
+    const targets = ref === 'move' ? ['W', 'A', 'S', 'D'] : ref === 'gadgets' ? ['1', '2', '3', '4'] : [ref];
     const on = (v) => targets.forEach((t) => keys[t]?.classList.toggle('is-hot', v));
     li.addEventListener('mouseenter', () => on(true));
     li.addEventListener('mouseleave', () => on(false));
@@ -182,7 +189,7 @@ export function buildControlsPanel() {
 
   const el = h('div', { class: 'pu-controls' },
     h('div', { class: 'pu-kb-wrap' }, kb, mouse,
-      h('div', { class: 'pu-kb-caption' }, h('span', { class: 'pu-mono-tag', text: 'FIG. 3' }), ' KEYBOARD & MOUSE — PLAN VIEW, N.T.S.')),
+      h('div', { class: 'pu-kb-caption' }, h('span', { class: 'pu-mono-tag', text: 'CONTROL DIAGRAM' }), ' · HOVER A ROW TO LIGHT ITS KEYS')),
     legend);
   return { el, sync() {} };
 }

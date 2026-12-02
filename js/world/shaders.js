@@ -37,6 +37,14 @@ export function patch(mat, o) {
     if (o.world) vp += 'varying vec3 vWPos;\n';
     if (o.layerBias) vp += 'attribute float aLayer;\n';
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vp);
+    if (o.vert) {
+      for (const name in o.vert) {
+        const f = o.vert[name];
+        const tag = `#include <${name}>`;
+        const body = f.replace !== undefined ? f.replace : tag;
+        sh.vertexShader = sh.vertexShader.replace(tag, (f.before || '') + '\n' + body + '\n' + (f.after || ''));
+      }
+    }
     if (o.vBegin) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + o.vBegin);
     let vEnd = '';
     if (o.world) {

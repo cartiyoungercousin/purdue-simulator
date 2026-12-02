@@ -9,6 +9,8 @@ A walkable, 1:1 3D simulator of Purdue University's West Lafayette campus that r
 - **Live West Lafayette sky:** the sun and moon follow the real local time (America/Indiana/Indianapolis). Weather comes live from Open-Meteo (rain, snow, fog and clouds), or you can pick it yourself.
 - **Lighting and effects:** shadows, ambient occlusion, bloom, fog, and windows and lamps that light up at night.
 - **Collectibles:** 12 golden Boilermaker Specials are hidden around campus.
+- **Gadgets:** a jetpack (fly up and land on any rooftop), a glider (launch with an updraft, or switch to it mid-flight from the jetpack), a skateboard, and a photo mode that saves PNG screenshots.
+- **Sound:** generative ambient music that changes between day and night, plus synthesized footsteps, jetpack roar, wind rush, birds, fountains, a distant freight horn, and the Bell Tower striking the hour.
 - **First- and third-person** walking, sprinting and jumping, with a minimap, a full campus map and building names that appear as you get close.
 
 ## Controls
@@ -17,7 +19,11 @@ A walkable, 1:1 3D simulator of Purdue University's West Lafayette campus that r
 |---|---|
 | W A S D | Walk |
 | Shift | Sprint |
-| Space | Jump |
+| Space | Jump; hold to thrust with the jetpack; deploy or release the glider mid-air |
+| 1 2 3 4 | Walk, jetpack, glider, skateboard |
+| A / D, W / S (gliding) | Bank, and dive or flare |
+| C | Camera follows your heading while flying (on/off) |
+| P | Photo mode (Enter saves a picture) |
 | Mouse | Look around (click to capture the mouse) |
 | V | Switch between first and third person |
 | M | Full map |

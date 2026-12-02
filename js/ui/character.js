@@ -30,7 +30,7 @@ export function characterSVG(c) {
   if (c.hat === 'cap') {
     hat = `<path d="M75 68 Q76 41 100 40 Q124 41 125 68 Z" fill="#1d1b19" ${o}/>
       <path d="M100 40 V68" stroke="#3a3632" stroke-width="1.4"/><path d="M86 44 Q84 56 84 68 M114 44 Q116 56 116 68" stroke="#3a3632" stroke-width="1.2" fill="none"/>
-      <text x="100" y="62" text-anchor="middle" font-family="Cormorant Garamond, Georgia, serif" font-weight="700" font-size="17" fill="#cfb991">P</text>
+      <text x="100" y="62" text-anchor="middle" font-family="Big Shoulders Display, Impact, sans-serif" font-weight="800" font-size="17" fill="#cfb991">P</text>
       <path d="M68 69 Q100 80 132 69 Q100 62 68 69 Z" fill="#141312" ${o}/><circle cx="100" cy="39.5" r="2.6" fill="#cfb991" stroke="${INK}" stroke-width="1.2"/>`;
   } else if (c.hat === 'hardhat') {
     hat = `<path d="M73 68 Q72 34 100 33 Q128 34 127 68 Z" fill="#daaa00" ${o}/>
@@ -97,9 +97,9 @@ export function buildCharacterPanel(settings) {
   const figure = h('figure', { class: 'pu-char-fig' },
     h('div', { class: 'pu-char-stage' },
       preview,
-      h('div', { class: 'pu-char-dim', 'aria-hidden': 'true' }, h('span', { text: '1.75 m' })),
+      h('div', { class: 'pu-char-floor', 'aria-hidden': 'true' }),
     ),
-    h('figcaption', null, h('span', { class: 'pu-mono-tag', text: 'FIG. 4' }), ' FRONT ELEVATION — STUDENT, TYP.'),
+    h('figcaption', null, h('span', { class: 'pu-mono-tag', text: 'PASSENGER PREVIEW' }), ' · UPDATES LIVE'),
   );
 
   const rows = [];

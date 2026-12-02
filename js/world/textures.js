@@ -106,8 +106,8 @@ export function getTextures(ctx) {
       const v = (br + n * 0.16 + nm * 0.08) * edge;
       const speck = hash1(x * 7919 + y * 104729) < 0.02 ? 0.75 : 1;
       if (m > 0) {
-        p[0] = v * (1 + (h3 - 0.5) * 0.12) * speck;
-        p[1] = v * (1 + (h2 - 0.5) * 0.1) * speck;
+        p[0] = v * (1 + (h3 - 0.5) * 0.2) * speck;
+        p[1] = v * (1 + (h2 - 0.5) * 0.16 - (h3 - 0.5) * 0.06) * speck;
         p[2] = v * (1 - (h3 - 0.5) * 0.06) * speck;
       }
       const mc = 0.62 + n * 0.12;

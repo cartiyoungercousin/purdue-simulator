@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, rng, Grid } from './util.js';
+import { patch } from './shaders.js';
 
 const tmpC = new THREE.Color();
 const lin = (h) => { tmpC.set(h); return [tmpC.r, tmpC.g, tmpC.b]; };
@@ -30,8 +31,60 @@ function acornGeo() {
   // cap + finial above globe (globe centre ~4.25)
   const cap = new THREE.ConeGeometry(0.26, 0.22, 10); cap.translate(0, 4.72, 0); parts.push(colored(cap, K));
   const fin = new THREE.ConeGeometry(0.05, 0.25, 6); fin.translate(0, 4.95, 0); parts.push(colored(fin, K));
+  for (const y of [2.45, 3.45]) { const br = new THREE.BoxGeometry(1.2, 0.035, 0.035); br.translate(0, y, 0); parts.push(colored(br, K)); }
   return mergeGeometries(parts);
 }
+
+// ---- Purdue banners (black with gold P / gold with black P), gently waving
+function bannerMask() {
+  const W = 64, H = 128;
+  const d = new Uint8Array(W * H * 4);
+  const rr = (x, y, x0, y0, x1, y1, r) => { // inside rounded rect
+    const cx = Math.max(x0 + r, Math.min(x1 - r, x)), cy = Math.max(y0 + r, Math.min(y1 - r, y));
+    return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
+  };
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const x = (i + 0.5) / W, y = (j + 0.5) / H; // DataTexture row 0 = bottom (v = 0)
+    let m = 0;
+    const stem = x > 0.26 && x < 0.44 && y > 0.3 && y < 0.78;
+    const bowl = rr(x, y, 0.26, 0.5, 0.76, 0.78, 0.12) && !rr(x, y, 0.44, 0.585, 0.6, 0.695, 0.05);
+    if (stem || bowl) m = 1;
+    if (y < 0.06 || y > 0.94 || x > 0.92) m = 0.6; // accent border
+    if (y > 0.12 && y < 0.15 && x > 0.2 && x < 0.8) m = 1; // underline bar
+    const k = (j * W + i) * 4;
+    d[k] = d[k + 1] = d[k + 2] = m * 255; d[k + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+function bannerGeo(side) {
+  const g = new THREE.PlaneGeometry(0.46, 1.0, 5, 2);
+  g.translate(0.33, 2.95, 0);
+  if (side < 0) { g.rotateY(Math.PI); }
+  return g;
+}
+function bannerMat(ctx, mask, bg, fg, key) {
+  const m = new THREE.MeshStandardMaterial({ map: mask, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  return patch(m, {
+    key,
+    uniforms: { uTime: ctx.uniforms.uTime, uBg: { value: new THREE.Color(bg) }, uFg: { value: new THREE.Color(fg) } },
+    vertexPars: 'uniform float uTime;',
+    vBegin: `
+      #ifdef USE_INSTANCING
+        float bp_ = instanceMatrix[3][0] * 0.31 + instanceMatrix[3][2] * 0.17;
+      #else
+        float bp_ = 0.0;
+      #endif
+      float bu_ = clamp((abs(position.x) - 0.1) / 0.46, 0.0, 1.0);
+      transformed.z += sin(uTime * 2.1 + bp_ + bu_ * 5.0) * 0.07 * bu_ + sin(uTime * 3.3 + bp_ * 2.0 + position.y * 4.0) * 0.015 * bu_;
+    `,
+    fragmentPars: 'uniform vec3 uBg; uniform vec3 uFg;',
+    frag: { color_fragment: { after: 'vec2 bu2_ = vMapUv; if (!gl_FrontFacing) bu2_.x = 1.0 - bu2_.x; float bm_ = texture2D(map, bu2_).r; diffuseColor.rgb = mix(uBg, uFg, bm_);' } },
+  });
+}
+
 function acornGlobe() {
   const g = new THREE.SphereGeometry(0.27, 12, 8);
   g.scale(1, 1.35, 1);
@@ -180,11 +233,17 @@ export function buildProps(ctx, parent, helpers) {
   instanced(acornGlobe(), globeMat, acorns, parent, false);
   instanced(cobraGeo(), metal, cobras, parent, detail === 'high');
   instanced(cobraLens(), lensMat, cobras, parent, false);
+  if (detail !== 'low') {
+    const mask = bannerMask();
+    const withB = acorns.filter((a) => hash2(a.x * 0.7, a.z * 1.3) < 0.75);
+    instanced(bannerGeo(1), bannerMat(ctx, mask, '#0c0c0c', '#cfb991', 'world-banner-k'), withB, parent, false);
+    instanced(bannerGeo(-1), bannerMat(ctx, mask, '#c9a861', '#101010', 'world-banner-g'), withB, parent, false);
+  }
 
   // light pools
   const pools = [];
-  for (const a of acorns) pools.push({ x: a.x, z: a.z, y: 0.11, s: 6.5 });
-  for (const c of cobras) pools.push({ x: c.hx, z: c.hz, y: 0.11, s: 12 });
+  for (const a of acorns) pools.push({ x: a.x, z: a.z, y: 0.11, s: 5 });
+  for (const c of cobras) pools.push({ x: c.hx, z: c.hz, y: 0.11, s: 9 });
   const pg = new THREE.PlaneGeometry(2, 2); pg.rotateX(-Math.PI / 2);
   const poolMesh = instanced(pg, poolMat, pools, parent, false);
   if (poolMesh) { poolMesh.receiveShadow = false; poolMesh.renderOrder = 2; poolMesh.visible = false; }
@@ -274,9 +333,9 @@ export function buildProps(ctx, parent, helpers) {
     lamps: acorns.length + cobras.length,
     update(dt, env) {
       const n = env.night ?? ctx.uniforms.uNight.value;
-      globeMat.emissiveIntensity = 0.05 + n * 5.5;
-      lensMat.emissiveIntensity = 0.05 + n * 7.0;
-      poolMat.opacity = Math.min(1, n * 1.1) * 0.6;
+      globeMat.emissiveIntensity = 0.05 + n * 4.1;
+      lensMat.emissiveIntensity = 0.05 + n * 5.25;
+      poolMat.opacity = Math.min(1, n * 1.1) * 0.38;
       if (poolMesh) poolMesh.visible = n > 0.03;
     },
   };

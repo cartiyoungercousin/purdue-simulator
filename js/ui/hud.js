@@ -51,12 +51,41 @@ export function createHUD(minimapEl) {
 
   const crosshair = h('div', { class: 'pu-crosshair', 'aria-hidden': 'true' });
 
+  // ---- gadget hotbar
+  const GADGETS = [
+    ['walk', '1', 'WALK', '<circle cx="12" cy="4.6" r="2"/><path d="M12 7.5 L10.6 13 L13.6 16 L14.6 21 M10.6 13 L8.6 21 M11.6 9 L8 11.5 M12 9 L15.6 11.6"/>'],
+    ['jetpack', '2', 'JETPACK', '<rect x="6" y="4" width="5" height="11" rx="2.5"/><rect x="13" y="4" width="5" height="11" rx="2.5"/><path d="M11 7 H13 M7.5 15 L8.5 19.5 L9.5 15 M14.5 15 L15.5 19.5 L16.5 15"/>'],
+    ['glider', '3', 'GLIDER', '<path d="M2 14 L12 6 L22 14 L12 11.5 Z"/><path d="M12 11.5 V17 M9.5 19 L12 17 L14.5 19"/>'],
+    ['board', '4', 'SKATEBOARD', '<path d="M2.5 12.5 Q3 14.5 5.5 14.5 H18.5 Q21 14.5 21.5 12.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>'],
+  ];
+  const slots = {};
+  const fuelBar = h('i');
+  const fuel = h('span', { class: 'pu-fuel', title: 'Jetpack fuel' }, fuelBar);
+  const gadgets = h('div', { class: 'pu-gadgets', role: 'toolbar', 'aria-label': 'Gadgets' },
+    GADGETS.map(([id, key, label, ico]) => {
+      const b = h('button', { class: 'pu-gslot', type: 'button', dataset: { id }, 'aria-label': label,
+        onclick: () => window.dispatchEvent(new CustomEvent('ui:gadget', { detail: { id } })) },
+        h('kbd', { text: key }),
+        h('span', { class: 'pu-gslot-ico', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ico}</svg>` }),
+        h('span', { class: 'pu-gslot-lbl', text: label }),
+        id === 'jetpack' ? fuel : null);
+      slots[id] = b;
+      return b;
+    }));
+  const altT = h('b', { text: '0' });
+  const spdT = h('b', { text: '0' });
+  const kmhT = h('small', { text: '0 km/h' });
+  const air = h('div', { class: 'pu-air', 'aria-hidden': 'true' },
+    h('div', { class: 'pu-air-cell' }, h('span', { text: 'ALT' }), altT, h('em', { text: 'm' })),
+    h('div', { class: 'pu-air-cell' }, h('span', { text: 'SPD' }), spdT, h('em', { text: 'm/s' }), kmhT));
+  const bottom = h('div', { class: 'pu-hud-bc' }, air, gadgets);
+
   const el = h('div', { class: 'pu-hud' },
     compass,
     h('div', { class: 'pu-hud-tr' }, counter, toasts),
     h('div', { class: 'pu-hud-tl' }, readout),
     h('div', { class: 'pu-hud-bl' }, minimapEl),
-    label, prompt, crosshair);
+    label, prompt, crosshair, bottom);
 
   // ---------------------------------------------------------------- state
   let lastBearing = NaN, lastClock = '', lastWx = '', lastFpsT = 0, lastFps = '', curLabel = null, labelTimer = 0, curPrompt = null;
@@ -149,7 +178,34 @@ export function createHUD(minimapEl) {
     counter.classList.add('is-bump');
   }
 
+  let gActive = null, gFuel = -1, gLow = null, gFly = null, airOn = false, lastAlt = '', lastSpd = '';
+  function setGadget({ active, fuel: f, flying } = {}) {
+    if (active && active !== gActive) {
+      gActive = active;
+      for (const id in slots) slots[id].classList.toggle('is-active', id === active);
+    }
+    if (typeof f === 'number' && Number.isFinite(f)) {
+      const v = Math.max(0, Math.min(1, f));
+      if (Math.abs(v - gFuel) > 0.004) { gFuel = v; fuelBar.style.transform = `scaleX(${v.toFixed(3)})`; }
+      const low = v < 0.2;
+      if (low !== gLow) { gLow = low; fuel.classList.toggle('is-low', low); }
+    }
+    if (typeof flying === 'boolean' && flying !== gFly) { gFly = flying; gadgets.classList.toggle('is-flying', flying); }
+  }
+  function setAir(altitude, speed) {
+    const alt = Number.isFinite(altitude) ? altitude : 0;
+    const spd = Number.isFinite(speed) ? speed : 0;
+    const want = airOn ? (alt > 0.8 || spd > 6.5) : (alt > 1.5 || spd > 8);
+    if (want !== airOn) { airOn = want; air.classList.toggle('is-on', want); }
+    if (!airOn) return;
+    const a = String(Math.round(alt));
+    if (a !== lastAlt) { lastAlt = a; altT.textContent = a; }
+    const sp = spd.toFixed(1);
+    if (sp !== lastSpd) { lastSpd = sp; spdT.textContent = sp; kmhT.textContent = `${Math.round(spd * 3.6)} km/h`; }
+  }
+
   return {
+    setGadget, setAir,
     el, setHeading, setClock, setWeather, setFps, setLabel, setPrompt, toast, setCollectibles,
     setFpsVisible(v) { fps.hidden = !v; lastFps = ''; },
     setLabelsVisible(v) { label.classList.toggle('is-suppressed', !v); },

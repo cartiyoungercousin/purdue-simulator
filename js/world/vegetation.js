@@ -1,7 +1,8 @@
 // Trees (5 species, hi/lo LOD instancing with distance-based re-binning), shrubs and foundation hedges.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { rng, hash1, hash2, Grid, ccw, cleanRing, signedArea, pointInPoly, bbox, yieldFrame } from './util.js';
+import { rng, hash1, hash2, Grid, ccw, cleanRing, signedArea, pointInPoly, bbox, yieldFrame, Batch } from './util.js';
+import { layerY } from './ground.js';
 import { patch, weatherGLSL } from './shaders.js';
 
 const tmpC = new THREE.Color();
@@ -216,7 +217,7 @@ function makeBush() {
 }
 
 // ---------------------------------------------------------------- instance LOD set
-class InstanceSet {
+export class InstanceSet {
   constructor(hiGeo, loGeo, mat, cap) {
     this.hiGeo = hiGeo; this.loGeo = loGeo; this.mat = mat;
     this.n = 0;
@@ -387,6 +388,17 @@ export async function buildVegetation(ctx, parent, helpers) {
     const cap = detail === 'high' ? 16000 : 6000;
     bushes = new InstanceSet(bushGeo, null, mat, cap);
     const r = rng(0.4242);
+    // mulch / flower beds under the foundation plantings (high detail)
+    const beds = detail === 'high' ? new Batch({ aLayer: 1 }) : null;
+    const bedY = layerY(11.9);
+    const bedQuad = (x, z, dx, dz, len) => {
+      const hl = len / 2, hw = 0.85, nx = dz, nz = -dx;
+      const P = [[x - dx * hl - nx * hw, z - dz * hl - nz * hw, 0], [x + dx * hl - nx * hw, z + dz * hl - nz * hw, 0], [x + dx * hl + nx * hw, z + dz * hl + nz * hw, 1], [x - dx * hl + nx * hw, z - dz * hl + nz * hw, 1]];
+      const o = beds.n;
+      for (const p of P) beds.vert(p[0], bedY, p[1], 0, 1, 0, p[2], 0, null, { aLayer: [11.9] });
+      const cy = (P[1][1] - P[0][1]) * (P[2][0] - P[0][0]) - (P[1][0] - P[0][0]) * (P[2][1] - P[0][1]);
+      if (cy > 0) { beds.tri(o, o + 1, o + 2); beds.tri(o, o + 2, o + 3); } else { beds.tri(o, o + 2, o + 1); beds.tri(o, o + 3, o + 2); }
+    };
     // foundation plantings along university building edges
     for (const b of data.buildings) {
       if (b.lm || !(b.k === 'univ' || b.k === 'dorm' || b.k === 'church' || b.k === 'apt')) continue;
@@ -405,6 +417,7 @@ export async function buildVegetation(ctx, parent, helpers) {
         for (let t = 1.0; t < L - 1.0; t += 1.5 + r() * 0.5) {
           const x = ax + dx * t + nx * 1.05, z = az + dz * t + nz * 1.05;
           if (nearRoad(x, z, 0.6) || inBuilding(x, z)) continue;
+          if (beds) bedQuad(x, z, dx, dz, 2.1);
           const s = kind < 0.5 ? 0.8 + r() * 0.4 : 1.0;
           pv.set(x, 0, z);
           q.setFromAxisAngle(Y, kind < 0.5 ? r() * 6.28 : -Math.atan2(dz, dx));
@@ -445,6 +458,36 @@ export async function buildVegetation(ctx, parent, helpers) {
       }
     }
     bushes.finalize(parent, false);
+    if (beds && !beds.empty) {
+      const bm = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+      patch(bm, {
+        key: 'world-bed-v1', world: true, layerBias: true,
+        uniforms: { tDirt: { value: helpers.textures.dirt }, uSnow: ctx.uniforms.uSnow, uWet: ctx.uniforms.uWet },
+        vertexPars: 'varying float vAcross;',
+        vBegin: 'vAcross = uv.x;',
+        fragmentPars: 'uniform sampler2D tDirt; uniform float uSnow; uniform float uWet; varying float vAcross;',
+        frag: {
+          color_fragment: {
+            after: `
+              vec3 mul_ = texture2D(tDirt, vWPos.xz * 0.7).rgb * vec3(0.36, 0.25, 0.16);
+              vec2 fg_ = vWPos.xz * 6.0;
+              float fh_ = wHash12(floor(fg_));
+              float fw_ = fwidth(fg_.x);
+              float dm_ = step(fh_, 0.09) * (1.0 - smoothstep(0.1, 0.2, length(fract(fg_) - 0.5))) * (1.0 - smoothstep(0.2, 0.6, fw_));
+              vec3 fc_ = fh_ < 0.03 ? vec3(0.5, 0.18, 0.58) : (fh_ < 0.06 ? vec3(0.9, 0.88, 0.84) : vec3(0.72, 0.1, 0.14));
+              vec3 c_ = mix(mul_, fc_, dm_);
+              c_ = mix(c_, vec3(0.55, 0.53, 0.5), smoothstep(0.9, 0.94, vAcross)); // edging stones
+              diffuseColor.rgb = c_;
+            `,
+          },
+          lights_physical_fragment: { before: weatherGLSL(1.0, 0.3, 0.4) },
+        },
+      });
+      const bed = new THREE.Mesh(beds.toGeometry(), bm);
+      bed.receiveShadow = true;
+      bed.matrixAutoUpdate = false;
+      parent.add(bed);
+    }
   }
 
   const hiD = detail === 'high' ? 240 : detail === 'med' ? 180 : 110;

@@ -19,7 +19,8 @@ export const DEFAULTS = {
   showMinimap: true,
   showLabels: true,
   showFps: false,
-  volume: 0.6,
+  volume: 0.6,                // sound effects
+  music: 0.35,                // background music
   character: {                // customisation
     skin: '#c99a74',
     shirt: '#cfb991',         // old gold

@@ -113,3 +113,13 @@ ui.markCollectibles(listOf{ x, z, found })                  // minimap shows fou
 
 Settings live in `js/core/settings.js` (`settings.get(key)`, `settings.set(key, v)`, `settings.onChange(fn)`),
 persisted to localStorage. Keys are listed in that file.
+
+## Later additions
+
+- `js/core/gadgets.js`: jetpack, glider, skateboard and speed-line models and effects (`createGadgets(ctx)`). The player attaches them in `player.attachGadgets()`.
+- `js/core/player.js`: movement modes (walk, jetpack, glider, board), photo mode, and the `events` queue that main.js drains to play sounds.
+- `js/core/cinematic.js`: the landmark flyover shown behind the menu. While it runs, `env.player` is set to the shot's focus so LOD and shadows follow the camera.
+- `js/core/audio.js`: everything you hear is synthesized, including the generative music. The UI requests sounds with `window` events `ui:sfx` (`flap|hover|click|open|close|toggle|map`).
+- `js/world/life.js`: pedestrians, parked cars, bikes, banners and planters.
+- `js/ui/flaps.js`: the split-flap departure board on the "West Lafayette Station" landing page.
+- UI additions: `ui.setGadget({active, fuel, flying})`, `ui.setHudVisible(bool)`, the `ui:gadget` window event, and `altitude`/`speed` in `updateHUD`.

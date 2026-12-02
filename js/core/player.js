@@ -1,10 +1,21 @@
-// Player controller: WASD + mouse look, sprint, jump, first/third person, collision, touch support.
+// Player controller: walking, jetpack, glider, skateboard, photo mode, collision, cameras, touch support.
 import * as THREE from 'three';
 import { Character } from './character.js';
 import { STEP } from './collision.js';
 
 const RADIUS = 0.32, HEIGHT = 1.8, EYE = 1.62;
 const WALK = 4.2, SPRINT = 9.0, ACCEL = 14, AIR = 3, GRAVITY = 22, JUMP = 7.2;
+// jetpack
+const JET_THRUST = 34, JET_VUP = 10, JET_AIR = 12, JET_BOOST = 24, JET_DRAIN = 0.085, JET_REFILL = 0.3, CEILING = 260;
+// glider
+const GLIDE_SPEED = 15, GLIDE_FAST = 23, GLIDE_SLOW = 9.5, GLIDE_SINK = 1.7, GLIDE_TURN = 1.0, UPDRAFT = 19;
+// skateboard
+const BOARD_MAX = 11.5, BOARD_BOOST = 16, BOARD_ACCEL = 5.5, BOARD_TURN = 2.6, BOARD_JUMP = 7.8;
+
+export const GADGETS = ['walk', 'jetpack', 'glider', 'board'];
+
+const clamp = THREE.MathUtils.clamp;
+const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
 export class Player {
   constructor(ctx, collision, canvas) {
@@ -15,13 +26,30 @@ export class Player {
     this.vel = new THREE.Vector3();
     this.yaw = 0;       // camera yaw (0 = north / -z, + = turn left)
     this.pitch = -0.12;
-    this.facing = 0;    // character facing yaw
+    this.facing = 0;    // character / vehicle heading
     this.grounded = true;
     this.mode = ctx.settings.get('camera') || 'third';
-    this.boom = 4.6; this.boomTarget = 4.6; this._boomCur = 4.6;
+    this.boom = 4.6; this.boomTarget = 4.6; this._boomCur = 4.6; this.userBoom = 4.6;
     this.keys = new Set();
     this.enabled = false;
     this.speed = 0;
+    // gadgets
+    this.gadget = 'walk';
+    this.fuel = 1;
+    this.thrust = 0;
+    this.gliding = false;
+    this.gliderOpen = 0;
+    this.bank = 0;
+    this.followCam = true;
+    this.updraftReady = true;
+    this.gadgets = null;          // models from gadgets.js (attached later)
+    this.events = [];             // 'jump' | 'land:<strength>' | 'deploy' | 'stow' | 'updraft' (drained by main for sounds)
+    this._lastVy = 0;
+    // photo mode
+    this.photo = false;
+    this.photoPos = new THREE.Vector3();
+    this.photoFov = 60;
+
     this.character = new Character();
     this.character.apply(ctx.settings.get('character'));
     ctx.scene.add(this.character.root);
@@ -33,17 +61,73 @@ export class Player {
     this._bind();
   }
 
+  attachGadgets(g) {
+    this.gadgets = g;
+    const root = this.character.root;
+    if (g.jetpack?.group) { g.jetpack.group.position.set(0, 1.18, -0.2); root.add(g.jetpack.group); }
+    if (g.glider?.group) { g.glider.group.position.set(0, 1.55, 0.15); root.add(g.glider.group); }
+    if (g.board?.group) { root.add(g.board.group); }
+    if (g.speedLines?.object) this.ctx.scene.add(g.speedLines.object);
+    this._syncGadgetVisibility();
+  }
+
+  setGadget(id) {
+    if (!GADGETS.includes(id) || id === this.gadget) return;
+    const wasJetFlying = this.gadget === 'jetpack' && !this.grounded;
+    this.gadget = id;
+    if (id !== 'glider' && this.gliding) this._stow();
+    if (id === 'glider' && !this.grounded) this._deploy(wasJetFlying); // jetpack -> glider mid-air combo
+    this._syncGadgetVisibility();
+    this.onGadgetChange?.(id);
+  }
+
+  _syncGadgetVisibility() {
+    const g = this.gadgets;
+    if (!g) return;
+    if (g.jetpack?.group) g.jetpack.group.visible = this.gadget === 'jetpack';
+    if (g.glider?.group) g.glider.group.visible = this.gadget === 'glider' && (this.gliding || (g.glider.openAmount ?? this.gliderOpen) > 0.01);
+    if (g.board?.group) g.board.group.visible = this.gadget === 'board';
+    // hide the school backpack under the jetpack
+    const pack = this.character.pack;
+    if (pack) pack.visible = this.gadget !== 'jetpack' && !!this.ctx.settings.get('character')?.backpack;
+  }
+
+  _deploy(fromJet = false) {
+    if (this.gliding) return;
+    this.gliding = true;
+    // keep momentum, align heading with travel direction (or camera if hovering)
+    const hs = Math.hypot(this.vel.x, this.vel.z);
+    if (hs > 2) this.facing = Math.atan2(-this.vel.x, -this.vel.z);
+    else if (!fromJet) this.facing = this.yaw;
+    this.events.push('deploy');
+  }
+  _stow() { if (!this.gliding) return; this.gliding = false; this.events.push('stow'); }
+
   _bind() {
     const c = this.canvas;
     addEventListener('keydown', (e) => {
       if (!this.enabled) return;
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.repeat && this.keys.has(e.code)) return;
       this.keys.add(e.code);
-      if (e.code === 'Space') e.preventDefault();
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (this.photo) return;
+        if (this.gadget === 'glider') {
+          if (this.gliding) this._stow();
+          else if (!this.grounded) this._deploy();
+        }
+      }
       if (e.code === 'KeyV') this.ctx.settings.set('camera', this.mode === 'first' ? 'third' : 'first');
+      if (e.code === 'KeyC') this.followCam = !this.followCam;
+      if (e.code === 'Digit1') this.setGadget('walk');
+      if (e.code === 'Digit2') this.setGadget('jetpack');
+      if (e.code === 'Digit3') this.setGadget('glider');
+      if (e.code === 'Digit4') this.setGadget('board');
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
+    addEventListener('ui:gadget', (e) => this.setGadget(e.detail?.id));
     c.addEventListener('click', () => { if (this.enabled && document.pointerLockElement !== c) { try { c.requestPointerLock?.()?.catch?.(() => {}); } catch {} } });
     // fallback when pointer lock is refused (embedded frames, some browsers): drag to look
     let dragging = false;
@@ -55,14 +139,17 @@ export class Player {
       const s = 0.0022 * (this.ctx.settings.get('sensitivity') || 1);
       this.yaw -= e.movementX * s;
       const inv = this.ctx.settings.get('invertY') ? -1 : 1;
-      this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * s * inv, -1.45, 1.35);
+      this.pitch = clamp(this.pitch - e.movementY * s * inv, -1.45, 1.35);
+      this._mouseT = performance.now();
     });
     addEventListener('wheel', (e) => {
-      if (!this.enabled || this.mode !== 'third') return;
-      this.boomTarget = THREE.MathUtils.clamp(this.boomTarget + Math.sign(e.deltaY) * 0.8, 2.2, 14);
+      if (!this.enabled) return;
+      if (this.photo) { this.photoFov = clamp(this.photoFov + Math.sign(e.deltaY) * 3, 15, 100); return; }
+      if (this.mode !== 'third') return;
+      this.userBoom = clamp(this.userBoom + Math.sign(e.deltaY) * 0.8, 2.2, 16);
     }, { passive: true });
 
-    // --- touch: left half = joystick, right half = look, double tap = jump
+    // --- touch: left half = joystick, right half = look, double tap = jump / thrust
     let lookId = null, moveId = null, lx = 0, ly = 0, mx0 = 0, my0 = 0, lastTap = 0;
     c.addEventListener('touchstart', (e) => {
       if (!this.enabled) return;
@@ -70,7 +157,9 @@ export class Player {
         if (t.clientX < innerWidth / 2 && moveId === null) { moveId = t.identifier; mx0 = t.clientX; my0 = t.clientY; this.touch.active = true; }
         else if (lookId === null) {
           lookId = t.identifier; lx = t.clientX; ly = t.clientY;
-          const now = performance.now(); if (now - lastTap < 300) this.keys.add('TouchJump'); lastTap = now;
+          const now = performance.now();
+          if (now - lastTap < 300) { this.keys.add('Space'); this._touchSpace = true; if (this.gadget === 'glider') { if (this.gliding) this._stow(); else if (!this.grounded) this._deploy(); } }
+          lastTap = now;
         }
       }
       e.preventDefault();
@@ -80,7 +169,7 @@ export class Player {
         if (t.identifier === moveId) this.touch.move.set((t.clientX - mx0) / 60, (t.clientY - my0) / 60).clampLength(0, 1);
         if (t.identifier === lookId) {
           const s = 0.005 * (this.ctx.settings.get('sensitivity') || 1);
-          this.yaw -= (t.clientX - lx) * s; this.pitch = THREE.MathUtils.clamp(this.pitch - (t.clientY - ly) * s, -1.45, 1.35);
+          this.yaw -= (t.clientX - lx) * s; this.pitch = clamp(this.pitch - (t.clientY - ly) * s, -1.45, 1.35);
           lx = t.clientX; ly = t.clientY;
         }
       }
@@ -89,14 +178,13 @@ export class Player {
     const end = (e) => {
       for (const t of e.changedTouches) {
         if (t.identifier === moveId) { moveId = null; this.touch.move.set(0, 0); this.touch.active = false; }
-        if (t.identifier === lookId) lookId = null;
+        if (t.identifier === lookId) { lookId = null; if (this._touchSpace) { this.keys.delete('Space'); this._touchSpace = false; } }
       }
     };
     c.addEventListener('touchend', end); c.addEventListener('touchcancel', end);
   }
 
   spawn(x, z, yaw = 0) {
-    // find a free spot by spiralling outwards
     const p = this.pos.set(x, 0, z);
     for (let r = 0; r < 60; r += 1.5) {
       let ok = false;
@@ -110,11 +198,21 @@ export class Player {
     p.y = this.col.groundAt(p.x, p.z, 1);
     this.vel.set(0, 0, 0);
     this.yaw = this.facing = yaw;
+    this.gliding = false;
   }
 
-  update(dt) {
+  setPhoto(on, camera) {
+    this.photo = on;
+    this.keys.clear();
+    if (on) { this.photoPos.copy(camera.position); this.photoFov = camera.fov; }
+  }
+
+  // ------------------------------------------------------------------ simulation
+  update(dt, env) {
     const k = this.keys;
-    // input direction in camera space
+    if (this.photo) { this._updatePhoto(dt); this._animate(dt, env); return; }
+
+    // input in camera space
     let fx = 0, fz = 0;
     if (k.has('KeyW') || k.has('ArrowUp')) fz += 1;
     if (k.has('KeyS') || k.has('ArrowDown')) fz -= 1;
@@ -122,78 +220,220 @@ export class Player {
     if (k.has('KeyD') || k.has('ArrowRight')) fx += 1;
     if (this.touch.active) { fx += this.touch.move.x; fz -= this.touch.move.y; }
     const len = Math.hypot(fx, fz);
-    const sprint = k.has('ShiftLeft') || k.has('ShiftRight') || (this.touch.active && this.touch.move.length() > 0.95);
-    const maxS = (sprint ? SPRINT : WALK) * Math.min(1, len);
+    const shift = k.has('ShiftLeft') || k.has('ShiftRight') || (this.touch.active && this.touch.move.length() > 0.95);
+    const space = k.has('Space');
     let wx = 0, wz = 0;
     if (len > 0.01) {
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
-      // forward = (-sin, -cos), right = (cos, -sin)
-      wx = (-s * fz + c * fx) / Math.max(1, len);
-      wz = (-c * fz - s * fx) / Math.max(1, len);
+      wx = -s * fz + c * fx; wz = -c * fz - s * fx;
       const n = Math.hypot(wx, wz) || 1; wx /= n; wz /= n;
     }
-    const a = this.grounded ? ACCEL : AIR;
-    const tx = wx * maxS, tz = wz * maxS;
-    this.vel.x += (tx - this.vel.x) * Math.min(1, a * dt);
-    this.vel.z += (tz - this.vel.z) * Math.min(1, a * dt);
+    const inMag = Math.min(1, len);
 
-    if ((k.has('Space') || k.has('TouchJump')) && this.grounded) { this.vel.y = JUMP; this.grounded = false; }
-    k.delete('TouchJump');
-    this.vel.y -= GRAVITY * dt;
+    this.thrust = 0;
+    const wasGrounded = this.grounded;
+
+    if (this.gliding) {
+      this._updateGlide(dt, fx, fz);
+    } else if (this.gadget === 'board' && this.grounded) {
+      this._updateBoard(dt, wx, wz, inMag, shift);
+      if (space) { this.vel.y = BOARD_JUMP; this.grounded = false; this.events.push('jump'); }
+    } else {
+      // walking / airborne / jetpack
+      const jetAir = this.gadget === 'jetpack' && !this.grounded;
+      const maxS = jetAir ? (shift ? JET_BOOST : JET_AIR) * inMag : (shift ? SPRINT : WALK) * inMag;
+      const a = this.grounded ? ACCEL : jetAir ? 3.2 : this.gadget === 'board' ? 1.2 : AIR;
+      this.vel.x += (wx * maxS - this.vel.x) * Math.min(1, a * dt);
+      this.vel.z += (wz * maxS - this.vel.z) * Math.min(1, a * dt);
+
+      if (this.gadget === 'jetpack') {
+        if (space && this.fuel > 0) {
+          const ceil = clamp((CEILING - this.pos.y) / 40, 0, 1);
+          this.thrust = 1;
+          this.vel.y += (JET_THRUST * ceil) * dt;
+          if (this.vel.y > JET_VUP) this.vel.y = JET_VUP;
+          this.fuel = Math.max(0, this.fuel - JET_DRAIN * dt * (shift ? 1.6 : 1));
+          this.grounded = false;
+        } else if (!this.grounded && this.vel.y < 0 && !space) {
+          // gentle hover-drag so falling with a jetpack feels controllable
+          this.vel.y = Math.max(this.vel.y, -26);
+        }
+      } else if (space && this.grounded) {
+        if (this.gadget === 'glider' && this.updraftReady) {
+          this.vel.y = UPDRAFT; this.updraftReady = false; this.events.push('updraft');
+        } else this.vel.y = JUMP;
+        this.grounded = false;
+        if (this.gadget !== 'glider') this.events.push('jump');
+      }
+      // glider auto-deploys once you're falling with it equipped
+      if (this.gadget === 'glider' && !this.grounded && this.vel.y < -3.5) this._deploy();
+    }
+
+    if (!this.gliding) this.vel.y -= GRAVITY * dt;
+    if (this.grounded && this.gadget === 'jetpack') this.fuel = Math.min(1, this.fuel + JET_REFILL * dt);
+    else if (this.gadget === 'jetpack' && !this.thrust) this.fuel = Math.min(1, this.fuel + 0.02 * dt);
 
     // integrate horizontally in sub-steps (avoid tunnelling)
     const steps = Math.max(1, Math.ceil((Math.hypot(this.vel.x, this.vel.z) * dt) / 0.25));
+    let hitWall = false;
     for (let i = 0; i < steps; i++) {
+      const px = this.pos.x, pz = this.pos.z;
       this.pos.x += (this.vel.x * dt) / steps;
       this.pos.z += (this.vel.z * dt) / steps;
-      this.col.resolve(this.pos, RADIUS, HEIGHT);
+      if (this.col.resolve(this.pos, RADIUS, HEIGHT)) {
+        hitWall = true;
+        // slide: keep only the velocity component that actually moved
+        const mx = (this.pos.x - px) / (dt / steps), mz = (this.pos.z - pz) / (dt / steps);
+        if (this.gliding || this.gadget === 'board') { this.vel.x = mx * 0.9; this.vel.z = mz * 0.9; }
+      }
     }
+    if (hitWall && this.gliding && Math.hypot(this.vel.x, this.vel.z) < 4) this._stow();
     // vertical
+    const prevY = this.pos.y;
     this.pos.y += this.vel.y * dt;
-    const g = this.col.groundAt(this.pos.x, this.pos.z, Math.max(this.pos.y, this.pos.y - this.vel.y * dt), RADIUS);
+    const g = this.col.groundAt(this.pos.x, this.pos.z, Math.max(this.pos.y, prevY), RADIUS);
     if (this.pos.y <= g) {
-      this.pos.y = g; this.vel.y = 0; this.grounded = true;
+      if (!wasGrounded) {
+        const impact = -this._lastVy;
+        if (impact > 3) this.events.push('land:' + Math.min(1, impact / 22).toFixed(2));
+        if (this.gliding) this._stow();
+      }
+      this.pos.y = g; this.vel.y = 0; this.grounded = true; this.updraftReady = true;
     } else if (this.grounded && this.pos.y - g < STEP && this.vel.y <= 0) {
-      this.pos.y = g; this.vel.y = 0; // stick to small step-downs
+      this.pos.y = g; this.vel.y = 0;
     } else {
       this.grounded = false;
     }
+    this._lastVy = this.vel.y;
     if (this.pos.y < -20) this.spawn(0, 40, 0);
 
     this.speed = Math.hypot(this.vel.x, this.vel.z);
-    if (this.speed > 0.3) {
+    if (!this.gliding && this.gadget !== 'board' && this.speed > 0.3) {
       const target = Math.atan2(-this.vel.x, -this.vel.z);
-      let d = target - this.facing; d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.facing += d * Math.min(1, dt * 10);
+      this.facing += angDiff(this.facing, target) * Math.min(1, dt * 10);
     }
+    // camera follows heading while gliding/boarding unless the mouse moved recently
+    const mouseIdle = performance.now() - (this._mouseT || 0) > 1200;
+    if (this.followCam && mouseIdle && (this.gliding || (this.gadget === 'board' && this.speed > 3) || (this.gadget === 'jetpack' && !this.grounded && this.speed > 6))) {
+      this.yaw += angDiff(this.yaw, this.facing) * Math.min(1, dt * 1.6);
+      if (this.gliding) this.pitch += (-0.22 - this.pitch) * Math.min(1, dt * 1.2);
+    }
+    this._animate(dt, env);
+  }
+
+  _updateGlide(dt, fx, fz) {
+    // A/D turn (bank), W dive, S flare
+    const turn = -fx;
+    this.bank += (turn - this.bank) * Math.min(1, dt * 3);
+    this.facing += this.bank * GLIDE_TURN * dt;
+    const target = fz > 0.1 ? GLIDE_FAST : fz < -0.1 ? GLIDE_SLOW : GLIDE_SPEED;
+    const fwdX = -Math.sin(this.facing), fwdZ = -Math.cos(this.facing);
+    const cur = Math.hypot(this.vel.x, this.vel.z);
+    const sp = cur + (target - cur) * Math.min(1, dt * 0.9);
+    this.vel.x = fwdX * sp; this.vel.z = fwdZ * sp;
+    const sink = fz > 0.1 ? 4.2 : fz < -0.1 ? 0.9 : GLIDE_SINK + Math.abs(this.bank) * 0.8;
+    this.vel.y += (-sink - this.vel.y) * Math.min(1, dt * 2.5);
+  }
+
+  _updateBoard(dt, wx, wz, inMag, shift) {
+    const cur = Math.hypot(this.vel.x, this.vel.z);
+    let sp = cur;
+    if (inMag > 0.05) {
+      const target = Math.atan2(-wx, -wz);
+      const d = angDiff(this.facing, target);
+      const backwards = Math.abs(d) > 2.4;
+      if (backwards) sp = Math.max(0, sp - 9 * dt); // brake when pulling back
+      else {
+        const turn = clamp(d, -BOARD_TURN * dt, BOARD_TURN * dt);
+        this.facing += turn;
+        this.bank += (clamp(d * 1.5, -1, 1) - this.bank) * Math.min(1, dt * 5);
+        const max = (shift ? BOARD_BOOST : BOARD_MAX) * inMag;
+        sp += (sp < max ? BOARD_ACCEL : -BOARD_ACCEL) * dt;
+      }
+    } else {
+      sp = Math.max(0, sp - 1.4 * dt); // coast
+      this.bank *= 1 - Math.min(1, dt * 4);
+    }
+    this.vel.x = -Math.sin(this.facing) * sp;
+    this.vel.z = -Math.cos(this.facing) * sp;
+  }
+
+  _updatePhoto(dt) {
+    const k = this.keys;
+    const s = (k.has('ShiftLeft') || k.has('ShiftRight') ? 45 : 10) * dt;
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const fwd = _dir.set(-Math.sin(this.yaw) * cp, sp, -Math.cos(this.yaw) * cp);
+    const right = _r.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    if (k.has('KeyW')) this.photoPos.addScaledVector(fwd, s);
+    if (k.has('KeyS')) this.photoPos.addScaledVector(fwd, -s);
+    if (k.has('KeyA')) this.photoPos.addScaledVector(right, -s);
+    if (k.has('KeyD')) this.photoPos.addScaledVector(right, s);
+    if (k.has('Space') || k.has('KeyE')) this.photoPos.y += s;
+    if (k.has('ControlLeft') || k.has('KeyQ')) this.photoPos.y -= s;
+    this.photoPos.y = Math.max(0.3, this.photoPos.y);
+  }
+
+  _animate(dt, env) {
     const ch = this.character;
     ch.root.position.copy(this.pos);
     ch.root.rotation.y = this.facing + Math.PI;
-    ch.animate(dt, this.speed, this.grounded, this.vel.y);
-    ch.root.visible = this.mode !== 'first';
+    // skate stance: board + feet are built along the character's local x, so turn local x into the travel direction
+    if (this.gadget === 'board') ch.root.rotation.y = this.facing + Math.PI / 2;
+    ch.pose = this.gliding ? 'glide' : this.gadget === 'board' ? 'skate' : this.gadget === 'jetpack' && !this.grounded ? 'jetpack' : 'normal';
+    ch.lean = this.bank;
+    ch.animate(dt, this.gadget === 'board' ? 0 : this.speed, this.grounded || this.gliding, this.vel.y);
+    // the character's skate IK plants the feet on the deck top
+    if (this.gadgets?.board) ch.skateDeck = this.gadgets.board.deckTop ?? 0.093;
+    ch.root.visible = this.mode !== 'first' || this.photo;
+    // gadget models
+    const g = this.gadgets;
+    this.gliderOpen += ((this.gliding ? 1 : 0) - this.gliderOpen) * Math.min(1, dt * (this.gliding ? 5 : 8));
+    if (g) {
+      if (g.jetpack) { g.jetpack.setThrust(this.thrust); g.jetpack.update(dt, env); }
+      if (g.glider) {
+        g.glider.group.visible = this.gadget === 'glider' && (this.gliding || (g.glider.openAmount ?? this.gliderOpen) > 0.01);
+        g.glider.setOpen(this.gliding ? 1 : 0); g.glider.setBank(-this.bank); g.glider.update(dt, env);
+      }
+      if (g.board) g.board.update(dt, env, this.gadget === 'board' ? this.speed : 0);
+      if (g.speedLines) {
+        const sp3 = Math.hypot(this.speed, this.vel.y);
+        g.speedLines.setAmount(this.photo ? 0 : clamp((sp3 - 12) / 14, 0, 1));
+        g.speedLines.update(dt, env, env.camera);
+      }
+    }
   }
 
+  // ------------------------------------------------------------------ cameras
   updateCamera(camera, dt) {
-    const fov = this.ctx.settings.get('fov') || 70;
-    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
-    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-    const dir = _dir.set(-Math.sin(this.yaw) * cp, sp, -Math.cos(this.yaw) * cp);
+    const baseFov = this.ctx.settings.get('fov') || 70;
+    if (this.photo) {
+      if (camera.fov !== this.photoFov) { camera.fov = this.photoFov; camera.updateProjectionMatrix(); }
+      const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+      camera.position.copy(this.photoPos);
+      camera.lookAt(_t.set(this.photoPos.x - Math.sin(this.yaw) * cp, this.photoPos.y + sp, this.photoPos.z - Math.cos(this.yaw) * cp));
+      return;
+    }
+    const sp3 = Math.hypot(this.speed, this.vel.y);
+    const fov = baseFov + clamp((sp3 - 8) / 20, 0, 1) * 12;
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+    const cp = Math.cos(this.pitch), spn = Math.sin(this.pitch);
+    const dir = _dir.set(-Math.sin(this.yaw) * cp, spn, -Math.cos(this.yaw) * cp);
     if (this.mode === 'first') {
-      const bob = this.grounded ? Math.sin(this.character.phase * 1) * 0.035 * Math.min(1, this.speed / 4) : 0;
-      camera.position.set(this.pos.x, this.pos.y + EYE + bob, this.pos.z);
+      const bob = this.grounded && this.gadget !== 'board' ? Math.sin(this.character.phase) * 0.035 * Math.min(1, this.speed / 4) : 0;
+      camera.position.set(this.pos.x, this.pos.y + (this.gliding ? 1.0 : this.gadget === 'board' ? EYE - 0.15 : EYE) + bob, this.pos.z);
       camera.lookAt(_t.copy(camera.position).add(dir));
       return;
     }
-    // third person: orbit behind, over the right shoulder
-    const head = _h.set(this.pos.x, this.pos.y + 1.55, this.pos.z);
+    // third person: orbit behind, over the right shoulder; pull back when flying
+    this.boomTarget = this.userBoom + (this.gliding ? 5 : (!this.grounded && this.gadget === 'jetpack') ? 3 : this.gadget === 'board' ? 1 : 0);
+    const head = _h.set(this.pos.x, this.pos.y + (this.gliding ? 1.2 : 1.55), this.pos.z);
     const right = _r.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-    head.addScaledVector(right, 0.45);
-    this.boom += (this.boomTarget - this.boom) * Math.min(1, dt * 8);
+    head.addScaledVector(right, this.gliding ? 0 : 0.45);
+    this.boom += (this.boomTarget - this.boom) * Math.min(1, dt * 4);
     const want = _w.copy(head).addScaledVector(dir, -this.boom);
     want.y = Math.max(want.y, this.pos.y + 0.3);
     const f = this.col.march(head, want, 20);
     const dist = Math.max(0.6, this.boom * f - 0.25);
-    // smooth only when extending (snap in when blocked)
     this._boomCur = dist < this._boomCur ? dist : this._boomCur + (dist - this._boomCur) * Math.min(1, dt * 4);
     camera.position.copy(head).addScaledVector(dir, -this._boomCur);
     if (camera.position.y < 0.25) camera.position.y = 0.25;

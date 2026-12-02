@@ -33,6 +33,7 @@
 </div>
 <script type="module">
   // Dev bench: loads only the UI. Query params:
+  //   Keys in HUD: WASD/QE move, 1-4 gadgets, Space (jetpack) thrust, P photo mode, F fps, V camera, M map.
   //   ?fast=1 (instant load)  ?hud=1 (jump into HUD)  ?panel=settings|controls|character  ?map=1  ?bench=0
   import { settings } from '../js/core/settings.js';
   import { createUI } from '../js/ui/ui.js';
@@ -65,7 +66,12 @@
   setTimeout(tick, fast ? 0 : 900);
 
   // fake player
-  const player = { x: 12, z: 40, heading: 0.4 };
+  const player = { x: 12, z: 40, heading: 0.4, alt: 0, vy: 0, gadget: 'walk', fuel: 1 };
+  const GID = { Digit1: 'walk', Digit2: 'jetpack', Digit3: 'glider', Digit4: 'board' };
+  const pickGadget = (id) => { player.gadget = id; ui.setGadget({ active: id, fuel: player.fuel, flying: player.alt > 0.5 }); };
+  addEventListener('ui:gadget', (e) => pickGadget(e.detail.id));
+  addEventListener('ui:sfx', (e) => { window.__sfx = (window.__sfx || []).concat(e.detail.name).slice(-20); });
+  let photo = false;
   const keys = new Set();
   let playing = false, fps = 60, last = performance.now();
   ui.onPlay(() => { playing = true; ui.hideMenu(); });
@@ -76,6 +82,8 @@
       if (ui.isMenuOpen()) { if (playing) ui.hideMenu(); } else ui.showMenu(true);
     }
     if (e.code === 'KeyF' && !ui.isMenuOpen()) settings.set('showFps', !settings.get('showFps'));
+    if (GID[e.code] && !ui.isMenuOpen()) pickGadget(GID[e.code]);
+    if (e.code === 'KeyP' && !ui.isMenuOpen()) { photo = !photo; ui.setHudVisible(!photo); }
     if (e.code === 'KeyV' && !ui.isMenuOpen()) settings.set('camera', settings.get('camera') === 'first' ? 'third' : 'first');
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -92,8 +100,13 @@
       if (keys.has('KeyA')) { player.x += fz * sp; player.z -= fx * sp; }
       if (keys.has('KeyD')) { player.x -= fz * sp; player.z += fx * sp; }
     }
+    // fake jetpack physics
+    if (player.gadget === 'jetpack' && keys.has('Space') && player.fuel > 0) { player.vy += 18 * dt; player.fuel = Math.max(0, player.fuel - 0.12 * dt); }
+    else player.fuel = Math.min(1, player.fuel + (player.alt <= 0 ? 0.25 * dt : 0));
+    player.vy -= 9.8 * dt; player.alt = Math.max(0, player.alt + player.vy * dt); if (player.alt === 0) player.vy = 0;
+    if (player.gadget === 'jetpack') ui.setGadget({ active: 'jetpack', fuel: player.fuel, flying: player.alt > 0.5 });
     const now = new Date();
-    ui.updateHUD({ x: player.x, z: player.z, heading: player.heading, hour: now.getHours() + now.getMinutes() / 60, weather: 'snow', tempC: -1, fps, firstPerson: settings.get('camera') === 'first' });
+    ui.updateHUD({ x: player.x, z: player.z, heading: player.heading, hour: now.getHours() + now.getMinutes() / 60, weather: 'snow', tempC: -1, fps, firstPerson: settings.get('camera') === 'first', altitude: player.alt, speed: Math.hypot(player.vy, keys.has('KeyW') ? (keys.has('ShiftLeft') ? 14 : 5) : 0) });
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
