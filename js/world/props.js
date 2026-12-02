@@ -126,19 +126,6 @@ function binGeo() {
   const K = lin('#1f2422');
   return mergeGeometries([cyl(0.3, 0.3, 0.9, 12, 0, 0, 0, K), cyl(0.33, 0.28, 0.12, 12, 0, 0.9, 0, lin('#2a302d'))]);
 }
-function signalGeo() {
-  const Y = lin('#2b2d2e');
-  const parts = [cyl(0.14, 0.11, 6.4, 8, 0, 0, 0, Y)];
-  const arm = new THREE.CylinderGeometry(0.06, 0.08, 6.0, 6, 1, true);
-  arm.rotateZ(-Math.PI / 2);
-  arm.translate(3.0, 6.1, 0);
-  parts.push(colored(arm, Y));
-  // two signal heads on the arm + one on the pole
-  for (const x of [2.6, 5.2]) parts.push(box(0.36, 1.05, 0.32, x, 5.45, 0, lin('#1d1f1c')));
-  parts.push(box(0.32, 0.95, 0.3, 0.3, 3.3, 0, lin('#1d1f1c')));
-  return mergeGeometries(parts);
-}
-
 function instanced(geo, mat, list, parent, cast = false) {
   const n = list.length;
   if (!n) return null;
@@ -295,39 +282,8 @@ export function buildProps(ctx, parent, helpers) {
   instanced(binGeo(), furn, bins, parent, false);
   for (const b of bins) ctx.collide.addCircle(b.x, b.z, 0.32, 0, 1);
 
-  // traffic signals
-  const signals = [], sigLights = [];
-  const SG = data.signals || [];
-  const cRed = new THREE.Color(3.2, 0.25, 0.15), cGreen = new THREE.Color(0.2, 3.0, 1.2), cAmber = new THREE.Color(3.0, 1.6, 0.1);
-  for (let i = 0; i < SG.length; i += 2) {
-    const x = SG[i], z = SG[i + 1];
-    const ns = nearestSeg(x, z, 30, (s) => s.veh);
-    let ry = hash2(x, z) * 6.28, px = x, pz = z;
-    if (ns) {
-      // put the pole at the kerb, arm across the road
-      let fx = ns.qx - x, fz = ns.qz - z;
-      const l = Math.hypot(fx, fz);
-      if (l < 0.5) { fx = ns.s.nx; fz = ns.s.nz; px = ns.qx - fx * (ns.s.hw + 1.2); pz = ns.qz - fz * (ns.s.hw + 1.2); }
-      else { fx /= l; fz /= l; if (l < ns.s.hw + 1) { px = ns.qx - fx * (ns.s.hw + 1.2); pz = ns.qz - fz * (ns.s.hw + 1.2); } }
-      ry = -Math.atan2(fz, fx);
-    }
-    signals.push({ x: px, z: pz, ry });
-    ctx.collide.addCircle(px, pz, 0.2, 0, 6.5);
-    const h = hash2(x, z);
-    const col = h < 0.45 ? cRed : h < 0.9 ? cGreen : cAmber;
-    const yOff = col === cRed ? 0.3 : col === cAmber ? 0 : -0.3;
-    const cs = Math.cos(ry), sn = Math.sin(ry);
-    // local (lx, 0, lz) -> world (x + lx cos - lz... ) ; with rotation ry about Y: wx = lx*cos(ry) + lz*sin(ry), wz = -lx*sin(ry) + lz*cos(ry)
-    for (const lx of [2.6, 5.2]) {
-      const lz = -0.17;
-      sigLights.push({ x: px + lx * cs + lz * sn, z: pz - lx * sn + lz * cs, y: 5.45 + yOff, ry, c: col });
-    }
-  }
-  instanced(signalGeo(), metal, signals, parent, detail === 'high');
-  const lg = new THREE.SphereGeometry(0.1, 8, 6);
-  lg.scale(1, 1, 0.5);
-  const sigMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  instanced(lg, sigMat, sigLights, parent, false);
+  // traffic signals: see signals.js (mast-arm signals with cycling heads and street-name signs)
+
 
   return {
     lamps: acorns.length + cobras.length,

@@ -199,6 +199,7 @@ LANDMARK_BUILDINGS = {  # regex on building name -> landmark key (footprint-fitt
     r"^Elliott Hall of Music": "elliott",
     r"^Mackey Arena": "mackey",
     r"^Neil Armstrong Hall": "armstrong",
+    r"^University Book Store$": "bookstore",
 }
 LANDMARK_LOOKUP = {
     "bellTower": r"^Purdue Bell Tower$",

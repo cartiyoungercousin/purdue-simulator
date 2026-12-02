@@ -55,7 +55,7 @@ const GradeShader = {
       c.rgb *= 1.0 + uFlash * 0.6;
       // gentle filmic grade (linear HDR space, before tone mapping)
       float l = dot(c.rgb, vec3(0.2126,0.7152,0.0722));
-      c.rgb = mix(vec3(l), c.rgb, 1.03 - uNight * 0.15);                 // saturation
+      c.rgb = mix(vec3(l), c.rgb, 1.12 - uNight * 0.2);                 // saturation
       c.rgb *= mix(vec3(1.0), vec3(0.9, 0.95, 1.08), uNight * 0.8);    // cool moonlight
       c.rgb *= mix(vec3(1.0), vec3(1.06, 1.0, 0.92), uWarm);             // golden hour
       vec2 d = vUv - 0.5; float v = 1.0 - dot(d, d) * uVignette * 2.2;

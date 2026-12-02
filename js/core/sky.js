@@ -20,6 +20,14 @@ export class SkySystem {
     this.sky.scale.setScalar(9000);
     this.sky.material.depthWrite = false;
     this.sky.renderOrder = -10;
+    // richer, deeper sky: boost saturation + contrast of the Preetham output before tone mapping
+    this.sky.material.uniforms.uSkySat = { value: 1.75 };
+    this.sky.material.fragmentShader = this.sky.material.fragmentShader
+      .replace('uniform vec3 up;', 'uniform vec3 up;\nuniform float uSkySat;')
+      .replace('gl_FragColor = vec4( retColor, 1.0 );',
+        'float skyL = dot(retColor, vec3(0.2126, 0.7152, 0.0722));\n' +
+        'retColor = max(mix(vec3(skyL), retColor, uSkySat), 0.0) * mix(0.82, 1.0, smoothstep(0.0, 0.4, direction.y));\n' +
+        'gl_FragColor = vec4( retColor, 1.0 );');
     this.sky.frustumCulled = false;
     const u = this.sky.material.uniforms;
     u.turbidity.value = 4; u.rayleigh.value = 1.6; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.82;
@@ -76,18 +84,25 @@ export class SkySystem {
         float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i=0;i<6;i++){ s += a*n(p); p = p*2.03 + 17.1; a *= 0.5; } return s; }
         void main(){
           if (vDir.y < 0.0) discard;
-          vec2 uv = vDir.xz / (vDir.y + 0.12) * 1.4;
+          vec2 uv = vDir.xz / (vDir.y + 0.12) * 1.25;
           vec2 w = uWind * uTime * 60.0;
-          float base = fbm(uv + w);
-          float detail = fbm(uv * 3.1 - w * 1.7);
-          float d = base * 0.75 + detail * 0.35;
-          float c = smoothstep(1.0 - uCover - 0.1, 1.0 - uCover + 0.35, d);
-          float thick = smoothstep(0.0, 1.0, c);
-          float sunAmt = pow(max(dot(normalize(vDir), uSun), 0.0), 6.0);
-          float shade = mix(1.0, 0.55, thick * uCover);
-          vec3 col = uAmb * shade + uSunCol * (0.35 + 0.9 * sunAmt) * (1.0 - thick * 0.45);
-          float horizon = smoothstep(0.0, 0.22, vDir.y);
-          gl_FragColor = vec4(col, c * horizon * 0.95);
+          // cumulus: billowy base shape + erosion detail
+          float base = fbm(uv * 0.9 + w);
+          float detail = fbm(uv * 3.3 - w * 1.6);
+          float d = base * 0.78 + detail * 0.32;
+          float edge = 0.76 - uCover * 0.62;
+          float c = smoothstep(edge - 0.02, edge + 0.16, d);
+          // self-shadow: sample density a little toward the sun -> bright tops, grey bellies
+          vec2 sdir = normalize(uSun.xz + 1e-4) * 0.11;
+          float d2 = fbm((uv + sdir) * 0.9 + w) * 0.78 + fbm((uv + sdir) * 3.3 - w * 1.6) * 0.32;
+          float lit = clamp(0.62 + (d - d2) * 4.0, 0.25, 1.15);
+          float thick = smoothstep(edge, edge + 0.45, d);
+          float sunAmt = pow(max(dot(normalize(vDir), uSun), 0.0), 8.0);
+          vec3 col = uAmb * mix(1.05, 0.62, thick * (0.4 + uCover * 0.6)) + uSunCol * lit * (0.55 + 0.8 * sunAmt) * (1.0 - thick * 0.35);
+          // silver lining near the sun
+          col += uSunCol * sunAmt * (1.0 - c) * 0.6;
+          float horizon = smoothstep(0.0, 0.2, vDir.y);
+          gl_FragColor = vec4(col, c * horizon * 0.97);
         }`,
       transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
     });
@@ -166,9 +181,9 @@ export class SkySystem {
     // sky uniforms
     const u = this.sky.material.uniforms;
     u.sunPosition.value.copy(this.sunDir);
-    u.turbidity.value = 3 + overcast * 12;
-    u.rayleigh.value = THREE.MathUtils.lerp(1.4, 0.6, overcast) + (1 - smooth(-2, 15, elevDeg)) * 1.6;
-    u.mieCoefficient.value = 0.003 + overcast * 0.02;
+    u.turbidity.value = 2.2 + overcast * 12;
+    u.rayleigh.value = THREE.MathUtils.lerp(2.3, 0.6, overcast) + (1 - smooth(-2, 15, elevDeg)) * 1.2;
+    u.mieCoefficient.value = 0.0022 + overcast * 0.02;
     const cam = env.camera;
     this.sky.position.copy(cam.position);
     this.clouds.position.copy(cam.position);
@@ -186,7 +201,7 @@ export class SkySystem {
     const useMoon = dayI < 0.08;
     const lightDir = useMoon ? this.moonDir : this.sunDir;
     this.sun.color.copy(useMoon ? tmpC.setRGB(0.62, 0.72, 1.0) : sunCol);
-    this.sun.intensity = useMoon ? moonI * (1 - overcast * 0.7) : (0.12 + 2.85 * dayI) * (1 - overcast * 0.72) * (1 - cover * 0.25);
+    this.sun.intensity = useMoon ? moonI * (1 - overcast * 0.7) : (0.12 + 3.1 * dayI) * (1 - overcast * 0.72) * (1 - cover * 0.25);
     // shadow camera follows player, snapped to texels
     const p = env.player;
     const texel = 220 / this.sun.shadow.mapSize.x;
@@ -197,7 +212,7 @@ export class SkySystem {
     this.sun.target.updateMatrixWorld();
 
     // hemisphere
-    this.hemi.intensity = THREE.MathUtils.lerp(0.14, 0.5, dayI) * (1 - overcast * 0.2) + overcast * 0.45 * dayI;
+    this.hemi.intensity = THREE.MathUtils.lerp(0.2, 0.78, dayI) * (1 - overcast * 0.2) + overcast * 0.45 * dayI;
     this.hemi.color.setRGB(0.62 + 0.15 * dayI, 0.72 + 0.1 * dayI, 1.0).lerp(tmpC.setRGB(0.75, 0.78, 0.82), overcast);
     this.hemi.groundColor.setRGB(0.32 * (0.3 + dayI), 0.27 * (0.3 + dayI), 0.22 * (0.3 + dayI));
     if (night > 0.5) this.hemi.color.lerp(tmpC.setRGB(0.25, 0.3, 0.5), (night - 0.5) * 1.6);
@@ -243,7 +258,7 @@ export class SkySystem {
       this.envRT = this.pmrem.fromScene(this.envScene, 0, 1, 2000);
       ctx.scene.environment = this.envRT.texture;
     }
-    ctx.scene.environmentIntensity = THREE.MathUtils.lerp(0.05, 0.48, dayI) * (1 - overcast * 0.2);
+    ctx.scene.environmentIntensity = THREE.MathUtils.lerp(0.08, 0.62, dayI) * (1 - overcast * 0.2);
     this.night = night; this.dayI = dayI;
   }
 

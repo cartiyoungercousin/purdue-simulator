@@ -53,6 +53,8 @@ function blob(r, detail, c, sy, base, rnd, crownC, crownR) {
     n.y *= 0.85;
     nb.subVectors(v, c).divideScalar(r);
     n.multiplyScalar(0.72).addScaledVector(nb, 0.28).normalize();
+    n.x += Math.sin(v.x * 3.1 + v.y * 1.7 + seed) * 0.22; n.y += Math.sin(v.y * 2.7 + v.z * 2.3 + seed * 1.3) * 0.18; n.z += Math.sin(v.z * 3.3 + v.x * 1.9 + seed * 0.7) * 0.22;
+    n.normalize();
     nor.setXYZ(i, n.x, n.y, n.z);
   }
   const tint = 0.92 + rnd() * 0.16;
@@ -128,14 +130,32 @@ float leafN(vec3 p) {
 }
 `;
 
+// Foliage translucency: wrap diffuse + back-scatter toward the sun (canopies glow yellow-green at the rim when
+// backlit instead of going black), plus a small ambient lift. Added as emissive (scaled by day + cloud shadow).
+const LEAF_LIGHT = /* glsl */`
+  {
+    vec3 Lw_ = normalize(uSunDirW);
+    vec3 Vw_ = normalize(vWPos - cameraPosition);
+    vec3 Nw_ = inverseTransformDirection(normal, viewMatrix);
+    float day_ = (1.0 - uNight) * smoothstep(-0.04, 0.12, Lw_.y);
+    float wrap_ = clamp((dot(Nw_, Lw_) + 0.65) / 1.65, 0.0, 1.0);
+    float back_ = pow(clamp(dot(Vw_, Lw_), 0.0, 1.0), 2.5);
+    float rimT_ = 1.0 - abs(dot(Nw_, -Vw_));
+    float cs_ = cloudShadow(vWPos);
+    vec3 lc_ = diffuseColor.rgb;
+    totalEmissiveRadiance += lc_ * vLeaf * day_ * cs_ * (vec3(wrap_ * 0.32) + back_ * (0.35 + 1.1 * rimT_) * vec3(1.2, 1.3, 0.62));
+    totalEmissiveRadiance += lc_ * (0.05 + 0.05 * vLeaf) * (1.0 - uNight * 0.85);
+  }
+`;
+
 // leafy breakup: clustered bump + noisy alpha cut where the surface turns away (ragged, leafy silhouettes)
 const LEAF_CUT = /* glsl */`
   normal = wBump(normal, lf_ * (0.03 + 0.17 * vLeaf), -vViewPosition);
   if (vLeaf > 0.5) {
     vec3 gN_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
     float rim_ = 1.0 - abs(dot(normalize(vViewPosition), gN_));
-    float cut_ = leafN(vLP * 6.5 + 1.3) * 0.7 + leafN(vLP * 13.0) * 0.3;
-    if (rim_ > 0.42 && cut_ < (rim_ - 0.42) * 1.6) discard;
+    float cut_ = leafN(vLP * 9.0 + 1.3) * 0.55 + leafN(vLP * 19.0) * 0.3 + leafN(vLP * 37.0) * 0.15;
+    if (rim_ > 0.34 && cut_ < (rim_ - 0.34) * 1.75) discard;
   }
 `;
 
@@ -285,7 +305,7 @@ export async function buildVegetation(ctx, parent, helpers) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   patch(mat, {
     key: 'world-tree-v2', world: true, clouds: true,
-    uniforms: { uTime: ctx.uniforms.uTime, uSnow: ctx.uniforms.uSnow, uWet: ctx.uniforms.uWet, uWind: windU },
+    uniforms: { uTime: ctx.uniforms.uTime, uSnow: ctx.uniforms.uSnow, uWet: ctx.uniforms.uWet, uWind: windU, uNight: ctx.uniforms.uNight },
     vertexPars: 'uniform float uTime; uniform float uWind; varying vec3 vLP; attribute float aLeaf; varying float vLeaf;',
     vBegin: `
       vLP = position;
@@ -302,10 +322,11 @@ export async function buildVegetation(ctx, parent, helpers) {
       transformed.z += cos(uTime * 0.9 + ph_) * 0.0011 * hgt_ * hgt_ * uWind;
       transformed += normal * sin(uTime * 4.5 + dot(transformed, vec3(2.1, 1.7, 2.9)) + ph_) * 0.035 * step(2.5, hgt_) * uWind;
     `,
-    fragmentPars: 'uniform float uSnow; uniform float uWet; varying vec3 vLP; varying float vLeaf;' + LEAF_NOISE,
+    fragmentPars: 'uniform float uSnow; uniform float uWet; uniform float uNight; varying vec3 vLP; varying float vLeaf;' + LEAF_NOISE,
     frag: {
       color_fragment: { after: 'float lf_ = leafN(vLP * 1.6) * 0.5 + leafN(vLP * 3.9 + 7.1) * 0.3 + leafN(vLP * 9.0 + 3.3) * 0.2; diffuseColor.rgb *= mix(0.85 + 0.3 * lf_, 0.5 + 0.8 * lf_, vLeaf);' },
       normal_fragment_maps: { after: LEAF_CUT },
+      emissivemap_fragment: { after: LEAF_LIGHT },
       lights_physical_fragment: { before: weatherGLSL(0.9, 0.15, 0.2) },
     },
   });

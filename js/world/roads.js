@@ -217,6 +217,7 @@ export async function buildRoads(ctx, tex, parent, lod, groundMats) {
   });
 
   const WHITE = linHex('#ecebe4'), YELLOW = linHex('#e0b23a');
+  const KERB_YELLOW = linHex('#e6b52c', 1.25), KERB_WHITE = linHex('#ffffff', 1.05), KERB_FACE = linHex('#ffffff', 0.95);
   const exL = (l) => ({ aLayer: [l] });
 
   for (let ri = 0; ri < roads.length; ri++) {
@@ -276,12 +277,14 @@ export async function buildRoads(ctx, tex, parent, lod, groundMats) {
             const mx = (ax + bx) / 2, mz = (az + bz) / 2;
             if (nearJ(mx, mz, 2.5) || onOther(mx, mz, ri, -0.4)) { u += L; return; }
             const ytop = y + kh;
-            flatQuad(KB, ax, az, bx, bz, dx, dz, kw / 2, ytop, linHex('#ffffff', 1.05), exL(layer), 'ribbon', u);
+            // yellow no-parking kerb paint near signalised/major junctions
+            const kc = nearJ(mx, mz, 16) ? KERB_YELLOW : KERB_WHITE;
+            flatQuad(KB, ax, az, bx, bz, dx, dz, kw / 2, ytop, kc, exL(layer), 'ribbon', u);
             // faces: toward road (inner) and away (outer)
             const nx = dz * side, nz = -dx * side; // points away from road centre
             const ix0 = ax - nx * kw / 2, iz0 = az - nz * kw / 2, ix1 = bx - nx * kw / 2, iz1 = bz - nz * kw / 2;
             const ox0 = ax + nx * kw / 2, oz0 = az + nz * kw / 2, ox1 = bx + nx * kw / 2, oz1 = bz + nz * kw / 2;
-            vQuad(KB, ix0, iz0, ix1, iz1, y - 0.02, ytop, -nx, -nz, linHex('#ffffff', 0.95), exL(layer), u);
+            vQuad(KB, ix0, iz0, ix1, iz1, y - 0.02, ytop, -nx, -nz, kc === KERB_YELLOW ? KERB_YELLOW : KERB_FACE, exL(layer), u);
             vQuad(KB, ox0, oz0, ox1, oz1, 0, ytop, nx, nz, linHex('#ffffff', 0.95), exL(layer), u);
             u += L;
           });

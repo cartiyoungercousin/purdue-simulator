@@ -157,7 +157,8 @@ async function boot() {
   const DEST = [
     ['spawn', 'Bell Tower (spawn)', 'Memorial Mall'], ['engineeringFountain', 'Engineering Fountain', 'Purdue Mall'],
     ['hovde', 'Hovde Hall', 'Administration'], ['elliott', 'Elliott Hall of Music', 'Concert hall'],
-    ['memorialUnion', 'Purdue Memorial Union', 'Student union'], ['boilermaker', 'Boilermaker Special', 'Stewart Center'],
+    ['gateway', 'Gateway to the Future', 'State St & Grant St'], ['memorialUnion', 'Purdue Memorial Union', 'Student union'],
+    ['bookstore', 'University Book Store', 'State St & Grant St'], ['boilermaker', 'Boilermaker Special', 'Stewart Center'],
     ['blockP', 'Unfinished Block P', 'Sculpture'], ['loebFountain', 'Loeb Fountain', 'Memorial Mall'],
     ['johnPurdueStatue', 'John Purdue Statue', 'Memorial Mall'], ['armstrong', 'Neil Armstrong Hall', 'Engineering'],
     ['mackey', 'Mackey Arena', 'Basketball'], ['rossAde', 'Ross–Ade Stadium', 'Football'],
@@ -266,11 +267,12 @@ function travelTo(id) {
     // stand back from the landmark on its south side, facing it
     const back = id === 'rossAde' ? 42 : id === 'mackey' ? 95 : lm.p ? 38 : 14;
     x = lm.x; z = lm.z + back; look = 0;
+    if (lm.approach) { x = lm.approach.x; z = lm.approach.z; look = lm.approach.yaw ?? 0; } // landmark-provided viewpoint
   }
   player.spawn(x, z, look);
   ui.toast?.(`Arrived: ${DEST_NAMES[id] || id}`, 2.2);
 }
-const DEST_NAMES = { engineeringFountain: 'Engineering Fountain', hovde: 'Hovde Hall', elliott: 'Elliott Hall of Music', memorialUnion: 'Purdue Memorial Union', boilermaker: 'Boilermaker Special', blockP: 'Unfinished Block P', loebFountain: 'Loeb Fountain', johnPurdueStatue: 'John Purdue Statue', armstrong: 'Neil Armstrong Hall', mackey: 'Mackey Arena', rossAde: 'Ross–Ade Stadium' };
+const DEST_NAMES = { gateway: 'Gateway to the Future', bookstore: 'University Book Store', engineeringFountain: 'Engineering Fountain', hovde: 'Hovde Hall', elliott: 'Elliott Hall of Music', memorialUnion: 'Purdue Memorial Union', boilermaker: 'Boilermaker Special', blockP: 'Unfinished Block P', loebFountain: 'Loeb Fountain', johnPurdueStatue: 'John Purdue Statue', armstrong: 'Neil Armstrong Hall', mackey: 'Mackey Arena', rossAde: 'Ross–Ade Stadium' };
 addEventListener('ui:travel', (e) => {
   if (!ready) return;
   travelTo(e.detail?.id);

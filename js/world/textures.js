@@ -190,6 +190,21 @@ export function getTextures(ctx) {
     const cr = new Float32Array(S * S);
     const r = rng(0.31);
     for (let i = 0; i < 7; i++) crack(cr, S, r, 120 + r() * 260, 0.5 + r() * 0.5);
+    // crack-seal: wide, dark, meandering tar bands (as on State St)
+    const seal = new Float32Array(S * S);
+    const sealWalk = (x, y, a, len, rad) => {
+      for (let i = 0; i < len; i++) {
+        a += (r() - 0.5) * 0.5; x += Math.cos(a) * 1.2; y += Math.sin(a) * 1.2;
+        const rr = rad * (0.7 + 0.6 * Math.abs(Math.sin(i * 0.07)));
+        for (let oy = -3; oy <= 3; oy++) for (let ox = -3; ox <= 3; ox++) {
+          const d = Math.hypot(ox, oy); if (d > rr) continue;
+          const ix = ((Math.round(x) + ox) % S + S) % S, iy = ((Math.round(y) + oy) % S + S) % S;
+          seal[iy * S + ix] = Math.max(seal[iy * S + ix], Math.min(1, (rr - d) / 1.2));
+        }
+        if (r() < 0.003 && len > 80) sealWalk(x, y, a + (r() < 0.5 ? 1 : -1) * (0.8 + r()), len * 0.35 | 0, rad * 0.8);
+      }
+    };
+    for (let i = 0; i < 2; i++) sealWalk(r() * S, r() * S, r() * 6.28, 220 + r() * 220, 1.6 + r() * 1.1);
     const patches = [];
     for (let i = 0; i < 3; i++) patches.push([r() * S, r() * S, 30 + r() * 70, 20 + r() * 50, r() * 0.06 - 0.03]);
     o.asphalt = makeTex(S, (x, y, p) => {
@@ -203,7 +218,9 @@ export function getTextures(ctx) {
         if (dx < w && dy < hh) v += dv;
       }
       v *= 1 - cr[y * S + x] * 0.55;
-      p[0] = v; p[1] = v; p[2] = v * 1.03; p[3] = 1 - cr[y * S + x];
+      const sl = seal[y * S + x];
+      v = v * (1 - sl * 0.85) + (0.1 + (h - 0.5) * 0.02) * sl * 0.85;
+      p[0] = v; p[1] = v; p[2] = v * 1.03; p[3] = Math.max(0, 1 - cr[y * S + x]) * (1 - sl * 0.3) + sl * 0.3;
     }, opt);
   }
 

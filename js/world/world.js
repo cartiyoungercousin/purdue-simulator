@@ -9,6 +9,7 @@ import { buildProps } from './props.js';
 import { buildLife } from './life.js';
 import { buildNature } from './nature.js';
 import { buildHorizon } from './horizon.js';
+import { buildSignals } from './signals.js';
 import { initWorldUniforms, updateWorldUniforms } from './shaders.js';
 import { Grid, LodRegistry, pointInPoly, segDist2, yieldFrame } from './util.js';
 
@@ -94,6 +95,7 @@ export async function buildWorld(ctx) {
   await yieldFrame();
   const life = buildLife(sub(0.97, 0.99), root, helpers);
   const nature = buildNature(ctx, root, helpers);
+  const signals = buildSignals(ctx, root, helpers);
   root.updateMatrixWorld(true);
 
   const env0 = ctx.env || { player: new THREE.Vector3(), night: 0 };
@@ -103,7 +105,7 @@ export async function buildWorld(ctx) {
   nature.update(0, env0, true);
   lod.update(env0.player ? env0.player.x : 0, env0.player ? env0.player.z : 0, ctx.quality.drawDistance || 1600);
   ctx.progress(1, 'World ready');
-  if (typeof console !== 'undefined') console.info(`[world] built in ${Math.round(performance.now() - t0)} ms: ${veg.count} trees, ${veg.bushCount} shrubs, ${props.lamps} lamps, ${life.cars} cars, ${life.bikes} bikes, ${life.people} people, ${life.doors} doors, ${nature.grass} grass tufts, ${nature.leaves} leaves, ${nature.birds} birds`);
+  if (typeof console !== 'undefined') console.info(`[world] built in ${Math.round(performance.now() - t0)} ms: ${veg.count} trees, ${veg.bushCount} shrubs, ${props.lamps} lamps, ${life.cars} cars, ${life.bikes} bikes, ${life.people} people, ${life.doors} doors, ${nature.grass} grass tufts, ${nature.leaves} leaves, ${nature.birds} birds, ${signals.junctions} signalised junctions (${signals.heads} heads, ${signals.signs} name signs, State/Grant paint: ${signals.stateGrant})`);
 
   let lodTimer = 0;
   return {
