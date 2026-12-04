@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   Merger, mat, limestoneTex, graniteTex, noiseBump, flat, fbm3, rng, bronzeMat, buildFigure, textTex, extrudePoly,
   paverTex, groundMat, polarRing, toWorld, addWeather,
+  addPhoto,
 } from './_sharedA.js';
 
 const BASE_H = 0.3;
@@ -118,6 +119,9 @@ export function build(ctx, lm) {
   addWeather(mats.bronze, ctx, { wet: 0.15 });
   addWeather(mats.base, ctx, { wet: 0.3 });
   addWeather(mats.paver, ctx, { wet: 0.45 });
+  addPhoto(mats.rough, ctx, 'limestone', { tile: 1.6, color: [0.5, 0.46, 0.37], normal: 1.0, grime: 0.6 });
+  addPhoto(mats.cleanP, ctx, 'limestone', { tile: 0.9, color: [0.64, 0.6, 0.51], normal: 0.35, streak: 0 });
+  addPhoto(mats.paver, ctx, 'pavers', { tile: 1.6, color: [0.33, 0.12, 0.075], grime: 0, streak: 0 });
   M.build(mats, { group, noCast: ['paver', 'plaque'] });
 
   // ---------------- colliders + label

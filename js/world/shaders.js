@@ -15,6 +15,9 @@ export const WU = {
   tGMask: { value: null }, // RG ground detail mask (R lawn density, G worn), built in nature.js
   uGMaskXf: { value: new THREE.Vector3(0, 0, 1) },
   uGMaskOn: { value: 0 },
+  tContact: { value: null }, // building-base contact AO (contact.js)
+  uContactXf: { value: new THREE.Vector3(0, 0, 1) },
+  uContactOn: { value: 0 },
 };
 export function initWorldUniforms(ctx, tex) {
   const U = ctx.uniforms || {};
@@ -50,6 +53,23 @@ float wHash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.
 float wBox(vec2 p, vec2 lo, vec2 hi, vec2 w) {
   vec2 a = smoothstep(lo - w, lo + w, p) * (1.0 - smoothstep(hi - w, hi + w, p));
   return a.x * a.y;
+}
+// derivative tangent frame (no tangent attribute needed); eyePos = -vViewPosition, N = view-space normal
+mat3 wTBN(vec3 eyePos, vec3 N, vec2 uv) {
+  vec3 q0 = dFdx(eyePos), q1 = dFdy(eyePos);
+  vec2 st0 = dFdx(uv), st1 = dFdy(uv);
+  vec3 q1perp = cross(q1, N), q0perp = cross(N, q0);
+  vec3 T = q1perp * st0.x + q0perp * st1.x;
+  vec3 B = q1perp * st0.y + q0perp * st1.y;
+  float det = max(dot(T, T), dot(B, B));
+  float sc = det == 0.0 ? 0.0 : inversesqrt(det);
+  return mat3(T * sc, B * sc, N);
+}
+// apply a GL-convention normal-map sample (0..1 rgb) with strength
+vec3 wNormalMap(vec3 N, vec3 eyePos, vec2 uv, vec3 nm, float strength) {
+  vec3 m = nm * 2.0 - 1.0;
+  m.xy *= strength;
+  return normalize(wTBN(eyePos, N, uv) * m);
 }
 float wBand(float x, float lo, float hi, float w) { return smoothstep(lo - w, lo + w, x) * (1.0 - smoothstep(hi - w, hi + w, x)); }
 // derivative bump (Mikkelsen) in view space
@@ -109,10 +129,10 @@ export function patch(mat, o) {
     if (o.vEnd) vEnd += o.vEnd;
     if (vEnd) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + vEnd);
 
-    let fp = GLSL_COMMON + (o.clouds ? CLOUD_PARS : '') +
+    // vWPos is declared before fragmentPars so helper functions passed in fragmentPars may use it
+    let fp = (o.world ? 'varying vec3 vWPos;\n' : '') + GLSL_COMMON + (o.clouds ? CLOUD_PARS : '') +
       (o.puddles ? 'uniform float uRain;\n' + (o.clouds ? '' : 'uniform float uTimeC;\n') : '') +
       SEASON_PARS + (o.fragmentPars || '') + '\n';
-    if (o.world) fp += 'varying vec3 vWPos;\n';
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + fp);
     if (o.clouds && o.world) {
       // cloud shadows dim only the direct (sun) light
@@ -168,3 +188,13 @@ export function puddleGLSL(tex = 'tMacro', strength = 1.0) {
   }
   `;
 }
+
+// building-base contact darkening for ground materials (needs world + uniforms from contactUniforms())
+export const CONTACT_PARS = 'uniform sampler2D tContact; uniform vec3 uContactXf; uniform float uContactOn;\n';
+export function contactUniforms() { return { tContact: WU.tContact, uContactXf: WU.uContactXf, uContactOn: WU.uContactOn }; }
+export const CONTACT_GLSL = `
+  if (uContactOn > 0.5) {
+    float cao_ = texture2D(tContact, (vWPos.xz - uContactXf.xy) * uContactXf.z).r;
+    diffuseColor.rgb *= 1.0 - 0.55 * cao_;
+  }
+`;

@@ -2,7 +2,8 @@
 // rails (ballast, sleepers, steel) and streams.
 import * as THREE from 'three';
 import { ChunkedBatches, Grid, hash2, segDist2, yieldFrame } from './util.js';
-import { patch, weatherGLSL, puddleGLSL } from './shaders.js';
+import { patch, weatherGLSL, puddleGLSL, CONTACT_GLSL, CONTACT_PARS, contactUniforms } from './shaders.js';
+import { photoArrayUniforms, photoArrayPars } from './photo.js';
 import { layerY } from './ground.js';
 
 export const CHUNK = 420;
@@ -18,11 +19,27 @@ function makeMaterials(ctx, tex) {
   const U = ctx.uniforms;
   const road = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   patch(road, {
-    key: 'world-road-v2', world: true, layerBias: true, clouds: true, puddles: true,
-    uniforms: { tAsphalt: { value: tex.asphalt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
-    fragmentPars: 'uniform sampler2D tAsphalt; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet;',
+    key: 'world-road-v4', world: true, layerBias: true, clouds: true, puddles: true,
+    uniforms: { tAsphalt: { value: tex.asphalt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, ...photoArrayUniforms(['asphalt'], 'C') },
+    fragmentPars: 'uniform sampler2D tAsphalt; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet;' + photoArrayPars(['asphalt'], 'C'),
     frag: {
-      color_fragment: { after: `vec4 as_ = texture2D(tAsphalt, vWPos.xz * 0.125); vec3 mc_ = texture2D(tMacro, vWPos.xz / 80.0).rgb; diffuseColor.rgb *= as_.rgb * (0.88 + 0.24 * mc_.g);
+      color_fragment: { after: `vec4 as_ = texture2D(tAsphalt, vWPos.xz * 0.125); vec3 mc_ = texture2D(tMacro, vWPos.xz / 80.0).rgb;
+        vec3 asc_ = as_.rgb;
+        float oil_ = 0.0;
+        if (uAsphaltOn > 0.5) {
+          // photo asphalt (aggregate), 2 scales on high; procedural patches/cracks/seal kept via luminance ratio
+          vec3 p1_ = phTC(PH_ASPHALT, vWPos.xz / 2.6).rgb;
+          if (uPHQ > 0.5) p1_ = mix(p1_, phTC(PH_ASPHALT, vWPos.xz / 11.3 + 0.41).rgb, 0.45);
+          asc_ = p1_ * 3.6 * clamp(as_.r / 0.26, 0.3, 1.45);
+        }
+        { // oil drips: dark soft spots in a sparse cell grid
+          vec2 oc_ = vWPos.xz / 4.0; vec2 oi_ = floor(oc_);
+          float oh_ = wHash12(oi_ + 9.3);
+          float od_ = length(fract(oc_) - 0.5 - (vec2(wHash12(oi_ + 3.1), wHash12(oi_ + 6.2)) - 0.5) * 0.5);
+          oil_ = step(oh_, 0.07) * (1.0 - smoothstep(0.04, 0.14, od_));
+          asc_ *= 1.0 - 0.35 * oil_;
+        }
+        diffuseColor.rgb *= asc_ * (0.88 + 0.24 * mc_.g);
         { // manhole covers (cast iron, procedural, ~1 per 31 m cell where it lands on a road)
           vec2 mcc_ = vWPos.xz / 31.0; vec2 mid_ = floor(mcc_);
           vec2 mp_ = (mid_ + 0.5 + (vec2(wHash12(mid_ + 1.1), wHash12(mid_ + 2.2)) - 0.5) * 0.7) * 31.0;
@@ -34,19 +51,22 @@ function makeMaterials(ctx, tex) {
             diffuseColor.rgb = mix(iron_, vec3(0.2, 0.19, 0.17), rim_) * (1.0 - smoothstep(0.38, 0.42, md_)) + diffuseColor.rgb * smoothstep(0.38, 0.42, md_);
           }
         } float rB_ = (as_.a - 1.0) * 0.006 * (1.0 - smoothstep(0.03, 0.15, length(fwidth(vWPos.xz)))) * (1.0 - 0.85 * uWet);` },
+      roughnessmap_fragment: { after: 'roughnessFactor = mix(roughnessFactor, 0.55, oil_);' },
       normal_fragment_maps: { after: 'normal = wBump(normal, rB_, -vViewPosition);' },
       lights_physical_fragment: { before: weatherGLSL(0.55, 0.4, 0.8) + puddleGLSL('tMacro', 1.0) },
     },
   });
   const path = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   patch(path, {
-    key: 'world-path-v2', world: true, layerBias: true, clouds: true, puddles: true,
-    uniforms: { tSide: { value: tex.sidewalk }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
+    key: 'world-path-v4', world: true, layerBias: true, clouds: true, puddles: true,
+    uniforms: { tSide: { value: tex.sidewalk }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, ...photoArrayUniforms(['concrete'], 'C'), ...contactUniforms() },
     vertexPars: 'varying vec2 vPUv;',
     vBegin: 'vPUv = uv;',
-    fragmentPars: 'uniform sampler2D tSide; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; varying vec2 vPUv;',
+    fragmentPars: 'uniform sampler2D tSide; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; varying vec2 vPUv;' + photoArrayPars(['concrete'], 'C') + CONTACT_PARS,
     frag: {
       color_fragment: { after: `vec4 sw_ = texture2D(tSide, vPUv / 1.5); vec3 mc_ = texture2D(tMacro, vWPos.xz / 70.0).rgb; diffuseColor.rgb *= sw_.rgb * (0.86 + 0.26 * mc_.b);
+        diffuseColor.rgb *= 0.93 + 0.12 * wHash12(floor(vPUv / 1.5) + 0.37); // slab-to-slab tone (pours)
+        if (uConcreteOn > 0.5) diffuseColor.rgb *= mix(vec3(1.0), phTC(PH_CONCRETE, vWPos.xz / 3.0).rgb / 0.48, 0.65) * 0.84;
         { // damp darker patches + gum specks + faint grime
           diffuseColor.rgb *= 1.0 - 0.09 * smoothstep(0.58, 0.8, texture2D(tMacro, vWPos.xz / 9.0).g);
           vec2 gg_ = vWPos.xz * 3.0; float gh_ = wHash12(floor(gg_));
@@ -54,7 +74,7 @@ function makeMaterials(ctx, tex) {
           diffuseColor.rgb *= 1.0 - 0.45 * gs_;
         } float pB_ = (sw_.a - 1.0) * 0.006;` },
       normal_fragment_maps: { after: 'normal = wBump(normal, pB_, -vViewPosition);' },
-      lights_physical_fragment: { before: weatherGLSL(0.85, 0.3, 0.6) + puddleGLSL('tMacro', 0.7) },
+      lights_physical_fragment: { before: CONTACT_GLSL + weatherGLSL(0.85, 0.3, 0.6) + puddleGLSL('tMacro', 0.7) },
     },
   });
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });

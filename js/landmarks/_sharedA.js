@@ -2,6 +2,7 @@
 // johnPurdue, boilermakerSpecial). Only those modules import this file.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PH, PHQ, PHA, PH_LAYER, loadPhotoTextures, photoArrayUniforms, photoArrayPars } from '../world/photo.js';
 
 export const PAL = {
   gold: 0xcfb991, goldDeep: 0xb08d4a, black: 0x121212, limestone: 0xe6dcc3,
@@ -698,3 +699,112 @@ export function plaqueTextures(key, w, h, lines, { stone = true } = {}) {
 }
 export const WARM_LIGHT = 0xffe3b0;     // warm white with a hint of gold (underwater lights, lit jets)
 export const GOLD_LIGHT = 0xffc65a;
+
+// ---------------------------------------------------------------- photo-scanned CC0 sets (js/world/photo.js)
+// Uses the world's shared sampler2DArray API (colour / normal / packed rah), so every photo material costs at
+// most 3 sampler units in total (1 on low/medium), whatever the set. Real-world size (m) of one repeat per set:
+const PHOTO_TILE = { brick: [2.05, 1.65], limestone: [3.3, 3.3], concrete: [3.0, 3.0], pavers: [1.8, 1.8], slate: [2.5, 2.5], gravel: [2.2, 2.2] };
+const _phReady = {};   // per set: { on: {value}, mean: {value: Vector3 linear} } — on flips once arrays are ready + mean measured
+let _phPoll = null;
+const _isBrowser = () => typeof window !== 'undefined' && typeof window.Image === 'function' && typeof document !== 'undefined' && 'naturalWidth' in new window.Image();
+function phState(set) {
+  if (!_phReady[set]) _phReady[set] = { on: { value: 0 }, mean: { value: new THREE.Vector3(0.4, 0.4, 0.4) }, done: false };
+  return _phReady[set];
+}
+/** Once the texture arrays are ready and a set loaded, measure its colour map's mean (linear) and enable it. */
+function startPhotoPoll() {
+  if (_phPoll || !_isBrowser()) return;
+  const t0 = performance.now();
+  _phPoll = setInterval(() => {
+    let pending = 0;
+    for (const [set, st] of Object.entries(_phReady)) {
+      if (st.done) continue;
+      const img = PHA.on[set]?.value > 0.5 && PH[set]?.c.value?.image;
+      if (!img) { pending++; continue; }
+      try {
+        const cv = document.createElement('canvas'); cv.width = cv.height = 16;
+        const g = cv.getContext('2d'); g.drawImage(img, 0, 0, 16, 16);
+        const d = g.getImageData(0, 0, 16, 16).data, acc = [0, 0, 0];
+        const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) acc[k] += lin(d[i + k]);
+        const n = d.length / 4;
+        st.mean.value.set(Math.max(0.02, acc[0] / n), Math.max(0.02, acc[1] / n), Math.max(0.02, acc[2] / n));
+      } catch (e) { st.mean.value.set(0.4, 0.4, 0.4); }
+      st.done = true; st.on.value = 1;
+    }
+    if (pending === 0 || performance.now() - t0 > 180000) { clearInterval(_phPoll); _phPoll = null; }
+  }, 400);
+}
+const PHOTO_GLSL = `
+uniform float uPhOn; uniform float uPhL;
+uniform vec3 uPhMean; uniform vec3 uPhTint; uniform vec2 uPhK; uniform vec4 uPhOpt;
+varying vec3 vPhW; varying vec3 vPhN;
+mat3 phTBN(vec3 eye, vec3 N, vec2 uv) {
+  vec3 q0 = dFdx(eye), q1 = dFdy(eye); vec2 st0 = dFdx(uv), st1 = dFdy(uv);
+  vec3 q1p = cross(q1, N), q0p = cross(N, q0);
+  vec3 T = q1p * st0.x + q0p * st1.x, B = q1p * st0.y + q0p * st1.y;
+  float det = max(dot(T, T), dot(B, B));
+  float s = det == 0.0 ? 0.0 : inversesqrt(det);
+  return mat3(T * s, B * s, N);
+}`;
+/**
+ * Swap a landmark material onto a photo-scanned set when it is loaded (procedural fallback otherwise).
+ * Mapping uses the geometry's real-scale UVs (vMapUv = metres / tile); colour is the photo re-normalised to
+ * `color` (linear albedo, keeps the photo's variation); on high also roughness/AO from the packed array and the
+ * photo normal (2 extra samples). Adds grade grime + faint vertical streaks on walls (both paths).
+ * opts: tile (m per uv unit of the geometry), color [r,g,b] linear, normal strength, grime, streak.
+ */
+export function addPhoto(m, ctx, set, { tile = 1, color = [0.4, 0.4, 0.4], normal = 0.8, grime = 1, streak = 1 } = {}) {
+  loadPhotoTextures(ctx);                       // sets PHQ for this session before the material compiles
+  const st = phState(set);
+  startPhotoPoll();
+  const hi = PHQ.value > 0.5;
+  const maps = hi ? 'CNR' : 'C';
+  const pt = PHOTO_TILE[set] || [2, 2];
+  const U = {
+    ...photoArrayUniforms([], maps),
+    uPhOn: st.on, uPhL: { value: PH_LAYER[set] ?? 0 }, uPhMean: st.mean,
+    uPhTint: { value: new THREE.Vector3(...color) }, uPhK: { value: new THREE.Vector2(tile / pt[0], tile / pt[1]) },
+    uPhOpt: { value: new THREE.Vector4(normal, grime, streak, 0) },
+  };
+  return addPatch(m, 'phB' + maps, (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPhW; varying vec3 vPhN;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvPhN = normalize(mat3(modelMatrix) * objectNormal);')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvPhW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + photoArrayPars([], maps) + PHOTO_GLSL)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      vec2 phUv = vec2(0.0); vec3 phRah = vec3(-1.0);
+      #ifdef USE_MAP
+      if (uPhOn > 0.5) {
+        phUv = vMapUv * uPhK;
+        diffuseColor.rgb = uPhTint * phTC(uPhL, phUv).rgb / uPhMean;
+        ${hi ? 'phRah = phTR(uPhL, phUv).rgb;' : ''}
+      }
+      #endif
+      {
+        float vert_ = smoothstep(0.3, 0.75, 1.0 - abs(normalize(vPhN).y));
+        float grime_ = 1.0 - 0.24 * uPhOpt.y * vert_ * (1.0 - smoothstep(0.0, 1.2, vPhW.y));
+        float sx_ = floor(vPhW.x * 2.7 + vPhW.z * 2.3);
+        float sk_ = step(0.72, fract(sin(sx_ * 91.7) * 43758.5453)) * (0.55 + 0.45 * sin(vPhW.y * 0.9 + sx_));
+        diffuseColor.rgb *= grime_ * (1.0 - 0.07 * uPhOpt.z * vert_ * sk_);
+      }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      if (phRah.x >= 0.0) { roughnessFactor = mix(0.55, 0.98, phRah.x); diffuseColor.rgb *= mix(1.0, phRah.y, 0.7); }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      #ifdef USE_MAP
+      if (uPhOn > 0.5) {
+        // photo replaces the procedural bump (its mortar/joints would not line up with the photo)
+        #ifndef FLAT_SHADED
+        vec3 nb_ = normalize(vNormal) * faceDirection;
+        #else
+        vec3 nb_ = normal;
+        #endif
+        ${hi ? `vec3 pm_ = phTN(uPhL, phUv).xyz * 2.0 - 1.0; pm_.xy *= uPhOpt.x;
+        normal = normalize(phTBN(-vViewPosition, nb_, phUv) * pm_);` : 'normal = nb_;'}
+      }
+      #endif`);
+  });
+}

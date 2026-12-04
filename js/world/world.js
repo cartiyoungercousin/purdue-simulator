@@ -13,6 +13,8 @@ import { buildSignals } from './signals.js';
 import { buildDetail } from './detail.js';
 import { initWorldUniforms, updateWorldUniforms } from './shaders.js';
 import { initSeasons } from './seasons.js';
+import { loadPhotoTextures } from './photo.js';
+import { buildContactAO } from './contact.js';
 import { Grid, LodRegistry, pointInPoly, segDist2, yieldFrame } from './util.js';
 
 const VEH = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'service', 'primary_link', 'secondary_link', 'tertiary_link', 'track']);
@@ -52,6 +54,7 @@ export async function buildWorld(ctx) {
   await yieldFrame();
   const tex = getTextures(ctx);
   initWorldUniforms(ctx, tex);
+  loadPhotoTextures(ctx);
   const seasons = initSeasons(ctx);
   ctx.progress(0.08, 'Surveying the ground');
   await yieldFrame();
@@ -82,6 +85,7 @@ export async function buildWorld(ctx) {
   const roads = await buildRoads(sub(0.2, 0.38), tex, root, lod, ground.materials);
   const bld = await buildBuildings(sub(0.38, 0.75), tex, root, lod);
 
+  buildContactAO(ctx.data, bld.footprints);
   // footprint lookup for placement exclusion
   const fpGrid = new Grid(60);
   for (const f of bld.footprints) fpGrid.addBox(f.bb[0], f.bb[1], f.bb[2], f.bb[3], f);
@@ -121,6 +125,7 @@ export async function buildWorld(ctx) {
       veg.update(dt, env);
       nature.update(dt, env);
       detailW.update(dt, env);
+      bld.update?.(dt, env);
       props.update(dt, env);
       life.update(dt, env);
       lodTimer += dt;

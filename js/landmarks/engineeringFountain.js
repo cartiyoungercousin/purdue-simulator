@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import {
   Merger, mat, concreteTex, noiseBump, paverTex, groundMat, polarRing, canvasTex, addPatch,
   curtainMat, createJets, makeNightList, addWeather, GOLD_LIGHT,
+  addPhoto,
 } from './_sharedA.js';
 
 // local frame: x = across (pairs / wings left-right as seen from the Mall), z = along the Mall axis, y up
@@ -169,8 +170,8 @@ export function build(ctx, lm) {
   PM.add('paver', polarRing(0.001, PLAZA_R, 72, 1.6, 0.03), null, 'keep');
   PM.add('band', polarRing(PLAZA_R - 0.35, PLAZA_R, 72, 1.0, 0.034), null, 'keep');
   PM.build({
-    paver: addWeather(groundMat(paverTex('brick'), { color: 0xf3d9b6 }), ctx, { wet: 0.45 }),
-    band: addWeather(groundMat(concreteTex(), { roughness: 0.8, polygonOffsetUnits: -6, color: 0xe6dccb }), ctx, { wet: 0.4 }),
+    paver: addPhoto(addWeather(groundMat(paverTex('brick'), { color: 0xf3d9b6 }), ctx, { wet: 0.45 }), ctx, 'pavers', { tile: 1.6, color: [0.5, 0.38, 0.25], grime: 0, streak: 0 }),
+    band: addPhoto(addWeather(groundMat(concreteTex(), { roughness: 0.8, polygonOffsetUnits: -6, color: 0xe6dccb }), ctx, { wet: 0.4 }), ctx, 'concrete', { tile: 1.0, color: [0.45, 0.41, 0.35], grime: 0, streak: 0 }),
   }, { group, noCast: ['paver', 'band'] });
 
   // ---------------- sculpture (near LOD)
@@ -241,6 +242,7 @@ export function build(ctx, lm) {
   // ---------------- materials
   const stoneParams = { map: concreteTex(), bumpMap: noiseBump('con'), bumpScale: 0.35, roughness: 0.82, color: 0xf3e9d6 };
   const stone = addWeather(new THREE.MeshStandardMaterial(stoneParams), ctx, { wet: 0.45 });
+  addPhoto(stone, ctx, 'concrete', { tile: CS, color: [0.5, 0.42, 0.31], normal: 0.6 });   // warm buff concrete, fine aggregate
   addPatch(stone, 'efWet2', (sh) => {   // splash-darkened stone near the jet
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vEfP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEfP = transformed;');

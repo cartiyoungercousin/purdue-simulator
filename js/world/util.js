@@ -271,3 +271,43 @@ export function cleanName(n) {
   if (m2) s = `${m2[2]} ${m2[1]} ${m2[3]}`;
   return code ? `${s} · ${code}` : s;
 }
+
+// Distance-culled instanced set (hi only): add() matrices up front, update() re-bins the visible ones.
+export class CullSet {
+  constructor(geo, mat, cap) {
+    this.geo = geo; this.mat = mat; this.cap = Math.max(1, cap); this.n = 0;
+    this.xs = new Float32Array(this.cap); this.zs = new Float32Array(this.cap);
+    this.mats = new Float32Array(this.cap * 16); this.cols = new Float32Array(this.cap * 3);
+  }
+  add(m4, color, x, z) {
+    if (this.n >= this.cap) return;
+    const i = this.n++;
+    m4.toArray(this.mats, i * 16);
+    this.cols[3 * i] = color.r; this.cols[3 * i + 1] = color.g; this.cols[3 * i + 2] = color.b;
+    this.xs[i] = x; this.zs[i] = z;
+  }
+  finalize(parent, cast = false) {
+    if (!this.n) return null;
+    const m = new THREE.InstancedMesh(this.geo, this.mat, this.n);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.n * 3), 3);
+    m.count = 0; m.frustumCulled = false; m.castShadow = cast; m.receiveShadow = true;
+    parent.add(m);
+    this.mesh = m;
+    return m;
+  }
+  update(px, pz, dist) {
+    if (!this.mesh) return;
+    const d2 = dist * dist, M = this.mesh.instanceMatrix.array, C = this.mesh.instanceColor.array;
+    let k = 0;
+    for (let i = 0; i < this.n; i++) {
+      const dx = this.xs[i] - px, dz = this.zs[i] - pz;
+      if (dx * dx + dz * dz > d2) continue;
+      for (let j = 0; j < 16; j++) M[k * 16 + j] = this.mats[i * 16 + j];
+      C[3 * k] = this.cols[3 * i]; C[3 * k + 1] = this.cols[3 * i + 1]; C[3 * k + 2] = this.cols[3 * i + 2];
+      k++;
+    }
+    this.mesh.count = k;
+    this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
+  }
+}

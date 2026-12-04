@@ -1,11 +1,13 @@
 // Procedural buildings: per-floor facade shader (brick / limestone / curtain wall / siding / parking ...),
 // cornices + parapets, pitched roofs for houses, rooftop clutter, colliders, labels.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   hash2, rng, signedArea, ccw, cw, cleanRing, centroid, pointInPoly, bbox, offsetRing, triangulate,
-  ChunkedBatches, cleanName, yieldFrame,
+  ChunkedBatches, cleanName, yieldFrame, CullSet,
 } from './util.js';
 import { patch, weatherGLSL } from './shaders.js';
+import { photoArrayUniforms, photoArrayPars } from './photo.js';
 
 export const CHUNK = 420;
 
@@ -33,20 +35,31 @@ function lin(hex, jitter = 0, r = Math.random) {
 }
 
 // ---------------------------------------------------------------- materials
+const ENV_SCENE_FALLBACK = { value: 0 }; // core sets ctx.uniforms.uEnvScene = 1 when a campus reflection probe is active
 function makeMaterials(ctx, tex) {
   const U = ctx.uniforms;
   const wall = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
   patch(wall, {
-    key: 'world-facade-v2', world: true, clouds: true,
-    uniforms: { tBrick: { value: tex.brick }, tStone: { value: tex.stone }, tConc: { value: tex.concrete }, tFine: { value: tex.fine }, tRoom: { value: tex.room }, tMacroF: { value: tex.macro }, uNight: U.uNight, uWet: U.uWet, uSnow: U.uSnow },
+    key: 'world-facade-v5', world: true, clouds: true,
+    uniforms: { tBrick: { value: tex.brick }, tStone: { value: tex.stone }, tConc: { value: tex.concrete }, tRoom: { value: tex.room }, tMacroF: { value: tex.macro }, uNight: U.uNight, uWet: U.uWet, uSnow: U.uSnow, uEnvScene: U.uEnvScene || ENV_SCENE_FALLBACK, ...photoArrayUniforms(['brick', 'limestone', 'concrete'], 'CNR') },
     vertexPars: 'attribute vec4 aFac; varying vec4 vFac; varying vec2 vFUv; varying vec3 vWN;',
     vBegin: 'vFac = aFac; vFUv = uv; vWN = normal;',
-    fragmentPars: 'uniform sampler2D tBrick; uniform sampler2D tStone; uniform sampler2D tConc; uniform sampler2D tFine; uniform sampler2D tRoom; uniform sampler2D tMacroF; varying vec3 vWN; uniform float uNight; uniform float uWet; uniform float uSnow; varying vec4 vFac; varying vec2 vFUv;',
+    fragmentPars: 'uniform sampler2D tBrick; uniform sampler2D tStone; uniform sampler2D tConc; uniform sampler2D tRoom; uniform sampler2D tMacroF; varying vec3 vWN; uniform float uNight; uniform float uWet; uniform float uSnow; uniform float uEnvScene; varying vec4 vFac; varying vec2 vFUv;' + photoArrayPars(['brick', 'limestone', 'concrete'], 'CNR'),
     frag: {
       color_fragment: { replace: FACADE_GLSL },
       roughnessmap_fragment: { after: 'roughnessFactor = fRough;' },
       metalnessmap_fragment: { after: 'metalnessFactor = fMetal;' },
-      normal_fragment_maps: { after: 'normal = wBump(normal, fBump, -vViewPosition);' },
+      normal_fragment_maps: { after: `
+        normal = wBump(normal, fBump, -vViewPosition);
+        if (uPHQ > 0.5 && far < 0.6) {
+          float ns_ = 0.0; vec2 nuv_ = fuv; vec3 nm_ = vec3(0.5, 0.5, 1.0);
+          if ((stoneM > 0.5 || wallKind == 1) && uLimestoneOn > 0.5) { nuv_ = sUv; nm_ = phTN(PH_LIMESTONE, sUv).rgb; ns_ = 0.75; }
+          else if (wallKind == 0 && uBrickOn > 0.5) { nuv_ = bUv; nm_ = phTN(PH_BRICK, bUv).rgb; ns_ = 1.0; }
+          else if (wallKind == 2 && uConcreteOn > 0.5) { nuv_ = cUv; nm_ = phTN(PH_CONCRETE, cUv).rgb; ns_ = 0.6; }
+          ns_ *= (1.0 - win) * (1.0 - far) * (1.0 - ivy);
+          if (ns_ > 0.01) normal = wNormalMap(normal, -vViewPosition, nuv_, nm_, ns_);
+        }
+      ` },
       emissivemap_fragment: { after: 'totalEmissiveRadiance += fEmit;' },
       lights_physical_fragment: { before: weatherGLSL(1.0, 0.22, 0.25) },
     },
@@ -54,23 +67,37 @@ function makeMaterials(ctx, tex) {
 
   const roof = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   patch(roof, {
-    key: 'world-roof-v2', world: true, clouds: true,
-    uniforms: { tRoof: { value: tex.roof }, tShingle: { value: tex.shingle }, tConc: { value: tex.concrete }, uWet: U.uWet, uSnow: U.uSnow },
+    key: 'world-roof-v4', world: true, clouds: true,
+    uniforms: { tRoof: { value: tex.roof }, tShingle: { value: tex.shingle }, tConc: { value: tex.concrete }, uWet: U.uWet, uSnow: U.uSnow, ...photoArrayUniforms(['gravel', 'slate', 'concrete', 'rooftile'], 'CN') },
     vertexPars: 'attribute float aRT; varying float vRT; varying vec2 vRUv;',
     vBegin: 'vRT = aRT; vRUv = uv;',
-    fragmentPars: 'uniform sampler2D tRoof; uniform sampler2D tShingle; uniform sampler2D tConc; uniform float uWet; uniform float uSnow; varying float vRT; varying vec2 vRUv;',
+    fragmentPars: 'uniform sampler2D tRoof; uniform sampler2D tShingle; uniform sampler2D tConc; uniform float uWet; uniform float uSnow; varying float vRT; varying vec2 vRUv;' + photoArrayPars(['gravel', 'slate', 'concrete', 'rooftile'], 'CN'),
     frag: {
       color_fragment: {
         after: `
         vec3 rt_;
         float rr_ = 0.85;
-        if (vRT < 0.5) { rt_ = texture2D(tRoof, vRUv * 0.25).rgb; }
-        else if (vRT < 1.5) { rt_ = texture2D(tShingle, vRUv * 0.5).rgb; rr_ = 0.78; }
-        else { rt_ = texture2D(tConc, vRUv * 0.25).rgb * 1.15; rr_ = 0.92; }
+        vec2 ruv_ = vRUv; float rn_ = 0.0; vec3 rnm_ = vec3(0.5, 0.5, 1.0);
+        float rh_ = fract(dot(vColor, vec3(13.1, 7.7, 3.3)) * 9.0); // per-building pick
+        // photo maps are used as luminance-normalised detail so the per-building vertex colour keeps the hue
+        if (vRT < 0.5) {
+          rt_ = texture2D(tRoof, vRUv * 0.25).rgb;
+          if (uGravelOn > 0.5 && rh_ < 0.55) { ruv_ = vRUv / 2.2; rt_ = phTC(PH_GRAVEL, ruv_).rgb * 6.0; rr_ = 0.95; rn_ = 0.8; if (uPHQ > 0.5) rnm_ = phTN(PH_GRAVEL, ruv_).rgb; }
+        } else if (vRT < 1.5) {
+          rt_ = texture2D(tShingle, vRUv * 0.5).rgb; rr_ = 0.78;
+          if (uSlateOn > 0.5) { ruv_ = vRUv / 2.5; rt_ = phTC(PH_SLATE, ruv_).rgb * 24.0; rr_ = 0.6; rn_ = 0.9; if (uPHQ > 0.5) rnm_ = phTN(PH_SLATE, ruv_).rgb; }
+        } else if (vRT < 2.5) {
+          rt_ = texture2D(tConc, vRUv * 0.25).rgb * 1.15; rr_ = 0.92;
+          if (uConcreteOn > 0.5) { ruv_ = vRUv / 3.0; rt_ = phTC(PH_CONCRETE, ruv_).rgb * 1.65; rn_ = 0.5; if (uPHQ > 0.5) rnm_ = phTN(PH_CONCRETE, ruv_).rgb; }
+        } else {
+          rt_ = texture2D(tShingle, vRUv * 0.5).rgb; rr_ = 0.72;
+          if (uRooftileOn > 0.5) { ruv_ = vRUv / vec2(3.0, 2.7); rt_ = phTC(PH_ROOFTILE, ruv_).rgb / vec3(0.275, 0.105, 0.056) * 0.85; rr_ = 0.65; rn_ = 1.0; if (uPHQ > 0.5) rnm_ = phTN(PH_ROOFTILE, ruv_).rgb; }
+        }
         diffuseColor.rgb *= rt_;
         `,
       },
       roughnessmap_fragment: { after: 'roughnessFactor = rr_;' },
+      normal_fragment_maps: { after: 'if (rn_ > 0.0 && uPHQ > 0.5) normal = wNormalMap(normal, -vViewPosition, ruv_, rnm_, rn_);' },
       lights_physical_fragment: { before: weatherGLSL(1.15, 0.3, 0.5) },
     },
   });
@@ -93,6 +120,23 @@ const FACADE_GLSL = /* glsl */`
   vec4 tB = texture2D(tBrick, fuv * 0.625);
   vec4 tS = texture2D(tStone, fuv * 0.3333);
   vec3 tC = texture2D(tConc, fuv * 0.25).rgb;
+  // ---- photo-scanned CC0 sets (swap in when loaded). Real scale: brick tile 2.05 x 1.65 m (24 courses, ~10 bricks)
+  vec2 bUv = fuv / vec2(2.05, 1.65);
+  vec2 sUv = fuv / 3.3;
+  vec2 cUv = fuv / 3.0;
+  float age = 0.65 + 0.7 * fract(seed * 7.77); // per-building weathering / batch age
+  if (uBrickOn > 0.5) {
+    vec3 pb_ = phTC(PH_BRICK, bUv).rgb;
+    if (uPHQ > 0.5) pb_ = mix(pb_, phTC(PH_BRICK, bUv * 0.31 + 0.37).rgb, 0.35 * smoothstep(0.35, 0.7, texture2D(tMacroF, fuv / 23.0).g));
+    tB = vec4(pb_, 1.0);
+  }
+  if (uLimestoneOn > 0.5) {
+    vec3 ps_ = phTC(PH_LIMESTONE, sUv).rgb;
+    float pl_ = dot(ps_, vec3(0.3, 0.59, 0.11));
+    tS = vec4(mix(vec3(pl_), ps_, 0.38) * vec3(1.05, 1.0, 0.88) * 1.04, 1.0); // travertine -> Indiana limestone cream
+  }
+  if (uConcreteOn > 0.5) tC = phTC(PH_CONCRETE, cUv).rgb * 0.85;
+  float phAO = 1.0, phR = -1.0;
 
   float fh = 3.9;
   vec4 wr = vec4(0.2, 0.3, 0.8, 0.86);
@@ -122,12 +166,22 @@ const FACADE_GLSL = /* glsl */`
   vec3 wallCol;
   float wallRough = 0.88;
   float bump = 0.0;
-  if (wallKind == 0) { wallCol = mix(tB.rgb, tB.rgb * tint * 1.32, tB.a); bump = (tB.a - 1.0) * 0.006; }
+  if (wallKind == 0) {
+    if (uBrickOn > 0.5) { wallCol = tB.rgb * mix(vec3(1.0), tint / vec3(0.356, 0.162, 0.098), 0.35) * 1.3; bump = 0.0; }
+    else { wallCol = mix(tB.rgb, tB.rgb * tint * 1.32, tB.a); bump = (tB.a - 1.0) * 0.006; }
+  }
   else if (wallKind == 1) { wallCol = tS.rgb * tint; bump = (tS.a - 1.0) * 0.004; wallRough = 0.8; }
   else if (wallKind == 2) { wallCol = tC * tint; wallRough = 0.92; }
   else if (wallKind == 3) { float s_ = fract(hy / 0.2); wallCol = tint * (0.8 + 0.2 * smoothstep(0.0, 0.85, s_)) * (0.93 + 0.07 * tC.r); bump = s_ * 0.012; wallRough = 0.7; }
-  else { wallCol = tint * texture2D(tFine, fuv * 0.5).r; wallRough = 0.42; }
+  else { wallCol = tint * (0.8 + 0.25 * tC.r); wallRough = 0.42; }
 
+  if (uPHQ > 0.5) {
+    vec3 rah_ = vec3(-1.0);
+    if (wallKind == 0 && uBrickOn > 0.5) rah_ = phTR(PH_BRICK, bUv).rgb;
+    else if (wallKind == 1 && uLimestoneOn > 0.5) rah_ = phTR(PH_LIMESTONE, sUv).rgb;
+    else if (wallKind == 2 && uConcreteOn > 0.5) rah_ = phTR(PH_CONCRETE, cUv).rgb;
+    if (rah_.x >= 0.0) { phAO = mix(1.0, rah_.y, 0.75); phR = rah_.x; wallCol *= phAO; wallRough = mix(0.7, 0.97, phR); }
+  }
   // --- window grid
   float nF = max(1.0, floor((H - parH) / fh + 0.2));
   float fc = hy / fh;
@@ -299,7 +353,8 @@ const FACADE_GLSL = /* glsl */`
     #else
       vec3 grd_ = vec3(0.32, 0.36, 0.3) * (1.0 - uNight * 0.9);
     #endif
-    envC = mix(envC, grd_, smoothstep(0.03, -0.14, Rw0.y));
+    // with a real campus reflection probe (uEnvScene = 1) the env already holds buildings/trees below the horizon
+    envC = mix(envC, grd_, smoothstep(0.03, -0.14, Rw0.y) * (1.0 - 0.9 * uEnvScene));
     vec3 gTint = modern > 0.5 ? vec3(0.74, 0.86, 0.97) : vec3(0.9, 0.92, 0.9) * (0.88 + 0.1 * r3);
     gTint *= 0.95 + 0.1 * vec3(r2, r1, r3);
     float gStr = mix(1.0, 1.25, modern) * (1.0 + 0.3 * uWet) * (1.0 - blind * 0.65);
@@ -324,6 +379,16 @@ const FACADE_GLSL = /* glsl */`
   // weathering: vertical streaks + ground splash
   float streak = texture2D(tConc, vec2(fuv.x * 0.07, fuv.y * 0.006)).r;
   col *= (0.86 + 0.18 * streak) * (0.8 + 0.2 * smoothstep(0.0, 0.7, hy));
+  {
+    // contact grime at grade, shadow line under the cornice, rain streaks under sills and copings
+    float stk_ = texture2D(tMacroF, vec2(fuv.x * 0.23, fuv.y * 0.011)).r;
+    float grime_ = 1.0 - (1.0 - smoothstep(0.0, 1.5, hy)) * 0.32 * age;
+    float under_ = (sti == 0 || sti == 1 || sti == 5 || sti == 10) ? wBand(hy, H - 1.08, H - 0.76, bw) * 0.22 : 0.0;
+    float sillX_ = wBox(vec2(bx, 0.5), vec2(wr.x + 0.04, 0.0), vec2(wr.z - 0.04, 1.0), cw);
+    float sill_ = okW * sillX_ * step(fy, wr.y) * smoothstep(wr.y - 0.45, wr.y - 0.02, fy) * smoothstep(0.35, 0.75, stk_) * 0.2 * (1.0 - far);
+    float cop_ = smoothstep(H - 3.2, H - 0.9, hy) * step(hy, H - 0.75) * smoothstep(0.45, 0.8, stk_) * 0.16;
+    col *= grime_ * (1.0 - under_) * (1.0 - (sill_ + cop_) * age * (1.0 - glass));
+  }
 
   // --- ivy on a few older brick buildings: grows up from the base in patches; December = red-brown + some evergreen
   float ivy = 0.0, leafy = 0.0;
@@ -467,7 +532,7 @@ function addSlope(B, r0, r1, y0, y1, col) {
     const sl = Math.hypot(ux, uy, uz);
     const UV = [[0, 0], [L, 0], [L, sl], [0, sl]];
     const o = B.n;
-    for (let k = 0; k < 4; k++) B.vert(P[k][0], P[k][1], P[k][2], nx, ny, nz, UV[k][0], UV[k][1], col, { aRT: [1] });
+    for (let k = 0; k < 4; k++) B.vert(P[k][0], P[k][1], P[k][2], nx, ny, nz, UV[k][0], UV[k][1], col, { aRT: [3] });
     if (!flip) { B.tri(o, o + 1, o + 2); B.tri(o, o + 2, o + 3); } else { B.tri(o, o + 2, o + 1); B.tri(o, o + 3, o + 2); }
   }
 }
@@ -561,6 +626,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
   const wallBatches = new ChunkedBatches(CHUNK, { aFac: 4 });
   const roofBatches = new ChunkedBatches(CHUNK, { aRT: 1 });
   const hvac = []; // [x, z, y, w, d, h, rot, r, g, b]
+  const roofProps = []; // [type, x, z, y, rot, scale]
   const footprints = []; // for vegetation/props exclusion
   const list = data.buildings;
   const TRIM_TINT = [1, 1, 1];
@@ -705,6 +771,25 @@ export async function buildBuildings(ctx, tex, parent, lod) {
         else if (sameEnd && gabled) tri(P, Q, Ra);
         else { tri(P, Q, Rb); tri(P, Rb, Ra); }
       }
+      // ridge cap: shallow inverted-V strip along the ridge
+      if (r1 - r0 > 0.2) {
+        const e0 = gabled ? r0 - ov : r0, e1 = gabled ? r1 + ov : r1;
+        const A0 = ridgeAt(e0), A1 = ridgeAt(e1);
+        const capC = roofCol.map((v) => v * 0.78);
+        for (const sd of [1, -1]) {
+          const ox = vx * 0.2 * sd, oz = vz * 0.2 * sd;
+          const P = [[A0[0], top + 0.07, A0[1]], [A1[0], top + 0.07, A1[1]], [A1[0] + ox, top - 0.05, A1[1] + oz], [A0[0] + ox, top - 0.05, A0[1] + oz]];
+          let nx = ox * 0.12, ny = 0.2 * 0.2, nz = oz * 0.12;
+          const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+          const o = RB.n;
+          for (let k = 0; k < 4; k++) RB.vert(P[k][0], P[k][1], P[k][2], nx, ny, nz, k === 1 || k === 2 ? e1 - e0 : 0, k >= 2 ? 0.2 : 0, capC, { aRT: [1] });
+          // winding: want normal with +y
+          const ux = P[1][0] - P[0][0], uz = P[1][2] - P[0][2], wx = P[3][0] - P[0][0], wy = P[3][1] - P[0][1], wz = P[3][2] - P[0][2];
+          const cy = uz * wx - ux * wz;
+          if (cy > 0) { RB.tri(o, o + 1, o + 2); RB.tri(o, o + 2, o + 3); } else { RB.tri(o, o + 2, o + 1); RB.tri(o, o + 3, o + 2); }
+          void wy;
+        }
+      }
       // fascia/soffit underside is covered by DoubleSide roof material
       continue;
     }
@@ -748,7 +833,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
         addSlope(RB, out, inner, y0, y1, tc);
         inners.push(inner);
       }
-      addFlat(RB, inners[0], inners.slice(1), y1, true, tc, { aRT: [1] });
+      addFlat(RB, inners[0], inners.slice(1), y1, true, tc, { aRT: [3] });
     }
 
     if (parapet) {
@@ -805,6 +890,25 @@ export async function buildBuildings(ctx, tex, parent, lod) {
         hvac.push(px, pz, roofY, w, d, hh, rot + (r() < 0.2 ? Math.PI / 2 : 0), c[0], c[1], c[2]);
         placed++;
       }
+      // vents, exhaust stacks, skylights, antennas scaled to roof area
+      const spot = (rad) => {
+        for (let t = 0; t < 8; t++) {
+          const px = x0 + r() * (x1 - x0), pz = z0 + r() * (z1 - z0);
+          if (!pointInPoly(px, pz, ring, holes)) continue;
+          let ok = true;
+          for (let a = 0; a < 4 && ok; a++) { const an = (a / 4) * Math.PI * 2 + 0.4; if (!pointInPoly(px + Math.cos(an) * rad, pz + Math.sin(an) * rad, ring, holes)) ok = false; }
+          if (ok) return [px, pz];
+        }
+        return null;
+      };
+      const nV = Math.min(detail === 'high' ? 10 : 4, Math.floor(area / 180));
+      for (let k = 0; k < nV; k++) { const p2 = spot(1.2); if (p2) roofProps.push(0, p2[0], p2[1], roofY, r() * 6.28, 0.8 + r() * 0.5); }
+      if (area > 700) for (let k = 0; k < 1 + Math.floor(r() * 3); k++) { const p2 = spot(1.5); if (p2) roofProps.push(1, p2[0], p2[1], roofY, 0, 0.8 + r() * 0.8); }
+      if (area > 1200 && r() < 0.6) {
+        const p2 = spot(5);
+        if (p2) { const nS = 2 + Math.floor(r() * 4); for (let k = 0; k < nS; k++) roofProps.push(2, p2[0] + Math.cos(rot) * (k - nS / 2) * 2.4, p2[1] + Math.sin(rot) * (k - nS / 2) * 2.4, roofY, rot, 1); }
+      }
+      if (area > 2200 && r() < 0.25) { const p2 = spot(2); if (p2) roofProps.push(3, p2[0], p2[1], roofY, r() * 6.28, 0.8 + r() * 0.6); }
     }
   }
 
@@ -838,6 +942,30 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     parent.add(im);
   }
 
+  // ---- rooftop props (distance culled: vents, exhaust stacks, skylights, antennas)
+  const propSets = [];
+  if (roofProps.length) {
+    const col = (g, c) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[3 * i] = c[0]; a[3 * i + 1] = c[1]; a[3 * i + 2] = c[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+    const cyl = (r0, r1, h, sg, y, c) => { const g = new THREE.CylinderGeometry(r1, r0, h, sg); g.translate(0, y + h / 2, 0); return col(g, c); };
+    const bx = (w, h, d, x, y, z, c) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return col(g, c); };
+    const G = lin('#9a9c9e'), DK = lin('#3d3f42'), GL = lin('#2b3a48');
+    const vent = mergeGeometries([cyl(0.16, 0.16, 0.45, 8, 0, G), cyl(0.3, 0.06, 0.2, 8, 0.45, G)]);
+    const stack = mergeGeometries([cyl(0.24, 0.2, 2.6, 8, 0, DK), cyl(0.28, 0.28, 0.12, 8, 2.6, lin('#2a2b2d'))]);
+    const sky = mergeGeometries([bx(1.7, 0.3, 1.3, 0, 0.15, 0, lin('#b7b8b4')), (() => { const g = new THREE.CylinderGeometry(0.62, 0.62, 1.5, 4, 1); g.rotateY(Math.PI / 4); g.scale(1, 0.25, 0.72); g.rotateZ(Math.PI / 2); g.translate(0, 0.42, 0); return col(g, GL); })()]);
+    const ant = mergeGeometries([bx(0.06, 4.2, 0.06, 0, 2.1, 0, DK), bx(0.9, 0.04, 0.04, 0, 3.6, 0, DK), bx(0.6, 0.04, 0.04, 0, 3.1, 0, DK), cyl(0.12, 0.12, 0.25, 6, 0, DK)]);
+    const geos = [vent, stack, sky, ant];
+    const counts = [0, 0, 0, 0];
+    for (let i = 0; i < roofProps.length; i += 6) counts[roofProps[i]]++;
+    const sets = geos.map((g, k) => { g.computeBoundingSphere(); return new CullSet(g, mats.hvac, counts[k]); });
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), yA = new THREE.Vector3(0, 1, 0), wc = new THREE.Color(1, 1, 1);
+    for (let i = 0; i < roofProps.length; i += 6) {
+      const k = roofProps[i];
+      p.set(roofProps[i + 1], roofProps[i + 3], roofProps[i + 2]); q.setFromAxisAngle(yA, -roofProps[i + 4]); sc.setScalar(roofProps[i + 5]);
+      sets[k].add(m.compose(p, q, sc), wc, roofProps[i + 1], roofProps[i + 2]);
+    }
+    for (const st of sets) { st.finalize(parent, detail === 'high'); propSets.push(st); }
+  }
+
   // ---- labels (all named buildings, including landmarks), merged by name
   const byName = new Map();
   for (const b of list) {
@@ -855,5 +983,16 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     ctx.labels.add({ name: e.name, x, z, r: Math.max(25, rad + 15) });
   }
 
-  return { meshes, footprints, materials: mats };
+  let plx = Infinity, plz = Infinity;
+  const propD = detail === 'high' ? 380 : 220;
+  return {
+    meshes, footprints, materials: mats,
+    update(dt, env) {
+      const pp = env.player; if (!pp) return;
+      const mv = (pp.x - plx) ** 2 + (pp.z - plz) ** 2;
+      if (mv < 400) return;
+      plx = pp.x; plz = pp.z;
+      for (const st of propSets) st.update(pp.x, pp.z, propD);
+    },
+  };
 }

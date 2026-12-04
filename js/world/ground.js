@@ -1,7 +1,9 @@
 // Ground: base lawn plane + landuse areas (grass, woods, sports, water, parking with stall lines, plazas).
 import * as THREE from 'three';
 import { ccw, cw, cleanRing, triangulate, ChunkedBatches, Batch, hash2, yieldFrame } from './util.js';
-import { patch, weatherGLSL, puddleGLSL, WU } from './shaders.js';
+import { patch, weatherGLSL, puddleGLSL, WU, CONTACT_GLSL, CONTACT_PARS, contactUniforms } from './shaders.js';
+import { photoArrayUniforms, photoArrayPars } from './photo.js';
+import { lawnShading } from './veg_lawn.js';
 
 // Real height (m) per draw layer. Depth bias (aLayer) + polygonOffset are backups; these offsets are what
 // keeps grazing views clean. Paths/roads/paint stay <= ~9 cm so feet at y=0 don't visibly sink.
@@ -24,26 +26,8 @@ const TERRAIN_GLSL = /* glsl */`
   vec3 c;
   float pEdge = 0.0;
   if (vT < 0.5 || vT > 3.5) {
-    vec3 g1 = texture2D(tGrass, wp * 0.25).rgb;
-    vec3 g2 = texture2D(tGrass, wp * 0.0613 + 0.37).rgb;
-    c = mix(g1, g2, 0.35);
-    c *= mix(vec3(0.74, 0.8, 0.74), vec3(1.16, 1.1, 0.94), smoothstep(0.2, 0.8, mac.r));
-    c *= 0.9 + 0.2 * mac2.r;
-    c = mix(c, c * vec3(1.2, 1.06, 0.78), smoothstep(0.55, 0.8, mac2.g) * 0.45);
-    // mowing stripes (alternating 4.5 m passes), anti-aliased and faded with distance
-    {
-      float sp_ = dot(wp, vec2(0.8, 0.6)) / 9.0;
-      float fw_ = fwidth(sp_);
-      float st_ = smoothstep(0.5 - fw_, 0.5 + fw_, fract(sp_)) * (1.0 - smoothstep(0.08, 0.3, fw_));
-      c *= mix(1.0, mix(0.93, 1.07, st_ ), vT < 0.5 ? 1.0 : 0.0) * mix(1.0, 1.0 - 0.04 * uSeasonV.w, 1.0);
-    }
-    {
-      float lum_ = dot(c, vec3(0.3, 0.59, 0.11));
-      vec3 straw_ = vec3(lum_) * vec3(1.34, 1.12, 0.6);
-      c = mix(c, mix(c * vec3(1.06, 0.93, 0.72), straw_, 0.6), uSeasonV.w * 0.72);
-      c *= mix(vec3(1.0), vec3(1.05, 1.12, 0.9), uSeasonV.z);
-      c = mix(c, c * vec3(1.35, 0.86, 0.55), uLitter * smoothstep(0.55, 0.78, mac2.r) * 0.5 * (1.0 - uSeasonV.z));
-    }
+    // lawn albedo, mowing stripes and seasonal lawn tones come from the vegetation module (veg_lawn.js)
+    c = vegLawn(wp, vT < 0.5 ? 1.0 : 0.0);
     // ground-detail mask: darker/worn strips along path edges, desire lines, bare patches, clover, litter drifts
     if (uGMaskOn > 0.5) {
       vec2 gm_ = texture2D(tGMask, (wp - uGMaskXf.xy) * uGMaskXf.z).rg;
@@ -69,12 +53,12 @@ const TERRAIN_GLSL = /* glsl */`
   } else if (vT < 1.5) {
     c = texture2D(tDirt, wp * 0.33).rgb * (0.88 + 0.24 * mac.r);
   } else if (vT < 2.5) {
-    vec3 g1 = texture2D(tGrass, wp * 0.25).rgb;
+    vec3 g1 = vegLawn(wp, 0.0) * 1.15;
     float sw_ = fwidth(wp.x / 10.0);
     float st_ = smoothstep(0.5 - sw_, 0.5 + sw_, fract(wp.x / 10.0));
     c = g1 * mix(0.86, 1.1, st_) * vec3(0.92, 1.12, 0.86);
   } else {
-    c = vec3(texture2D(tFine, wp * 0.5).r);
+    c = vec3(0.8 + 0.2 * texture2D(tDirt, wp * 0.5).r);
     tRough = 0.82;
   }
   c *= vColor;
@@ -120,19 +104,20 @@ const WATER_N = /* glsl */`
 `;
 
 export function makeGroundMaterials(ctx, tex) {
+  const L = lawnShading(ctx);
   const U = ctx.uniforms;
   const terrain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   patch(terrain, {
-    key: 'world-terrain-v4', world: true, layerBias: true, clouds: true, season: true,
-    uniforms: { tGrass: { value: tex.grass }, tDirt: { value: tex.dirt }, tFine: { value: tex.fine }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, tGMask: WU.tGMask, uGMaskXf: WU.uGMaskXf, uGMaskOn: WU.uGMaskOn },
+    key: 'world-terrain-v7', world: true, layerBias: true, clouds: true, season: true,
+    uniforms: { tDirt: { value: tex.dirt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, tGMask: WU.tGMask, uGMaskXf: WU.uGMaskXf, uGMaskOn: WU.uGMaskOn, ...contactUniforms(), ...L.uniforms },
     vertexPars: 'attribute float aT; varying float vT;',
     vBegin: 'vT = aT;',
-    fragmentPars: 'uniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tFine; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; uniform sampler2D tGMask; uniform vec3 uGMaskXf; uniform float uGMaskOn; varying float vT;',
+    fragmentPars: 'uniform sampler2D tDirt; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; uniform sampler2D tGMask; uniform vec3 uGMaskXf; uniform float uGMaskOn; varying float vT;' + CONTACT_PARS + L.glslPars,
     frag: {
       color_fragment: { replace: TERRAIN_GLSL },
       roughnessmap_fragment: { after: 'roughnessFactor = tRough;' },
       lights_physical_fragment: {
-        before: `
+        before: CONTACT_GLSL + `
         {
           float sn_ = clamp(uSnow * 1.6 - mac2.b * 0.6 + pEdge * uSnow * 0.5, 0.0, 1.0); // plowed drifts along path edges
           diffuseColor.rgb *= 1.0 - uWet * 0.28 * (1.0 - sn_);
@@ -144,30 +129,35 @@ export function makeGroundMaterials(ctx, tex) {
 
   const parking = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
   patch(parking, {
-    key: 'world-parking-v2', world: true, layerBias: true, clouds: true, puddles: true,
-    uniforms: { tAsphalt: { value: tex.asphalt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
+    key: 'world-parking-v3', world: true, layerBias: true, clouds: true, puddles: true,
+    uniforms: { tAsphalt: { value: tex.asphalt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, ...contactUniforms() },
     vertexPars: 'varying vec2 vLotUv;',
     vBegin: 'vLotUv = uv;',
-    fragmentPars: 'uniform sampler2D tAsphalt; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; varying vec2 vLotUv;',
+    fragmentPars: 'uniform sampler2D tAsphalt; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet; varying vec2 vLotUv;' + CONTACT_PARS,
     frag: {
       color_fragment: { replace: PARKING_GLSL },
-      lights_physical_fragment: { before: weatherGLSL(0.8, 0.35, 0.75) + puddleGLSL('tMacro', 1.0) },
+      lights_physical_fragment: { before: CONTACT_GLSL + weatherGLSL(0.8, 0.35, 0.75) + puddleGLSL('tMacro', 1.0) },
     },
   });
 
   const plaza = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   patch(plaza, {
-    key: 'world-plaza-v2', world: true, layerBias: true, clouds: true, puddles: true,
-    uniforms: { tPavers: { value: tex.pavers }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet },
-    fragmentPars: 'uniform sampler2D tPavers; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet;',
+    key: 'world-plaza-v4', world: true, layerBias: true, clouds: true, puddles: true,
+    uniforms: { tPavers: { value: tex.pavers }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, ...photoArrayUniforms(['pavers'], 'CN'), ...contactUniforms() },
+    fragmentPars: 'uniform sampler2D tPavers; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet;' + photoArrayPars(['pavers'], 'CN') + CONTACT_PARS,
     frag: {
-      color_fragment: { after: 'vec4 pv_ = texture2D(tPavers, vWPos.xz * 0.5); diffuseColor.rgb *= pv_.rgb; float pB_ = (pv_.a - 1.0) * 0.01;' },
-      normal_fragment_maps: { after: 'normal = wBump(normal, pB_, -vViewPosition);' },
-      lights_physical_fragment: { before: weatherGLSL(0.9, 0.3, 0.7) + puddleGLSL('tMacro', 0.8) },
+      color_fragment: { after: `
+        vec4 pv_ = texture2D(tPavers, vWPos.xz * 0.5); float pB_ = (pv_.a - 1.0) * 0.01;
+        vec2 puv_ = vWPos.xz / 1.8;
+        if (uPaversOn > 0.5) { pv_.rgb = phTC(PH_PAVERS, puv_).rgb * vec3(1.04, 1.0, 0.93); pB_ = 0.0; }
+        diffuseColor.rgb *= pv_.rgb * (0.9 + 0.2 * texture2D(tMacro, vWPos.xz / 40.0).r);
+      ` },
+      normal_fragment_maps: { after: 'normal = wBump(normal, pB_, -vViewPosition); if (uPaversOn > 0.5 && uPHQ > 0.5) normal = wNormalMap(normal, -vViewPosition, puv_, phTN(PH_PAVERS, puv_).rgb, 0.9);' },
+      lights_physical_fragment: { before: CONTACT_GLSL + weatherGLSL(0.9, 0.3, 0.7) + puddleGLSL('tMacro', 0.8) },
     },
   });
 
-  const water = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.07, metalness: 0.0, envMapIntensity: 0.7 });
+  const water = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.07, metalness: 0.0, envMapIntensity: 1.0 });
   patch(water, {
     key: 'world-water-v2', world: true, layerBias: true, clouds: true,
     uniforms: { uTime: U.uTime },

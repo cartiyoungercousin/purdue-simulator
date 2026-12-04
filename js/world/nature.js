@@ -4,6 +4,9 @@ import { rng, hash1, hash2 } from './util.js';
 import { patch, WU } from './shaders.js';
 import { InstanceSet } from './vegetation.js';
 import { layerY } from './ground.js';
+import { VT, initVegTextures } from './veg_textures.js';
+import { LAWN_GLSL_VERT } from './veg_lawn.js';
+import { VEG_RE } from './veg_shaders.js';
 
 // ---------------------------------------------------------------- grass density mask (R8, ~1.35 m/px)
 const MASK_DENSITY = { grass: 255, park: 255, wood: 120, lot: 150, pitch: 190, parking: 0, plaza: 0, water: 0, pool: 0, fountain: 0, sand: 0, dirt: 30, court: 0, track: 0 };
@@ -119,6 +122,50 @@ function buildMask(data, footprints) {
     if (hash1(i * 7 + 3) > 0.14) continue;
     stamp(T[i], T[i + 1], T[i], T[i + 1], 2.0, 170);
   }
+  // ---- leaf-litter drift mask (separate R8): trunks, building bases (hedges/beds), path edges
+  const dr = new Uint8Array(N * N);
+  const stampD = (ax, az, bx, bz, r, v) => {
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - x0) * k)), i1 = Math.min(N - 1, Math.ceil((Math.max(ax, bx) + r - x0) * k));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - z0) * k)), j1 = Math.min(N - 1, Math.ceil((Math.max(az, bz) + r - z0) * k));
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    for (let j = j0; j <= j1; j++) {
+      const z = z0 + (j + 0.5) / k;
+      for (let i = i0; i <= i1; i++) {
+        const idx = j * N + i;
+        const x = x0 + (i + 0.5) / k;
+        let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+        if (d >= r) continue;
+        const val = v * (1 - (d / r) ** 2);
+        if (val > dr[idx]) dr[idx] = val;
+      }
+    }
+  };
+  for (let i = 0; i < T.length; i += 2) stampD(T[i], T[i + 1], T[i], T[i + 1], 2.4 + hash1(i * 13 + 1) * 1.8, 150 + hash1(i * 5) * 105);
+  for (const f of footprints) {
+    const p = f.p, n = p.length / 2;
+    if (n > 400) continue;
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; stampD(p[2 * i], p[2 * i + 1], p[2 * j], p[2 * j + 1], 2.6, 200); }
+  }
+  for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
+    const idx = j * N + i;
+    if (!m[idx]) { dr[idx] = 0; continue; }
+    if (!m[idx - 1] || !m[idx + 1] || !m[idx - N] || !m[idx + N]) dr[idx] = Math.max(dr[idx], 170);
+  }
+  { // soften: two separable box passes
+    const tmp = new Uint8Array(N * N);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let j = 0; j < N; j++) for (let i = 1; i < N - 1; i++) { const o = j * N + i; tmp[o] = (dr[o - 1] + dr[o] + dr[o + 1]) / 3; }
+      for (let j = 1; j < N - 1; j++) for (let i = 0; i < N; i++) { const o = j * N + i; dr[o] = (tmp[o - N] + tmp[o] + tmp[o + N]) / 3; }
+    }
+  }
+  const dt = new THREE.DataTexture(dr, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+  dt.magFilter = THREE.LinearFilter; dt.minFilter = THREE.LinearFilter; dt.generateMipmaps = false;
+  dt.needsUpdate = true;
+  VT.tDrift.value = dt;
+  VT.uDriftXf.value.set(x0, z0, 1 / size);
+  VT.uDriftOn.value = 1;
+
   const rg = new Uint8Array(N * N * 2);
   for (let i = 0; i < N * N; i++) { rg[2 * i] = m[i]; rg[2 * i + 1] = wn[i]; }
   const t = new THREE.DataTexture(rg, N, N, THREE.RGFormat, THREE.UnsignedByteType);
@@ -169,20 +216,22 @@ function buildGrass(ctx, parent, mask, tex) {
   }
   geo.setAttribute('iOff', new THREE.InstancedBufferAttribute(off, 3));
   const uCenter = { value: new THREE.Vector2() };
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  initVegTextures(ctx);
   patch(mat, {
-    key: 'world-grass-v2', world: true, clouds: true, season: true,
+    key: 'veg-grass-v3', world: true, clouds: true, season: true,
     uniforms: {
       uTime: ctx.uniforms.uTime, uSnow: ctx.uniforms.uSnow, uCenter, uS: { value: S }, uR: { value: R },
       tMask: { value: mask.tex }, uMaskXf: { value: new THREE.Vector3(mask.x0, mask.z0, 1 / mask.size) },
-      tMacroG: { value: tex.macro }, uGY: { value: layerY(3) },
+      uGY: { value: layerY(3) }, tVegLawn: VT.tLawnC,
     },
     vertexPars: `uniform float uTime; uniform float uSnow; uniform vec2 uCenter; uniform float uS; uniform float uR;
-      uniform sampler2D tMask; uniform vec3 uMaskXf; uniform sampler2D tMacroG; uniform float uGY; attribute vec3 iOff;
-      varying float vTip;`,
+      uniform sampler2D tMask; uniform vec3 uMaskXf; uniform float uGY; attribute vec3 iOff;
+      varying float vTip; varying float vFadeG;` + LAWN_GLSL_VERT,
     vBegin: `
       transformed = p_ + vec3(wxz_.x, uGY, wxz_.y);
       vTip = py_;
+      vFadeG = fade_;
     `,
     vert: {
       color_vertex: {
@@ -191,36 +240,39 @@ function buildGrass(ctx, parent, mask, tex) {
       vec2 wxz_ = org_ + mod(iOff.xy - org_, uS);
       float dens_ = texture2D(tMask, (wxz_ - uMaskXf.xy) * uMaskXf.z).r;
       float dist_ = length(wxz_ - uCenter);
-      float fade_ = 1.0 - smoothstep(uR * 0.6, uR, dist_);
-      float keep_ = step(iOff.z, dens_ * 0.98 * (1.0 - 0.55 * smoothstep(uR * 0.3, uR, dist_))) * fade_;
+      float fade_ = 1.0 - smoothstep(uR * 0.45, uR * 0.97, dist_);
+      float keep_ = step(iOff.z, dens_ * 0.98) * step(0.001, fade_);
       float rnd_ = fract(iOff.z * 91.7);
-      float hgt_ = (0.09 + 0.12 * fract(iOff.z * 13.1)) * keep_ * (1.0 - 0.8 * uSnow) * (1.0 - 0.4 * uSeasonV.w);
+      // blades shrink smoothly into a ground of the same colour (no ring)
+      float hgt_ = (0.08 + 0.12 * fract(iOff.z * 13.1)) * keep_ * (0.15 + 0.85 * fade_) * (1.0 - 0.8 * uSnow) * (1.0 - 0.45 * uSeasonV.w);
       float ang_ = iOff.z * 37.0;
       float ca_ = cos(ang_), sa_ = sin(ang_);
-      float sc_ = (0.8 + 0.5 * rnd_) * keep_;
+      float sc_ = (0.8 + 0.5 * rnd_) * keep_ * (0.5 + 0.5 * fade_);
       vec3 p_ = vec3(position.x * sc_, position.y * hgt_, position.z * sc_);
       p_.xz = vec2(ca_ * p_.x - sa_ * p_.z, sa_ * p_.x + ca_ * p_.z);
       float py_ = position.y;
       float wv_ = sin(uTime * 1.9 + wxz_.x * 0.35 + wxz_.y * 0.21) + 0.5 * sin(uTime * 3.7 + wxz_.x * 1.3);
       p_.x += wv_ * 0.045 * py_ * py_ * keep_ * (1.0 - uSnow);
       p_.z += cos(uTime * 1.5 + wxz_.y * 0.3) * 0.03 * py_ * py_ * keep_ * (1.0 - uSnow);
-          vec3 mc_ = texture2D(tMacroG, wxz_ / 260.0).rgb;
-          vec3 gc_ = mix(vec3(0.045, 0.07, 0.02), vec3(0.085, 0.115, 0.03), rnd_);
-          gc_ *= mix(0.75, 1.15, mc_.r);
-          gc_ = mix(gc_, gc_ * vec3(1.6, 1.25, 0.8), smoothstep(0.55, 0.8, texture2D(tMacroG, wxz_ / 61.0).g) * 0.6);
-          vColor = color * gc_ * 1.9;
-          float fl_ = fract(iOff.z * 517.3);
-          if (fl_ < 0.035 && position.y > 0.6) vColor = fl_ < 0.012 ? vec3(0.9, 0.88, 0.8) : (fl_ < 0.024 ? vec3(0.85, 0.7, 0.12) : vec3(0.55, 0.3, 0.6));
-          else if (fl_ < 0.09) vColor *= vec3(0.75, 1.05, 0.8); // clover tone
-          vColor = mix(vColor, vec3(dot(vColor, vec3(0.3, 0.59, 0.11))) * vec3(1.4, 1.15, 0.6), uSeasonV.w * 0.7);
-          vColor = mix(vColor, vec3(0.88, 0.9, 0.95), uSnow * 0.85);
+      vec3 lawn_ = vegLawnV(wxz_);
+      // root in the thatch (dark), tips lighter / yellower, per-blade variation
+      vec3 gc_ = mix(lawn_ * 0.5, lawn_ * vec3(1.22, 1.25, 0.95), smoothstep(0.0, 1.0, py_));
+      gc_ *= 0.85 + 0.3 * rnd_;
+      gc_ = mix(gc_, gc_ * vec3(1.25, 1.05, 0.6), step(0.82, fract(iOff.z * 271.3)) * 0.6 * py_);
+      vColor = mix(lawn_, gc_, 0.35 + 0.65 * fade_);
+      float fl_ = fract(iOff.z * 517.3);
+      if (fl_ < 0.012 && position.y > 0.6 && uSeasonV.w < 0.5) vColor = fl_ < 0.006 ? vec3(0.5, 0.49, 0.45) : vec3(0.5, 0.38, 0.05); // clover heads, dandelions
+      else if (fl_ < 0.09) vColor *= vec3(0.8, 1.04, 0.84); // clover tone
+      vColor = mix(vColor, vec3(0.88, 0.9, 0.95), uSnow * 0.85);
         `,
       },
     },
-    fragmentPars: 'varying float vTip;',
+    fragmentPars: 'varying float vTip; varying float vFadeG;',
     frag: {
-      normal_fragment_maps: { after: 'normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz + normal * 0.15);' },
-      roughnessmap_fragment: { after: 'roughnessFactor = 0.85;' },
+      lights_physical_pars_fragment: { after: VEG_RE },
+      color_fragment: { after: 'gVegT = smoothstep(0.3, 1.0, vTip) * 0.8; gVegTC = diffuseColor.rgb * vec3(1.1, 1.2, 0.6);' },
+      normal_fragment_maps: { after: 'normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz + normal * 0.25);' },
+      roughnessmap_fragment: { after: 'roughnessFactor = 0.82;' },
     },
   });
   const mesh = new THREE.InstancedMesh(geo, mat, N);
@@ -237,28 +289,36 @@ function buildLeaves(ctx, parent, helpers) {
   const detail = ctx.quality.detail || 'high';
   if (detail === 'low') return null;
   const cap = detail === 'high' ? 30000 : 12000;
-  const g = new THREE.PlaneGeometry(0.14, 0.09);
+  const g = new THREE.PlaneGeometry(0.16, 0.16);
   g.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: ctx.quality.name !== 'low' });
+  initVegTextures(ctx);
   patch(mat, {
-    key: 'world-leaf-v2', world: true, clouds: true, season: true,
-    uniforms: { uSnow: ctx.uniforms.uSnow },
-    vertexPars: 'varying vec2 vLUv;',
+    key: 'veg-litter-v3', world: true, clouds: true, season: true,
+    uniforms: { uSnow: ctx.uniforms.uSnow, tLeafC: VT.tLeafC, tLeafA: VT.tLeafA },
+    vertexPars: 'varying vec2 vLUv; varying float vLH;',
     vBegin: `
-      vLUv = uv;
+      vLUv = uv; vLH = 0.0;
       #ifdef USE_INSTANCING
         float lh_ = fract(sin(dot(vec2(instanceMatrix[3][0], instanceMatrix[3][2]), vec2(12.9898, 78.233))) * 43758.5453);
-        if (lh_ > uLitter) transformed *= 0.0;
+        vLH = lh_;
+        if (lh_ > uLitter * 2.0) transformed *= 0.0;
       #endif
     `,
-    fragmentPars: 'uniform float uSnow; varying vec2 vLUv;',
+    fragmentPars: 'uniform float uSnow; uniform sampler2D tLeafC; uniform sampler2D tLeafA; varying vec2 vLUv; varying float vLH;',
     frag: {
       color_fragment: {
         after: `
-          vec2 q_ = (vLUv - 0.5) * vec2(2.0, 2.0);
-          float e_ = length(q_ * vec2(1.0, 1.25 + 0.3 * abs(q_.x)));
-          if (e_ > 1.0) discard;
-          diffuseColor.rgb *= 0.85 + 0.25 * (1.0 - e_) - 0.25 * step(abs(q_.y), 0.06);
+          // one of the four scanned single leaves in atlas cell 11 (2 x 2)
+          float q_ = floor(vLH * 37.0);
+          vec2 qo_ = vec2(mod(q_, 2.0), mod(floor(q_ / 2.0), 2.0)) * 0.5;
+          vec2 luv_ = clamp(qo_ + vLUv.yx * vec2(0.5, 0.5), qo_ + 0.01, qo_ + 0.49);
+          vec2 auv_ = vec2((3.0 + luv_.x) / 4.0, 1.0 - (3.0 - luv_.y) / 3.0);
+          float a_ = texture2D(tLeafA, auv_).r;
+          vec3 t_ = texture2D(tLeafC, auv_).rgb;
+          float l_ = dot(t_, vec3(0.3, 0.59, 0.11)) / 0.3;
+          diffuseColor.rgb *= 0.55 * clamp(l_, 0.4, 1.6);
+          diffuseColor.a = a_;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96), uSnow * 0.9);
         `,
       },

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import {
   Merger, mat, brickTextures, limestoneTex, paverTex, noiseBump, canvasTex, lathe, flat,
   bronzeMat, groundMat, polarRing, makeNightList, toWorld, addPatch, addWeather, haloTex, plaqueTextures, fbm3,
+  addPhoto,
 } from './_sharedA.js';
 
 const S = 5.6, HALF = S / 2;         // tower side
@@ -348,6 +349,12 @@ export function build(ctx, lm) {
     apron: wx(groundMat(limestoneTex(true), { roughness: 0.85, polygonOffsetUnits: -7 }), { wet: 0.5 }),
     medal: wx(groundMat(medallionTex(), { roughness: 0.55, polygonOffsetUnits: -10 }), { wet: 0.4 }),
   };
+  // photo-scanned sets (procedural fallback until loaded / headless)
+  addPhoto(brick, ctx, 'brick', { tile: BS, color: [0.44, 0.19, 0.12] });
+  addPhoto(lime, ctx, 'limestone', { tile: LS, color: [0.56, 0.5, 0.4] });
+  addPhoto(white, ctx, 'limestone', { tile: WS, color: [0.8, 0.79, 0.76], normal: 0.45, streak: 0.6 });
+  addPhoto(mats.paver, ctx, 'pavers', { tile: 1.6, color: [0.33, 0.12, 0.075], grime: 0, streak: 0 });
+  addPhoto(mats.apron, ctx, 'limestone', { tile: 1.2, color: [0.52, 0.48, 0.4], grime: 0, streak: 0 });
   const near = new THREE.Group();
   M.build(mats, { group: near, noCast: ['paver', 'apron', 'medal', 'lens', 'clock', 'plaqueB'] });
 

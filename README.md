@@ -12,7 +12,8 @@ A walkable, 1:1 3D simulator of Purdue University's West Lafayette campus that r
 - **Go anywhere by typing** a building name, code (WALC, LWSN…), street or street address.
 - **Beautiful details:** reflective windows you can see into, flower beds, bike racks, blue-light phones, wind-blown grass, fallen leaves, ivy, cloud shadows, puddles that reflect the sky, snow on roofs and trees, floodlit landmarks at night, sun glare with god rays, bird flocks, walking students, parked and moving cars. Beyond campus the Wabash valley, West Lafayette and Lafayette fill the horizon.
 - **Golden hour by default:** the sim opens at today's real golden hour with clear skies (the sun position is computed for the date, so it's right in any season). Switch to the live West Lafayette clock (America/Indiana/Indianapolis) and live weather from Open-Meteo, or pick any time and weather yourself, under Conditions (O).
-- **Lighting and effects:** shadows, ambient occlusion, bloom, fog, and windows and lamps that light up at night.
+- **Photoreal rendering:** sunlight and sky light computed from the real sun position and atmosphere, AgX tone mapping, two-cascade soft shadows, ambient occlusion, aerial-perspective haze, a live reflection probe so windows and wet roads reflect the actual campus, and windows and lamps that light up at night.
+- **Photo-scanned materials:** CC0 brick, Indiana-limestone-toned stone, concrete, asphalt, pavers, slate, clay tile, gravel, bark, leaves and grass, plus realistic oaks, maples, honey locusts, spruces, pines and clipped hedges that change with the seasons.
 - **Collectibles:** 12 golden Boilermaker Specials are hidden around campus.
 - **Gadgets:** a jetpack (fly up and land on any rooftop), a glider (launch with an updraft, or switch to it mid-flight from the jetpack), a skateboard, and a photo mode that saves PNG screenshots.
 - **Sound:** generative ambient music that changes between day and night, plus synthesized footsteps that change with the surface (concrete, brick, grass, snow, puddles), jetpack roar, wind rush, birds, fountains, a distant freight horn, and the Bell Tower striking the hour.
@@ -48,7 +49,7 @@ On touch screens, drag the left half to move and the right half to look. Double-
 
 ## Tech
 
-This is a static site with no build step. It uses ES modules, with [Three.js](https://threejs.org) r170 loaded from jsDelivr through an import map. Everything you see is generated at runtime from `data/campus.json`: facades, brick and limestone textures, trees, roads and landmarks. The site has no image or model files.
+This is a static site with no build step. It uses ES modules, with [Three.js](https://threejs.org) r170 loaded from jsDelivr through an import map. Geometry is generated at runtime from `data/campus.json`: buildings, roads, trees and landmarks. Surfaces use a small set of photo-scanned CC0 textures in `assets/` (about 5 MB, loaded progressively; the procedural look is used until they arrive). There are no model files.
 
 ```
 index.html            import map + entry
@@ -88,6 +89,7 @@ python tools/preprocess.py
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the Open Database License (ODbL).
 - Weather by [Open-Meteo](https://open-meteo.com).
 - Address search by [Nominatim](https://nominatim.org) (OpenStreetMap data). Greek-house locations were geocoded with the U.S. Census Bureau geocoder.
+- Photo-scanned textures from [ambientCG](https://ambientcg.com) (CC0). See `assets/LICENSES.md`.
 - Landmarks were modelled by comparing against freely licensed photos on Wikimedia Commons; no photos are included in the project.
 - Inspired by the MIT campus simulator. This is an unofficial fan project and is not affiliated with Purdue University.
 

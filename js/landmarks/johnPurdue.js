@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   Merger, mat, limestoneTex, noiseBump, lathe, flat, bronzeMat, buildFigure, textTex, paverTex, groundMat,
   polarRing, rippleWaterMat, curtainMat, createJets, makeNightList, toWorld, addWeather, WARM_LIGHT,
+  addPhoto,
 } from './_sharedA.js';
 
 const FIG_SCALE = 1.14;
@@ -73,6 +74,7 @@ function buildStatue(ctx, at, faceYaw) {
     plaque: new THREE.MeshStandardMaterial({ map: plaqueTex, metalness: 0.75, roughness: 0.38 }),
   };
   addWeather(mats.lime, ctx, { wet: 0.5 });
+  addPhoto(mats.lime, ctx, 'limestone', { tile: 2.4, color: [0.56, 0.51, 0.41] });
   addWeather(mats.bronze, ctx, { wet: 0.15 });
   addWeather(mats.plaqueFrame, ctx, { wet: 0.1, snow: 0 });
   M.build(mats, { group: g, noCast: ['plaque'] });
@@ -112,10 +114,10 @@ function buildMemorialFountain(ctx, lm, night, curtain) {
   night.add(water, 0, 0.2);
   const lensMat = night.add(new THREE.MeshStandardMaterial({ color: 0x2a2a28, emissive: WARM_LIGHT }), 0, 3.5);
   M.build({
-    lime: addWeather(new THREE.MeshStandardMaterial({ map: limestoneTex(true), bumpMap: noiseBump('lime'), bumpScale: 0.4, roughness: 0.78 }), ctx, { wet: 0.5 }),
+    lime: addPhoto(addWeather(new THREE.MeshStandardMaterial({ map: limestoneTex(true), bumpMap: noiseBump('lime'), bumpScale: 0.4, roughness: 0.78 }), ctx, { wet: 0.5 }), ctx, 'limestone', { tile: 2.4, color: [0.56, 0.51, 0.41] }),
     floor: new THREE.MeshStandardMaterial({ map: limestoneTex(false), color: 0x7f9ea3, roughness: 0.7 }),
     bronzeF: bronzeMat(true),
-    paver: addWeather(groundMat(paverTex('brick')), ctx, { wet: 0.45 }),
+    paver: addPhoto(addWeather(groundMat(paverTex('brick')), ctx, { wet: 0.45 }), ctx, 'pavers', { tile: 1.6, color: [0.33, 0.12, 0.075], grime: 0, streak: 0 }),
     lens: lensMat,
   }, { group: g, noCast: ['floor', 'paver', 'lens'] });
   // water: basin, lower bowl, upper bowl

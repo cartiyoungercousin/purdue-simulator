@@ -1,10 +1,15 @@
 // Persistent settings store. UI reads/writes these; engine listens with onChange.
 
+// Rendering tiers (lighting / post fields owned by the rendering pass):
+//  shadows/cascades: 0 = none, 1 = one view-fitted map (medium), 2 = near + far cascade (high/ultra) packed in one
+//  atlas of (shadowMapSize·cascades) × shadowMapSize
+//  ao: false | 'half' | 'full' depth-only GTAO;  probe: dynamic reflection probe of the campus in scene.environment
+//  fogMode: 'simple' (uniform haze) | 'aerial' (view-direction + height-aware scattering); fog = density multiplier
 export const QUALITY = {
-  low:    { name: 'low',    pixelRatio: 0.75, shadows: false, shadowMapSize: 1024, ao: false, bloom: false, drawDistance: 650,  treeDensity: 0.45, anisotropy: 2,  detail: 'low',  fog: 1.4 },
-  medium: { name: 'medium', pixelRatio: 1.0,  shadows: true,  shadowMapSize: 2048, ao: false, bloom: true,  drawDistance: 1000, treeDensity: 0.8,  anisotropy: 4,  detail: 'med',  fog: 1.0 },
-  high:   { name: 'high',   pixelRatio: 1.25, shadows: true,  shadowMapSize: 2048, ao: false,  bloom: true,  drawDistance: 1600, treeDensity: 1.0,  anisotropy: 8,  detail: 'high', fog: 0.8 },
-  ultra:  { name: 'ultra',  pixelRatio: 2.0,  shadows: true,  shadowMapSize: 4096, ao: true,  bloom: true,  drawDistance: 2400, treeDensity: 1.0,  anisotropy: 16, detail: 'high', fog: 0.6 },
+  low:    { name: 'low',    pixelRatio: 0.75, shadows: false, cascades: 0, shadowMapSize: 1024, ao: false,  aoStrength: 0,    probe: false, probeSize: 0,   msaa: 0, bloom: false, fogMode: 'simple', drawDistance: 650,  treeDensity: 0.45, anisotropy: 2,  detail: 'low',  fog: 1.4 },
+  medium: { name: 'medium', pixelRatio: 1.0,  shadows: true,  cascades: 1, shadowMapSize: 2048, ao: false,  aoStrength: 0,    probe: false, probeSize: 0,   msaa: 4, bloom: true,  fogMode: 'aerial', drawDistance: 1000, treeDensity: 0.8,  anisotropy: 4,  detail: 'med',  fog: 1.0 },
+  high:   { name: 'high',   pixelRatio: 1.25, shadows: true,  cascades: 2, shadowMapSize: 2048, ao: 'half', aoStrength: 0.5,  probe: true,  probeSize: 128, msaa: 4, bloom: true,  fogMode: 'aerial', drawDistance: 1600, treeDensity: 1.0,  anisotropy: 8,  detail: 'high', fog: 0.8 },
+  ultra:  { name: 'ultra',  pixelRatio: 2.0,  shadows: true,  cascades: 2, shadowMapSize: 3072, ao: 'full', aoStrength: 0.6,  probe: true,  probeSize: 256, msaa: 4, bloom: true,  fogMode: 'aerial', drawDistance: 2400, treeDensity: 1.0,  anisotropy: 16, detail: 'high', fog: 0.6 },
 };
 
 export const DEFAULTS = {

@@ -9,7 +9,7 @@
 import {
   THREE, getMats, Bucket, toLocal, toWorld, cleanPoly, orientOut, wallsGeo, capGeo, bandGeos, parapetGeos, frameM,
   boxGeo, cylGeo, xform, polyFace, geoFrom, customTex, nightMat, updateNight, label, beamGeo, facadeWindows, rng, PURDUE_GOLD,
-  weatherize, nightOpacity, lodify, stripAlong,
+  weatherize, nightOpacity, lodify, stripAlong, PHOTO,
 } from './_sharedB.js';
 
 // ------------------------------------------------------------------ textures
@@ -313,7 +313,7 @@ export function build(ctx, lm) {
   const rib = ribbonTexture();
   M.rossRibbon = nightMat(new THREE.MeshStandardMaterial({ map: rib, emissiveMap: rib, emissive: new THREE.Color('#ffffff'), roughness: 0.4 }), 0.7, 1.4);
   const addRaw = (R, mat, cast = true) => { const m = new THREE.Mesh(R.geo(), mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); return m; };
-  M.rossBackWall = M.rossBackWall || weatherize(ctx, new THREE.MeshStandardMaterial({ map: M.concrete.map, color: '#8d8f92', roughness: 0.9 }), { wash: 0.3 });
+  M.rossBackWall = M.rossBackWall || weatherize(ctx, new THREE.MeshStandardMaterial({ map: M.concrete.map, color: '#8d8f92', roughness: 0.9 }), { wash: 0.3, photo: PHOTO.concrete });
   const stepsMesh = addRaw(steps, stepsMat), seatsMesh = addRaw(seats, M.rossSeats, false); addRaw(ribbon, M.rossRibbon, false);
   const blackMesh = addRaw(black, M.black), outerMesh = addRaw(outer, M.rossBackWall); addRaw(brickR, M.brickDark);
   const fb = new Raw();

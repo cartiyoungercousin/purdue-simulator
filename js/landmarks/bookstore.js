@@ -4,7 +4,7 @@
 // mannequin, glazed lantern, stucco cap) facing the intersection. Built in world coordinates.
 import {
   THREE, getMats, Bucket, cleanPoly, orientOut, toLocal, edgesOf, wallsGeo, capGeo, bandGeos, corniceGeos, parapetGeos,
-  frameM, boxGeo, cylGeo, xform, polyFace, customTex, nightMat, updateNight, label, weatherize, PURDUE_GOLD, rectFrameGeo, lodify,
+  frameM, boxGeo, cylGeo, xform, polyFace, customTex, nightMat, updateNight, label, weatherize, PURDUE_GOLD, rectFrameGeo, lodify, PHOTO,
 } from './_sharedB.js';
 
 const INTERSECTION = [314.6, 364.7];
@@ -39,9 +39,11 @@ export function build(ctx, lm) {
   const add = (k, gs) => b.add(k, gs);
 
   // ---- materials
+  // tan EIFS stucco: the photo concrete set, desaturated and tinted warm tan, at a fine scale
+  const STUCCO = { ...PHOTO.concrete, tile: [2.0, 2.0], desat: 0.85, tint: [1.42, 1.15, 0.82], nrm: 0.35 };
   if (!M.ubsStucco) {
-    M.ubsStucco = weatherize(ctx, new THREE.MeshStandardMaterial({ map: stuccoTex(), roughness: 0.9 }), { wash: 0.7 });
-    M.ubsStuccoDark = weatherize(ctx, new THREE.MeshStandardMaterial({ map: stuccoTex(), color: '#d9cbb3', roughness: 0.9 }), { wash: 0.6 });
+    M.ubsStucco = weatherize(ctx, new THREE.MeshStandardMaterial({ map: stuccoTex(), roughness: 0.9 }), { wash: 0.7, photo: STUCCO });
+    M.ubsStuccoDark = weatherize(ctx, new THREE.MeshStandardMaterial({ map: stuccoTex(), color: '#d9cbb3', roughness: 0.9 }), { wash: 0.6, photo: STUCCO });
     M.ubsAwning = weatherize(ctx, new THREE.MeshStandardMaterial({ map: awningTex(), roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide }));
     M.ubsGlass = nightMat(new THREE.MeshStandardMaterial({ color: '#cfe3ec', transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0.3, depthWrite: false, emissive: new THREE.Color('#ffe6bf') }), 0, 0.1);
     M.ubsInterior = nightMat(new THREE.MeshStandardMaterial({ color: '#f1ece2', roughness: 0.8, emissive: new THREE.Color('#fff0d8') }), 0.25, 1.0);

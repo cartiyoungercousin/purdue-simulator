@@ -7,7 +7,7 @@
 import {
   THREE, getMats, Bucket, cleanPoly, orientOut, toLocal, edgesOf, wallsGeo, capGeo, bandGeos, corniceGeos, parapetGeos,
   quoinGeos, merlonGeos, gableRoofGeos, hipRoofGeos, facadeWindows, addWindow, frameM, boxGeo, cylGeo, xform,
-  archGlassGeo, archRingGeo, beamGeo, textTex, updateNight, label, rng, traceryGeos, weatherize, brickTex, slateTex, lodify, polyFace,
+  archGlassGeo, archRingGeo, beamGeo, textTex, updateNight, label, rng, traceryGeos, weatherize, brickTex, slateTex, lodify, polyFace, PHOTO,
 } from './_sharedB.js';
 
 export function build(ctx, lm) {
@@ -22,9 +22,9 @@ export function build(ctx, lm) {
   // warmer, redder Purdue brick and darker slate for the Union
   if (!M.pmuBrick) {
     const bt = brickTex('pmu', { base: '#a64a2c', vary: 26, dark: 0.08, seed: 1924, mortar: '#bdb2a0' });
-    M.pmuBrick = weatherize(ctx, new THREE.MeshStandardMaterial({ map: bt.map, normalMap: bt.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.88 }), { wash: 0.85 });
+    M.pmuBrick = weatherize(ctx, new THREE.MeshStandardMaterial({ map: bt.map, normalMap: bt.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.88 }), { wash: 0.85, photo: { ...PHOTO.brick, tint: [1.12, 0.95, 0.83] } });
     const st = slateTex('pmu', { base: '#3e4651', vary: 16, seed: 77 });
-    M.pmuSlate = weatherize(ctx, new THREE.MeshStandardMaterial({ map: st.map, normalMap: st.normal, roughness: 0.74, metalness: 0.05 }));
+    M.pmuSlate = weatherize(ctx, new THREE.MeshStandardMaterial({ map: st.map, normalMap: st.normal, roughness: 0.74, metalness: 0.05 }), { photo: { ...PHOTO.slate, tint: [1.9, 2.1, 2.5] } });
   }
 
   // ---- the Union tower: its frontispiece sits on the footprint's 7.3 m projection at x 247.7-255 on the

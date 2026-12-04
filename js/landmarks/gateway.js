@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import {
   Merger, mat, brickTextures, limestoneTex, paverTex, concreteTex, noiseBump, canvasTex, groundMat, addWeather,
   makeNightList, haloTex, flat,
+  addPhoto,
 } from './_sharedA.js';
 
 const INTERSECTION = { x: 314.6, z: 364.7 };
@@ -268,6 +269,10 @@ export function build(ctx, lmIn) {
     walk: wx(groundMat(concreteTex(), { roughness: 0.85, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), { wet: 0.45 }),
     medal: wx(groundMat(groundSealTex(), { roughness: 0.6, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }), { wet: 0.4 }),
   };
+  addPhoto(mats.brick, ctx, 'brick', { tile: 1.8, color: [0.42, 0.15, 0.09] });
+  addPhoto(mats.lime, ctx, 'limestone', { tile: 2.4, color: [0.58, 0.52, 0.42] });
+  addPhoto(mats.paver, ctx, 'pavers', { tile: 1.6, color: [0.34, 0.11, 0.07], grime: 0, streak: 0 });
+  addPhoto(mats.walk, ctx, 'concrete', { tile: 1.6, color: [0.42, 0.4, 0.37], grime: 0, streak: 0 });
   M.build(mats, { group, noCast: ['paver', 'walk', 'medal', 'letters', 'seal', 'lamp'] });
 
   // soft halos around the lanterns at night

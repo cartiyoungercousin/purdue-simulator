@@ -14,6 +14,7 @@
 // vertex shader (per-vertex cluster id + uniform array). No per-frame allocation.
 import * as THREE from 'three';
 import { getMats, weatherize, nightMat, updateNight, cleanPoly, orientOut, edgesOf, offsetPoly, area2, pointInPoly, rng } from './_sharedB.js';
+import { loadPhotoTextures, photoArrayUniforms, photoArrayPars, PHQ } from '../world/photo.js';
 
 export const greekSpots = [];
 export const stats = { houses: 0, clusters: 0, maxNearTris: 0, avgNearTris: 0, farTris: 0 };
@@ -46,14 +47,19 @@ const DOORS = [lin('#2a1810'), lin('#6e1a1a'), lin('#1b2b1e'), lin('#141414'), l
 const TRIM_W = lin('#f1eee6'), LIME = lin('#e2dccb'), STONE = lin('#d6d0c2'), CONC = lin('#c9c4b9'), TIMBER = lin('#3a2a1e'),
   STUCCO = lin('#e9e0c8'), HEDGE = lin('#2f4a24'), HEDGE2 = lin('#3a5a2a'), SAND = lin('#d9c69a'), DARK = lin('#222426'),
   METAL = lin('#8d939a'), WOOD = lin('#7a5636'), BRONZE = lin('#3b3329'), NAVY = lin('#26324d');
+const TILE_RED = [1.9, 0.85, 0.6], FLAT_RF = [1.45, 1.42, 1.38], LEAD_RF = [1.3, 1.3, 1.3];
+const paintKind = (c) => (c === LIME || c === STONE ? 1 : c === CONC ? 2 : 0); // 0 painted (smooth), 1 limestone, 2 concrete
+const roofKind = (c) => (c === TILE_RED ? 1 : c === FLAT_RF || c === LEAD_RF ? 2 : 0); // 0 slate, 1 clay tile, 2 flat
 const COUCHES = [lin('#6b4a32'), lin('#3f5a3a'), lin('#5a2e2e'), lin('#3b4660'), lin('#7d7461')];
 
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 
 // ------------------------------------------------------------------ geometry accumulator (one per cluster+material)
 class Acc {
-  constructor(cl = null) { this.p = []; this.n = []; this.u = []; this.c = []; this.k = []; this.cl = cl; }
-  v(x, y, z, nx, ny, nz, u, w, col) { this.p.push(x, y, z); this.n.push(nx, ny, nz); this.u.push(u, w); this.c.push(col[0], col[1], col[2]); if (this.cl !== null) this.k.push(this.cl); }
+  // kindOf(col) -> per-vertex surface id (aSk) for materials that mix photo sets (paint: painted/limestone/concrete,
+  // roof: slate/clay tile/flat membrane)
+  constructor(cl = null, kindOf = null) { this.p = []; this.n = []; this.u = []; this.c = []; this.k = []; this.s = []; this.cl = cl; this.kindOf = kindOf; }
+  v(x, y, z, nx, ny, nz, u, w, col) { this.p.push(x, y, z); this.n.push(nx, ny, nz); this.u.push(u, w); this.c.push(col[0], col[1], col[2]); if (this.cl !== null) this.k.push(this.cl); if (this.kindOf) this.s.push(this.kindOf(col)); }
   get tris() { return this.p.length / 9; }
   geometry() {
     const g = new THREE.BufferGeometry();
@@ -62,6 +68,7 @@ class Acc {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     if (this.cl !== null) g.setAttribute('aCl', new THREE.Float32BufferAttribute(this.k, 1));
+    if (this.kindOf) g.setAttribute('aSk', new THREE.Float32BufferAttribute(this.s, 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
   }
@@ -295,8 +302,8 @@ export function build(ctx) {
     const c = clusters[best]; c.sx += cents[i][0]; c.sz += cents[i][1]; c.n++; clOf.push(best);
   });
   const KEYS = ['wall', 'roof', 'paint', 'win', 'decal'];
-  clusters.forEach((c) => { for (const k of KEYS) c.acc[k] = new Acc(); });
-  const FAR = { wall: new Acc(0), roof: new Acc(0), win: new Acc(0) }; // global far level, aCl = cluster id
+  clusters.forEach((c) => { for (const k of KEYS) c.acc[k] = new Acc(null, k === 'paint' ? paintKind : k === 'roof' ? roofKind : null); });
+  const FAR = { wall: new Acc(0), roof: new Acc(0, roofKind), win: new Acc(0) }; // global far level, aCl = cluster id
 
   // ---- per-house plan (style, flags) before the atlas is drawn
   const plans = list.map((b, i) => {
@@ -321,29 +328,24 @@ export function build(ctx) {
   const watlas = windowAtlas();
   const datlas = decalAtlas(letters, flags);
   const std = (o) => new THREE.MeshStandardMaterial(o);
+  // Photo-scanned CC0 sets (js/world/photo.js) replace the procedural maps once loaded (PH.<set>.on = 1); until then,
+  // and in the headless harness, the procedural look stays. One photo set per fragment (branch on a uniform / the
+  // per-vertex surface id): colour always, + packed roughness/AO and normal on high (PHQ) = at most 3 samples.
+  loadPhotoTextures(ctx);
+  const uNear = { value: new Float32Array(MAX_CL) };
   const MAT = {
-    wall: weatherize(ctx, std({ map: SM.brick.map, normalMap: SM.brick.normalMap, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.9, vertexColors: true }), { wash: 0.8 }),
-    roof: weatherize(ctx, std({ map: SM.slate.map, normalMap: SM.slate.normalMap, roughness: 0.8, metalness: 0.04, vertexColors: true })),
-    paint: weatherize(ctx, std({ color: '#ffffff', roughness: 0.66, vertexColors: true }), { wash: 0.35 }),
+    wall: photoMat(ctx, std({ map: SM.brick.map, normalMap: SM.brick.normalMap, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.9, vertexColors: true }), 'wall', { wash: 0.8 }),
+    roof: photoMat(ctx, std({ map: SM.slate.map, normalMap: SM.slate.normalMap, roughness: 0.8, metalness: 0.04, vertexColors: true }), 'roof', {}),
+    paint: photoMat(ctx, std({ color: '#ffffff', roughness: 0.66, vertexColors: true }), 'paint', { wash: 0.35 }),
     win: nightMat(std({ map: watlas.map, emissiveMap: watlas.emi, emissive: new THREE.Color('#ffffff'), roughness: 0.12, metalness: 0.25 }), 0, 1.3),
     decal: weatherize(ctx, std({ map: datlas, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55, metalness: 0.15, vertexColors: true }), { wash: 0.9, snow: 0 }),
   };
-  // far materials: same look, vertices of near clusters collapsed in the vertex shader
-  const uNear = { value: new Float32Array(MAX_CL) };
-  const hide = (m, key, wx) => {
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uGkNear = uNear;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCl;\nuniform float uGkNear[' + MAX_CL + '];')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nif ( uGkNear[ int( aCl + 0.5 ) ] > 0.5 ) transformed = vec3( 0.0 );');
-    };
-    if (wx) weatherize(ctx, m, wx);
-    m.customProgramCacheKey = () => key; // unique key: weatherize's default key would collide with other modules' chained shaders
-    return m;
-  };
+  MAT.decal.customProgramCacheKey = () => 'greekDecal';
+  // far materials: same look (photo colour only), vertices of near clusters collapsed in the vertex shader
   const FMAT = {
-    wall: hide(std({ map: SM.brick.map, roughness: 0.9, vertexColors: true }), 'greekFarWall', { wash: 0.8 }),
-    roof: hide(std({ map: SM.slate.map, roughness: 0.8, vertexColors: true }), 'greekFarRoof', {}),
-    win: hide(nightMat(std({ map: watlas.map, emissiveMap: watlas.emi, emissive: new THREE.Color('#ffffff'), roughness: 0.15 }), 0, 1.3), 'greekFarWin', null),
+    wall: photoMat(ctx, std({ map: SM.brick.map, roughness: 0.9, vertexColors: true }), 'wall', { wash: 0.8 }, uNear),
+    roof: photoMat(ctx, std({ map: SM.slate.map, roughness: 0.8, vertexColors: true }), 'roof', {}, uNear),
+    win: photoMat(ctx, nightMat(std({ map: watlas.map, emissiveMap: watlas.emi, emissive: new THREE.Color('#ffffff'), roughness: 0.15 }), 0, 1.3), 'none', null, uNear),
   };
 
   // ---- build each house
@@ -445,7 +447,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
 
   // ---- palette
   const brick = BRICKS[S === 'modern' ? 3 + (pl.h % 2) : pl.h % 3];
-  const roofC = b.n === 'Sigma Phi Epsilon' ? [1.9, 0.85, 0.6] /* red tile roof (chapter facility page) */ : S === 'tudor' ? ROOFS[2] : ROOFS[pl.h % ROOFS.length];
+  const roofC = b.n === 'Sigma Phi Epsilon' ? TILE_RED /* red tile roof (chapter facility page) */ : S === 'tudor' ? ROOFS[2] : ROOFS[pl.h % ROOFS.length];
   const trim = S === 'tudor' ? LIME : S === 'modern' ? BRONZE : TRIM_W;
   const shutter = SHUTTERS[(pl.h >>> 3) % SHUTTERS.length], door = DOORS[(pl.h >>> 5) % DOORS.length];
   const lc = (S === 'tudor' || S === 'modern') ? lin('#e8d9a6') : (pl.h & 4 ? lin('#d9b44a') : TRIM_W); // letter colour
@@ -470,7 +472,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
     walls(A.wall, P, E, top, brick); walls(FAR.wall, P, E, top, brick);
     walls(A.wall, Iq.slice().reverse(), E, top, brick);
     band(A.paint, P, 0.08, top - 0.02, top + 0.12, CONC);
-    cap(A.roof, P, E + 0.02, [1.45, 1.42, 1.38]); cap(FAR.roof, P, top, [1.45, 1.42, 1.38]);
+    cap(A.roof, P, E + 0.02, FLAT_RF); cap(FAR.roof, P, top, FLAT_RF);
   }
   // chimneys at the ends of the roof
   if (hasRoof && S !== 'modern') {
@@ -527,7 +529,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
     for (const sx of [-1, 1]) boxF(A.paint, Fd, sx * (porchW / 2 - 0.2), bt / 2, porchD + 0.02, 0.42, bt, 0.12, LIME, 3);
     boxF(A.paint, Fd, 0, bt + 0.1, porchD / 2, porchW + 0.2, 0.25, porchD + 0.2, LIME, 2);
     for (const x of [-1.5, 0, 1.5]) boxF(A.paint, Fd, x, bt + 0.5, porchD - 0.15, 0.6, 0.55, 0.3, LIME, 2);
-    cap(A.roof, [W3(Fd, -porchW / 2, 0, 0), W3(Fd, -porchW / 2, 0, porchD), W3(Fd, porchW / 2, 0, porchD), W3(Fd, porchW / 2, 0, 0)].map((p) => [p[0], p[2]]).reverse(), bt + 0.22, [1.3, 1.3, 1.3]);
+    cap(A.roof, [W3(Fd, -porchW / 2, 0, 0), W3(Fd, -porchW / 2, 0, porchD), W3(Fd, porchW / 2, 0, porchD), W3(Fd, porchW / 2, 0, 0)].map((p) => [p[0], p[2]]).reverse(), bt + 0.22, LEAD_RF);
     walls(FAR.wall, [W3(Fd, -porchW / 2, 0, 0), W3(Fd, -porchW / 2, 0, porchD), W3(Fd, porchW / 2, 0, porchD), W3(Fd, porchW / 2, 0, 0)].map((p) => [p[0], p[2]]), 0, bt, brick, false);
     // arched stone doorway
     const Fp = frame(...W3(Fd, 0, 0, porchD).filter((_, k) => k !== 1), fe.d);
@@ -830,4 +832,86 @@ function win(A, FAR, F, x, y0, w, h, kind, lit, trim, shutter, detail, z = 0, mo
 function archShapeT(w, h, b) {
   const mk = (ww, hh) => { const s = new THREE.Shape(); const hw = ww / 2, rise = ww * 0.3, ys = hh - rise; s.moveTo(-hw, 0); s.lineTo(hw, 0); s.lineTo(hw, ys); s.quadraticCurveTo(hw, ys + rise * 0.75, hw * 0.5, ys + rise * 0.85); s.lineTo(0, hh); s.lineTo(-hw * 0.5, ys + rise * 0.85); s.quadraticCurveTo(-hw, ys + rise * 0.75, -hw, ys); s.lineTo(-hw, 0); return s; };
   const outer = mk(w + 2 * b, h + b); if (b > 0) outer.holes.push(mk(w, h)); return outer;
+}
+
+// ------------------------------------------------------------------ photo-texture shader patch
+// kind: 'wall' (brick), 'roof' (slate / clay tile / flat by aSk), 'paint' (smooth paint / limestone / concrete by aSk),
+// 'none'. uNear (far level only): collapse vertices of clusters whose detailed level is showing; far levels sample
+// photo colour only. Standard lighting, shadow and fog chunks are untouched; weatherize() (wet/snow/grime/night
+// wash) wraps this and the program key is made unique afterwards.
+const SETS = { wall: ['brick'], roof: ['slate', 'rooftile'], paint: ['limestone', 'concrete'], none: [] };
+const GK_COMMON = `
+mat3 gkTBN(vec3 eyePos, vec3 N, vec2 uv) {
+  vec3 q0 = dFdx(eyePos), q1 = dFdy(eyePos); vec2 st0 = dFdx(uv), st1 = dFdy(uv);
+  vec3 q1perp = cross(q1, N), q0perp = cross(N, q0);
+  vec3 T = q1perp * st0.x + q0perp * st1.x, B = q1perp * st0.y + q0perp * st1.y;
+  float det = max(dot(T, T), dot(B, B)); float sc = det == 0.0 ? 0.0 : inversesqrt(det);
+  return mat3(T * sc, B * sc, N);
+}
+vec3 gkNormal(vec3 N, vec3 eyePos, vec2 uv, vec3 nm, float k) { vec3 m = nm * 2.0 - 1.0; m.xy *= k; return normalize(gkTBN(eyePos, N, uv) * m); }
+float gkLum(vec3 c) { return max(dot(c, vec3(0.3, 0.59, 0.11)), 0.04); }
+`;
+function photoMat(ctx, mat, kind, wx, uNear = null) {
+  const sets = SETS[kind], far = !!uNear;
+  // shared sampler2DArrays (one unit per map for all sets): colour only on the far level and on low/medium
+  const maps = far || PHQ.value < 0.5 ? 'C' : 'CNR';
+  const key = 'greekPh-' + kind + (far ? '-far' : '') + (wx ? '-wx' : '') + '-' + maps;
+  mat.onBeforeCompile = (sh) => {
+    if (sets.length) Object.assign(sh.uniforms, photoArrayUniforms(sets, maps));
+    if (far) sh.uniforms.uGkNear = uNear;
+    let vp = 'varying vec2 vGkUv; varying vec3 vGkW; varying float vGkK; attribute float aSk;\n';
+    if (far) vp += 'attribute float aCl;\nuniform float uGkNear[' + MAX_CL + '];\n';
+    let vb = 'vGkUv = uv; vGkK = ' + (kind === 'roof' || kind === 'paint' ? 'aSk' : '0.0') + ';\n';
+    if (far) vb += 'if ( uGkNear[ int( aCl + 0.5 ) ] > 0.5 ) transformed = vec3( 0.0 );\n';
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vp)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vb)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvGkW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    if (!sets.length) return;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGkUv; varying vec3 vGkW; varying float vGkK;\n' + photoArrayPars(sets, maps) + GK_COMMON);
+    // --- colour (replaces the procedural map sample when the photo set is in)
+    let col = 'int gkS = 0; vec2 gkUv = vGkUv; int gkKi = int( vGkK + 0.5 );\n';
+    if (kind === 'wall') col += `
+      if ( uBrickOn > 0.5 ) {
+        gkS = 1; gkUv = vGkUv / vec2( 2.05, 1.65 );   // Bricks101 at real scale: ~10 bricks x 24 courses per tile
+        vec3 pb = phTC( PH_BRICK, gkUv ).rgb * 0.92;
+        float wy = vGkW.y;                          // light grime / rising damp at grade
+        pb *= 1.0 - 0.16 * ( 1.0 - smoothstep( 0.05, 0.9, wy ) ) * ( 0.75 + 0.25 * sin( vGkUv.x * 2.3 ) );
+        diffuseColor.rgb *= pb;
+      }`;
+    else if (kind === 'roof') col += `
+      if ( gkKi == 0 && uSlateOn > 0.5 ) { gkS = 2; gkUv = vGkUv / 2.5; diffuseColor.rgb *= phTC( PH_SLATE, gkUv ).rgb * 2.1; }
+      else if ( gkKi == 1 && uRooftileOn > 0.5 ) { gkS = 3; gkUv = vGkUv / vec2( 3.0, 2.7 ); diffuseColor.rgb *= phTC( PH_ROOFTILE, gkUv ).rgb / max( vColor, vec3( 0.05 ) ); }`;
+    else if (kind === 'paint') col += `
+      if ( gkKi == 1 && uLimestoneOn > 0.5 ) {      // Indiana limestone dressings (travertine set warmed + desaturated)
+        gkS = 4; gkUv = vGkUv / 3.3; vec3 ps = phTC( PH_LIMESTONE, gkUv ).rgb;
+        ps = mix( vec3( gkLum( ps ) ), ps, 0.38 ) * vec3( 1.05, 1.0, 0.88 ) * 1.04;
+        diffuseColor.rgb *= ps / gkLum( vColor );
+      } else if ( gkKi == 2 && uConcreteOn > 0.5 ) { gkS = 5; gkUv = vGkUv / 3.0; diffuseColor.rgb *= phTC( PH_CONCRETE, gkUv ).rgb * 0.85 / gkLum( vColor ); }
+      if ( gkKi > 0 ) diffuseColor.rgb *= 1.0 - 0.12 * ( 1.0 - smoothstep( 0.0, 0.6, vGkW.y ) );   // grime at grade on stone`;
+    const hasMap = kind !== 'paint';
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', col + (hasMap ? '\nif ( gkS == 0 ) {\n#include <map_fragment>\n}\n' : '\n'));
+    if (maps === 'C') return; // far level / low+medium: colour only
+    // --- packed roughness / AO (R = roughness, G = AO) on high
+    sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      if ( gkS > 0 && uPHQ > 0.5 ) {
+        vec3 rah; ${pick(kind, 'R', 'rah')}
+        roughnessFactor = mix( 0.62, 0.97, rah.r );
+        diffuseColor.rgb *= mix( 1.0, rah.g, 0.7 );
+      }`);
+    // --- normal: photo normal replaces the procedural one
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `
+      if ( gkS > 0 ) { if ( uPHQ > 0.5 ) { vec3 gkN; ${pick(kind, 'N', 'gkN')} normal = gkNormal( normal, - vViewPosition, gkUv, gkN, ${kind === 'paint' ? '0.7' : '1.0'} ); } }
+      else {
+      #include <normal_fragment_maps>
+      }`);
+  };
+  if (wx) weatherize(ctx, mat, wx);
+  mat.customProgramCacheKey = () => key; // after weatherize: its default key is shared by every chained material
+  return mat;
+}
+// GLSL statement sampling the active set (gkS) of a material kind into variable v (one array sample)
+function pick(kind, slot, v) {
+  if (kind === 'wall') return `${v} = phT${slot}( PH_BRICK, gkUv ).rgb;`;
+  if (kind === 'roof') return `${v} = phT${slot}( gkS == 2 ? PH_SLATE : PH_ROOFTILE, gkUv ).rgb;`; // one sample, layer selected
+  return `${v} = phT${slot}( gkS == 4 ? PH_LIMESTONE : PH_CONCRETE, gkUv ).rgb;`;
 }

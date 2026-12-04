@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import {
   Merger, mat, graniteTex, paverTex, lathe, groundMat, polarRing, rippleWaterMat, createJets, makeNightList, textTex,
   addWeather, WARM_LIGHT, GOLD_LIGHT,
+  addPhoto,
 } from './_sharedA.js';
 
 export function build(ctx, lm) {
@@ -106,6 +107,7 @@ export function build(ctx, lm) {
   addWeather(mats.granite, ctx, { wet: 0.2 });
   addWeather(mats.band, ctx, { wet: 0.35 });
   addWeather(mats.paver, ctx, { wet: 0.45 });
+  addPhoto(mats.paver, ctx, 'pavers', { tile: 1.6, color: [0.36, 0.35, 0.33], grime: 0, streak: 0 });
   addWeather(mats.steel, ctx, { wet: 0.02, snow: 0.6 });
   M.build(mats, { group, noCast: ['floor', 'band', 'paver', 'lens', 'lensGold', 'plaque'] });
   const wg = new THREE.CircleGeometry(R_IN + 0.01, 40).rotateX(-Math.PI / 2).translate(0, WATER_Y, 0);

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, hash1, hash2, Grid, Batch, segDist2, pointInPoly, ccw, cleanRing, bbox, cleanName } from './util.js';
 import { patch, weatherGLSL, WU } from './shaders.js';
+import { photoArrayUniforms, photoArrayPars } from './photo.js';
 import { InstanceSet } from './vegetation.js';
 import { layerY } from './ground.js';
 
@@ -101,6 +102,7 @@ function kitMaterial(ctx) {
 const DECAL_GLSL = /* glsl */`
   vec2 du = vDUv; float k = vK;
   vec3 mul = texture2D(tDirt, vWPos.xz * 0.7).rgb * vec3(0.4, 0.23, 0.14);
+  if (uMulchOn > 0.5) mul = phTC(PH_MULCH, vWPos.xz / 1.5).rgb * vec3(0.5, 0.36, 0.33);
   vec3 c = mul; float dRough = 0.95; float dB = 0.0;
   float edge = smoothstep(0.88, 0.95, du.x);
   float fwg = fwidth(vWPos.x);
@@ -145,11 +147,11 @@ const DECAL_GLSL = /* glsl */`
 function decalMaterial(ctx, tex) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   patch(m, {
-    key: 'world-decal-v1', world: true, layerBias: true, clouds: true, season: true,
-    uniforms: { tDirt: { value: tex.dirt }, uSnow: ctx.uniforms.uSnow, uWet: ctx.uniforms.uWet },
+    key: 'world-decal-v3', world: true, layerBias: true, clouds: true, season: true,
+    uniforms: { tDirt: { value: tex.dirt }, uSnow: ctx.uniforms.uSnow, uWet: ctx.uniforms.uWet, ...photoArrayUniforms(['mulch'], 'C') },
     vertexPars: 'attribute float aK; varying float vK; varying vec2 vDUv;',
     vBegin: 'vK = aK; vDUv = uv;',
-    fragmentPars: 'uniform sampler2D tDirt; uniform float uSnow; uniform float uWet; varying float vK; varying vec2 vDUv;',
+    fragmentPars: 'uniform sampler2D tDirt; uniform float uSnow; uniform float uWet; varying float vK; varying vec2 vDUv;' + photoArrayPars(['mulch'], 'C'),
     frag: {
       color_fragment: { after: DECAL_GLSL },
       roughnessmap_fragment: { after: 'roughnessFactor = dRough;' },

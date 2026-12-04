@@ -6,6 +6,7 @@
 // UVs are in METERS everywhere; tiling textures carry repeat = 1 / tileSize.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PH_LAYER, PHQ, loadPhotoTextures, photoArrayUniforms, photoArrayPars } from '../world/photo.js';
 
 export { THREE };
 export const PURDUE_GOLD = '#CFB991';
@@ -106,14 +107,14 @@ export function brickTex(key = 'brick', o = {}) {
 // Indiana limestone ashlar (or smooth when joints = false)
 export function limestoneTex(key = 'lime', o = {}) {
   return cached('lime:' + key, () => {
-    const { base = '#d9cfb6', joints = true, seed = 11, course = 0.6, tile = [2.4, 2.4] } = o;
+    const { base = '#ddd0b2', joints = true, seed = 11, course = 0.6, tile = [2.4, 2.4] } = o;
     const W = 512, Hh = 512, c = mkCanvas(W, Hh), g = c.getContext('2d');
     const hc = mkCanvas(W, Hh), hg = hc.getContext('2d');
     const rnd = rng(seed); const [r0, g0, b0] = hexRgb(base);
     g.fillStyle = base; g.fillRect(0, 0, W, Hh); hg.fillStyle = '#c8c8c8'; hg.fillRect(0, 0, W, Hh);
     // cloudy mottling
-    for (let i = 0; i < 260; i++) {
-      const x = rnd() * W, y = rnd() * Hh, rr = 10 + rnd() * 60, v = (rnd() - 0.5) * 18;
+    for (let i = 0; i < 120; i++) {
+      const x = rnd() * W, y = rnd() * Hh, rr = 6 + rnd() * 28, v = (rnd() - 0.5) * 8;
       const grd = g.createRadialGradient(x, y, 0, x, y, rr);
       grd.addColorStop(0, `rgba(${clamp255(r0 + v)},${clamp255(g0 + v)},${clamp255(b0 + v * 1.2)},0.35)`); grd.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = grd; g.fillRect(x - rr, y - rr, rr * 2, rr * 2);
@@ -370,6 +371,9 @@ const WX_FRAG_SURF = `#include <metalnessmap_fragment>
     diffuseColor.rgb *= 1.0 + 0.055 * lvB * uGrimeKB;
     float grB = ( 1.0 - smoothstep( 0.0, 1.4, vWPB.y ) ) * ( 1.0 - abs( vWNB.y ) );
     diffuseColor.rgb *= 1.0 - 0.22 * grB * uGrimeKB;
+    float stColB = fract( sin( floor( vUvB.x * 2.3 ) * 91.7 + 3.1 ) * 4375.85 );
+    float stB = step( 0.55, stColB ) * pow( 1.0 - fract( ( vWPB.y + 0.4 ) / 3.9 ), 2.0 ) * ( 1.0 - abs( vWNB.y ) );
+    diffuseColor.rgb *= ( 1.0 - 0.1 * stB * uGrimeKB ) * ( 1.0 - 0.18 * max( 0.0, - vWNB.y ) * uGrimeKB );
     roughnessFactor = mix( roughnessFactor, 0.1, wetB * 0.85 );
     float nB = fract( sin( dot( floor( vWPB.xz * 1.7 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
     float snowB = uSnowB * uSnowKB * smoothstep( 0.4 + 0.15 * nB, 0.75, vWNB.y );
@@ -384,11 +388,50 @@ const WX_FRAG_EMI = `#include <emissivemap_fragment>
     float hB = 1.0 - smoothstep( 0.0, uWashHB, vWPB.y );
     totalEmissiveRadiance += uWashColB * diffuseColor.rgb * ( uNightB * uWashB * sideB * poolB * hB * hB );
   }`;
+const PH_TBN_GLSL = `
+mat3 phTBNB( vec3 eyePos, vec3 N, vec2 uv ) {
+  vec3 q0 = dFdx( eyePos ), q1 = dFdy( eyePos ); vec2 st0 = dFdx( uv ), st1 = dFdy( uv );
+  vec3 q1perp = cross( q1, N ), q0perp = cross( N, q0 );
+  vec3 T = q1perp * st0.x + q0perp * st1.x, B = q1perp * st0.y + q0perp * st1.y;
+  float det = max( dot( T, T ), dot( B, B ) ); float sc = det == 0.0 ? 0.0 : inversesqrt( det );
+  return mat3( T * sc, B * sc, N );
+}`;
+// photo-scanned set (js/world/photo.js) sampled at real scale through the geometry's metre UVs; procedural fallback
+// while the set is not loaded (headless harness, failed fetch). 3 samples: colour, packed rah, normal (high only).
+function photoSurf(K, L) {
+  return `
+  float phOnB = 0.0; vec2 phUvB = vUvB / uPhTileB;
+  if ( u${K}On > 0.5 ) {
+    phOnB = 1.0;
+    vec3 pc_ = phTC( ${L}, phUvB ).rgb;
+    float pl_ = dot( pc_, vec3( 0.2126, 0.7152, 0.0722 ) );
+    pc_ = mix( vec3( pl_ ), pc_, 1.0 - uPhDesatB ) * uPhTintB * diffuse;
+    vec3 rah_ = phTR( ${L}, phUvB ).rgb;
+    diffuseColor.rgb = pc_ * mix( 1.0, rah_.g, uPhAOB );
+    roughnessFactor = mix( uPhRoughB.x, uPhRoughB.y, rah_.r );
+  }`;
+}
+function photoNorm(K, L) {
+  return `#include <normal_fragment_maps>
+  if ( phOnB > 0.5 && uPHQ > 0.5 ) {
+    vec3 pn_ = phTN( ${L}, phUvB ).rgb * 2.0 - 1.0; pn_.xy *= uPhNrmB;
+    normal = normalize( phTBNB( - vViewPosition, nonPerturbedNormal, phUvB ) * pn_ );
+  }`;
+}
 export function weatherize(ctx, mat, o = {}) {
   if (!mat || mat.userData.wxB) return mat;
-  const { wash = 0, washH = 13, washCol = '#ffcb8e', snow = 1, wet = 1, grime = 1 } = o;
+  const { wash = 0, washH = 13, washCol = '#ffcb8e', snow = 1, wet = 1, grime = 1, photo = null } = o;
   const U = ctx?.uniforms || {};
   const u = { uWashB: { value: wash }, uWashHB: { value: washH }, uWashColB: { value: new THREE.Color(washCol) }, uSnowKB: { value: snow }, uWetKB: { value: wet }, uGrimeKB: { value: grime } };
+  let K = null, L = null, maps = 'CR';
+  if (photo && PH_LAYER[photo.set] !== undefined) {
+    K = photo.set[0].toUpperCase() + photo.set.slice(1); L = 'PH_' + photo.set.toUpperCase();
+    maps = PHQ.value > 0.5 ? 'CNR' : 'CR'; // shared texture arrays: <= 3 photo samplers; normal array only on high
+    Object.assign(u, photoArrayUniforms([photo.set], maps), {
+      uPhTileB: { value: new THREE.Vector2(...(photo.tile || [2, 2])) }, uPhTintB: { value: new THREE.Vector3(...(photo.tint || [1, 1, 1])) },
+      uPhDesatB: { value: photo.desat ?? 0 }, uPhNrmB: { value: photo.nrm ?? 1 }, uPhAOB: { value: photo.ao ?? 0.7 }, uPhRoughB: { value: new THREE.Vector2(...(photo.rough || [0.6, 0.97])) },
+    });
+  }
   mat.userData.wxB = u;
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
@@ -396,22 +439,35 @@ export function weatherize(ctx, mat, o = {}) {
     sh.uniforms.uSnowB = U.uSnow || { value: 0 }; sh.uniforms.uWetB = U.uWet || { value: 0 }; sh.uniforms.uNightB = U.uNight || { value: 0 };
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWNB;\nvarying vec3 vWPB;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWNB;\nvarying vec3 vWPB;\nvarying vec2 vUvB;')
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWNB = normalize( mat3( modelMatrix ) * objectNormal );')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPB = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWNB;\nvarying vec3 vWPB;\nuniform float uSnowB, uWetB, uNightB, uWashB, uWashHB, uSnowKB, uWetKB, uGrimeKB;\nuniform vec3 uWashColB;')
-      .replace('#include <metalnessmap_fragment>', WX_FRAG_SURF)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPB = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;\nvUvB = uv;');
+    let pars = '#include <common>\nvarying vec3 vWNB;\nvarying vec3 vWPB;\nvarying vec2 vUvB;\nuniform float uSnowB, uWetB, uNightB, uWashB, uWashHB, uSnowKB, uWetKB, uGrimeKB;\nuniform vec3 uWashColB;';
+    if (K) pars += '\n' + photoArrayPars([photo.set], maps) + 'uniform vec2 uPhTileB, uPhRoughB; uniform vec3 uPhTintB; uniform float uPhDesatB, uPhNrmB, uPhAOB;' + PH_TBN_GLSL;
+    let fs = sh.fragmentShader.replace('#include <common>', pars)
+      .replace('#include <metalnessmap_fragment>', K ? WX_FRAG_SURF.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>' + photoSurf(K, L)) : WX_FRAG_SURF)
       .replace('#include <emissivemap_fragment>', WX_FRAG_EMI);
+    if (K && maps.includes('N')) fs = fs.replace('#include <normal_fragment_maps>', photoNorm(K, L));
+    sh.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => 'wxB2' + (prev && prev !== THREE.Material.prototype.onBeforeCompile ? 'p' : '');
+  mat.customProgramCacheKey = () => 'wxB4' + (K || '') + maps + (prev && prev !== THREE.Material.prototype.onBeforeCompile ? 'p' : '');
   return mat;
 }
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const nscale = (s) => new THREE.Vector2(s, s);
 
+// photo-set parameters (tint is relative to the scanned set; diffuse colour of the material multiplies too)
+export const PHOTO = {
+  brick: { set: 'brick', tile: [2.05, 1.65], tint: [1.08, 0.94, 0.86], rough: [0.7, 0.97] },
+  limestone: { set: 'limestone', tile: [5.4, 3.6], desat: 0.55, tint: [1.2, 1.12, 0.94], nrm: 0.75, rough: [0.6, 0.92] },
+  concrete: { set: 'concrete', tile: [3.0, 3.0], desat: 0.5, tint: [0.95, 0.95, 0.94], nrm: 0.6, rough: [0.75, 0.98] },
+  rooftile: { set: 'rooftile', tile: [3.0, 2.7], tint: [1.0, 1.0, 1.0], rough: [0.55, 0.85] },
+  slate: { set: 'slate', tile: [2.5, 2.5], desat: 0.7, tint: [2.0, 2.15, 2.4], nrm: 0.9, rough: [0.45, 0.75] },
+  pavers: { set: 'pavers', tile: [2.4, 2.4], tint: [1.0, 1.0, 1.0], rough: [0.75, 0.95] },
+};
 export function getMats(ctx) {
   if (M._ready) return M;
+  loadPhotoTextures(ctx); // idempotent; the world build normally started it already
   ANISO = ctx?.quality?.anisotropy || 8;
   const brick = brickTex('purdue', { base: '#9d4b2f', vary: 24, dark: 0.07 });
   M.brick = std({ map: brick.map, normalMap: brick.normal, normalScale: nscale(0.9), roughness: 0.9 });
@@ -450,7 +506,7 @@ export function getMats(ctx) {
   M.white = std({ color: '#f2f0ea', roughness: 0.6 });
   for (const kind of ['sash', 'leaded', 'curtain', 'storefront']) {
     const t = windowTex(kind);
-    const base = { map: t.map, emissiveMap: t.emi, emissive: new THREE.Color('#ffffff'), roughness: kind === 'leaded' ? 0.25 : 0.08, metalness: kind === 'curtain' ? 0.45 : 0.25, envMapIntensity: 1.2 };
+    const base = { map: t.map, emissiveMap: t.emi, emissive: new THREE.Color('#ffffff'), roughness: kind === 'leaded' ? 0.22 : 0.05, metalness: kind === 'curtain' ? 0.5 : 0.35, envMapIntensity: 1.0 };
     M[kind + 'Lit'] = nightMat(std(base), 0, kind === 'leaded' ? 1.6 : 1.25);
     M[kind + 'Dim'] = nightMat(std(base), 0, 0.12);
   }
@@ -473,15 +529,25 @@ export function getMats(ctx) {
   M.copperTan = std({ map: ctan.map, normalMap: ctan.normal, roughness: 0.42, metalness: 0.6 });
   M.rustPanel = std({ map: panelTex('rust'), roughness: 0.48, metalness: 0.45, side: THREE.DoubleSide });
   M.fascia = std({ color: '#ddd0b2', roughness: 0.55, metalness: 0.15 });
-  for (const k of ['tile', 'copperTan', 'rustPanel']) weatherize(ctx, M[k]);
+  weatherize(ctx, M.tile, { photo: PHOTO.rooftile });
+  for (const k of ['copperTan', 'rustPanel']) weatherize(ctx, M[k]);
   weatherize(ctx, M.fascia, { wash: 0.9 });
   // weather + facade wash on every opaque architectural material
   const W = (k, o) => weatherize(ctx, M[k], o);
-  for (const k of ['brick', 'brickDark', 'brickModern']) W(k, { wash: 0.85 });
-  for (const k of ['lime', 'limeSmooth']) W(k, { wash: 0.6 });
-  W('limeUplit', { wash: 1.7, washH: 14 });
-  for (const k of ['concrete', 'concreteLight', 'granite', 'white', 'frame']) W(k, { wash: 0.35 });
-  for (const k of ['slate', 'copper', 'zinc', 'silver', 'roofFlat', 'paving', 'metalDark', 'metal', 'black', 'gold', 'goldPaint', 'bronze', 'wood', 'door']) W(k);
+  // photo sets at real scale (brick tile 2.05 x 1.65 m = 24 courses; limestone ashlar 0.9 x 0.6 m blocks),
+  // tinted to Purdue's warm orange-red brick and warm-cream Indiana limestone
+  W('brick', { wash: 0.85, photo: PHOTO.brick });
+  W('brickDark', { wash: 0.85, photo: { ...PHOTO.brick, tint: [0.76, 0.64, 0.62] } });
+  W('brickModern', { wash: 0.85, photo: { ...PHOTO.brick, tint: [0.94, 0.8, 0.78], desat: 0.1 } });
+  W('lime', { wash: 0.6, photo: PHOTO.limestone });
+  W('limeSmooth', { wash: 0.6, photo: { ...PHOTO.limestone, tile: [7.2, 4.8], nrm: 0.4 } });
+  W('limeUplit', { wash: 1.7, washH: 14, photo: { ...PHOTO.limestone, tile: [7.2, 4.8], nrm: 0.4 } });
+  W('concrete', { wash: 0.35, photo: PHOTO.concrete });
+  W('concreteLight', { wash: 0.35, photo: { ...PHOTO.concrete, tint: [1.2, 1.18, 1.14] } });
+  W('granite', { wash: 0.35, photo: { ...PHOTO.concrete, tint: [1.0, 1.0, 1.0], rough: [0.35, 0.6] } });
+  for (const k of ['white', 'frame']) W(k, { wash: 0.35 });
+  W('slate', { photo: PHOTO.slate }); W('paving', { photo: PHOTO.pavers }); W('roofFlat', { photo: { set: 'gravel', tile: [2.2, 2.2], tint: [1.6, 1.55, 1.5], rough: [0.85, 1.0] } });
+  for (const k of ['copper', 'zinc', 'silver', 'metalDark', 'metal', 'black', 'gold', 'goldPaint', 'bronze', 'wood', 'door']) W(k);
   M._ready = true;
   return M;
 }
