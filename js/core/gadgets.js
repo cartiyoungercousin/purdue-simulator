@@ -180,9 +180,9 @@ function buildJetpack(ctx, hi) {
   const emblem = new THREE.ExtrudeGeometry(pShape(0.11), { depth: 0.006, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.0018, bevelSegments: 1, curveSegments: 1 });
   goldParts.push(emblem.rotateY(Math.PI).translate(0, 0.07, -0.174));
   goldParts.push(new RoundedBoxGeometry(0.11, 0.008, 0.008, 1, 0.003).translate(0, -0.06, -0.177)); // underline bar
-  goldParts.push(new RoundedBoxGeometry(0.05, 0.04, 0.014, 1, 0.005).translate(0, -0.2, 0.322));    // belt buckle
-  goldParts.push(new RoundedBoxGeometry(0.04, 0.03, 0.012, 1, 0.004).translate(0, 0.12, 0.346));    // chest buckle
-  for (const sx of [-1, 1]) goldParts.push(new RoundedBoxGeometry(0.04, 0.012, 0.012, 1, 0.004).translate(sx * 0.105, 0.08, 0.333)); // strap sliders
+  goldParts.push(new RoundedBoxGeometry(0.05, 0.04, 0.014, 1, 0.005).translate(0, -0.2, 0.338));    // belt buckle
+  goldParts.push(new RoundedBoxGeometry(0.04, 0.03, 0.012, 1, 0.004).translate(0, 0.12, 0.363));    // chest buckle
+  for (const sx of [-1, 1]) goldParts.push(new RoundedBoxGeometry(0.04, 0.012, 0.012, 1, 0.004).translate(sx * 0.116, 0.08, 0.352)); // strap sliders
   const gold = merge(goldParts);
 
   // --- straps (outward direction measured from an assumed torso axis at local z=0.17)
@@ -217,12 +217,12 @@ function buildJetpack(ctx, hi) {
   const strapParts = [];
   const sseg = hi ? 26 : 14;
   for (const sx of [-1, 1]) {
-    strapParts.push(strap([V(sx * 0.09, 0.19, -0.02), V(sx * 0.1, 0.29, 0.03), V(sx * 0.11, 0.335, 0.14), V(sx * 0.11, 0.27, 0.29),
-      V(sx * 0.108, 0.08, 0.333), V(sx * 0.12, -0.12, 0.315)], 0.048, 0.008, false, sseg));
+    strapParts.push(strap([V(sx * 0.09, 0.19, -0.02), V(sx * 0.1, 0.295, 0.03), V(sx * 0.115, 0.345, 0.14), V(sx * 0.118, 0.275, 0.305),
+      V(sx * 0.118, 0.08, 0.352), V(sx * 0.128, -0.12, 0.332)], 0.048, 0.008, false, sseg));
   }
-  const belt = []; for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; belt.push(V(Math.sin(a) * 0.205, -0.2, 0.15 + Math.cos(a) * 0.168)); }
+  const belt = []; for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; belt.push(V(Math.sin(a) * 0.212, -0.2, 0.155 + Math.cos(a) * 0.178)); }
   strapParts.push(strap(belt, 0.055, 0.008, true, hi ? 32 : 20));
-  strapParts.push(strap([V(-0.11, 0.12, 0.333), V(0, 0.12, 0.345), V(0.11, 0.12, 0.333)], 0.026, 0.006, false, 6));
+  strapParts.push(strap([V(-0.118, 0.12, 0.35), V(0, 0.12, 0.362), V(0.118, 0.12, 0.35)], 0.026, 0.006, false, 6));
   const straps = merge(strapParts);
 
   // --- nozzle interiors (emissive): inner lining, throat plate, inner cones, status LED

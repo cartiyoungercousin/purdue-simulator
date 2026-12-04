@@ -1,4 +1,5 @@
-// Purdue student avatar: a realistically proportioned (~7.5 heads) procedurally sculpted figure, skinned to a
+// Purdue student avatar: a realistically proportioned (~7.5 heads), heavily muscled athlete (V-taper, fitted tee,
+// sculpted delts/biceps/forearms with veins, square stubbled jaw), procedurally sculpted and skinned to a
 // procedural bone rig with a physically driven gait (foot-planting IK), idle life, jumps, landings and gadget poses.
 //
 // Rendering: the whole body is ONE skinned mesh with one material. Every vertex carries a material slot
@@ -32,22 +33,26 @@ const gauss = (d, s) => Math.exp(-(d / s) * (d / s));
 const AH = 0.085, BF = 0.12, HB = 0.07;               // ankle height, ball forward, heel back
 const L_TH = 0.415, L_SH = 0.415, L_UA = 0.295, L_FA = 0.26;
 const HIPS_Y = 0.96;
+const HX = 0.098;                                       // hip joint half-width (athletic build: thick thighs)
+const SHX = 0.205;                                      // clavicle -> shoulder joint (broad shoulders)
 
 // Head (head-bone local space; head bone sits at the skull base, model y = 1.58)
 const HC = [0, 0.08, 0.012], HR = [0.079, 0.116, 0.097];
+let JAW = 1;  // 1 = athletic square jaw (player), 0 = neutral (pedestrians)
 function headPt(th, ph, inf, out) {
   const st = Math.sin(th), ct = Math.cos(th);
   const dx = st * Math.sin(ph), dy = ct, dz = st * Math.cos(ph), aph = Math.abs(ph);
   let x = dx * HR[0], y = dy * HR[1], z = dz * HR[2];
   const front = smooth(-0.2, 0.6, dz), low = smooth(0.0, 0.95, -dy);
-  x *= 1 - 0.2 * Math.pow(low, 1.6) - 0.2 * Math.pow(low, 3.2) * front;          // jaw -> narrow chin
+  x *= 1 - lerp(0.2, 0.12, JAW) * Math.pow(low, lerp(1.6, 1.8, JAW)) - lerp(0.2, 0.22, JAW) * Math.pow(low, lerp(3.2, 3.6, JAW)) * front; // jaw -> chin
+  x *= 1 + 0.035 * JAW * gauss(dy + 0.6, 0.14) * smooth(-0.7, 0.1, dz);          // jaw angle (masseter)
   x *= 1 - 0.045 * gauss(dy - 0.28, 0.16) * gauss(aph - 1.15, 0.35);            // temples
   if (dz < 0) { z *= 1 + 0.1 * smooth(-0.55, 0.35, dy); z *= 1 - 0.55 * Math.pow(low, 1.4); } // skull back, nape
   else {
     z *= 1 - 0.1 * low;                                                            // jaw recedes
     z *= 1 - 0.07 * smooth(0.6, 1, dz) * (1 - low);                                // flatter face plane
-    z += 0.011 * gauss(dy + 0.86, 0.13) * dz * dz * dz;                            // chin
-    z += 0.0045 * gauss(dy - 0.19, 0.075) * smooth(0.55, 0.9, dz);                 // brow ridge
+    z += lerp(0.011, 0.015, JAW) * gauss(dy + 0.86, 0.13) * dz * dz * dz;          // chin
+    z += lerp(0.0045, 0.0062, JAW) * gauss(dy - 0.19, 0.075) * smooth(0.55, 0.9, dz); // brow ridge
   }
   y *= 1 + 0.04 * low;
   // cheekbones out, eye sockets in (radial)
@@ -72,10 +77,10 @@ const BONES = [
   ['head', 4, 0, 0.1, 0.01, 'YXZ'],
   ['eyes', 5, 0, EC[1], EC[2], 'XYZ'],          // upper eyelids (blink)
   ['hair', 5, 0, 0.06, -0.01, 'XYZ'],
-  ['clavL', 3, 0.025, 0.17, -0.01, 'XYZ'], ['armL', 8, 0.165, 0.015, 0, 'XZY'], ['foreL', 9, 0, -L_UA, 0, 'XYZ'], ['handL', 10, 0, -L_FA, 0, 'XZY'], ['fingL', 11, 0, -0.092, 0, 'XYZ'],
-  ['clavR', 3, -0.025, 0.17, -0.01, 'XYZ'], ['armR', 13, -0.165, 0.015, 0, 'XZY'], ['foreR', 14, 0, -L_UA, 0, 'XYZ'], ['handR', 15, 0, -L_FA, 0, 'XZY'], ['fingR', 16, 0, -0.092, 0, 'XYZ'],
-  ['thighL', 1, 0.09, -0.045, 0, 'XZY'], ['shinL', 18, 0, -L_TH, 0, 'XYZ'], ['footL', 19, 0, -L_SH, 0, 'YXZ'], ['toeL', 20, 0, -0.065, BF, 'XYZ'],
-  ['thighR', 1, -0.09, -0.045, 0, 'XZY'], ['shinR', 22, 0, -L_TH, 0, 'XYZ'], ['footR', 23, 0, -L_SH, 0, 'YXZ'], ['toeR', 24, 0, -0.065, BF, 'XYZ'],
+  ['clavL', 3, 0.025, 0.17, -0.01, 'XYZ'], ['armL', 8, SHX, 0.015, 0, 'XZY'], ['foreL', 9, 0, -L_UA, 0, 'XYZ'], ['handL', 10, 0, -L_FA, 0, 'XZY'], ['fingL', 11, 0, -0.092, 0, 'XYZ'],
+  ['clavR', 3, -0.025, 0.17, -0.01, 'XYZ'], ['armR', 13, -SHX, 0.015, 0, 'XZY'], ['foreR', 14, 0, -L_UA, 0, 'XYZ'], ['handR', 15, 0, -L_FA, 0, 'XZY'], ['fingR', 16, 0, -0.092, 0, 'XYZ'],
+  ['thighL', 1, HX, -0.045, 0, 'XZY'], ['shinL', 18, 0, -L_TH, 0, 'XYZ'], ['footL', 19, 0, -L_SH, 0, 'YXZ'], ['toeL', 20, 0, -0.065, BF, 'XYZ'],
+  ['thighR', 1, -HX, -0.045, 0, 'XZY'], ['shinR', 22, 0, -L_TH, 0, 'XYZ'], ['footR', 23, 0, -L_SH, 0, 'YXZ'], ['toeR', 24, 0, -0.065, BF, 'XYZ'],
 ];
 const B = {}; BONES.forEach((b, i) => { B[b[0]] = i; });
 const NB = BONES.length;
@@ -306,7 +311,7 @@ function stripeTexture() {
 // one material for the whole body (see header)
 function bodyMaterial(U, fabric, print) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8, normalMap: fabric, normalScale: new THREE.Vector2(1, 1), map: print });
-  m.customProgramCacheKey = () => 'purdue-character-v2';
+  m.customProgramCacheKey = () => 'purdue-character-v3';
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
@@ -345,42 +350,108 @@ function bodyMaterial(U, fabric, print) {
 }
 
 // ---------------------------------------------------------------- body shape tables
+// Athletic, heavily muscled build in a fitted tee: narrow waist flaring to wide lats, a deep chest and big
+// traps sloping into a thick neck (the classic V-taper).
 const TORSO = resample(norm([
-  { y: 0.903, rx: 0.160, rz: 0.114, rb: 0.109, p: 2.2 },
-  { y: 0.895, rx: 0.166, rz: 0.120, rb: 0.115, p: 2.2 },
-  { y: 0.950, rx: 0.167, rz: 0.122, rb: 0.117, p: 2.2 },
-  { y: 0.958, rx: 0.171, rz: 0.127, rb: 0.120, p: 2.2 },
-  { y: 1.030, rx: 0.169, rz: 0.125, rb: 0.115, p: 2.2 },
-  { y: 1.110, rx: 0.164, rz: 0.120, rb: 0.111, p: 2.25 },
-  { y: 1.210, rx: 0.171, rz: 0.125, rb: 0.112, p: 2.35 },
-  { y: 1.300, rx: 0.180, rz: 0.130, rb: 0.114, p: 2.5 },
-  { y: 1.370, rx: 0.186, rz: 0.123, rb: 0.112, p: 2.7 },
-  { y: 1.420, rx: 0.190, rz: 0.106, rb: 0.100, p: 2.9 },
-  { y: 1.452, rx: 0.152, rz: 0.086, rb: 0.087, p: 2.7 },
-  { y: 1.474, rx: 0.088, rz: 0.072, rb: 0.073, p: 2.2 },
-  { y: 1.484, rx: 0.062, rz: 0.063, rb: 0.064, p: 2.0 },
-], { p: 2 }), 2);
+  { y: 0.903, rx: 0.158, rz: 0.113, rb: 0.110, p: 2.2 },
+  { y: 0.895, rx: 0.163, rz: 0.118, rb: 0.115, p: 2.2 },
+  { y: 0.950, rx: 0.164, rz: 0.119, rb: 0.115, p: 2.2 },
+  { y: 0.958, rx: 0.166, rz: 0.122, rb: 0.117, p: 2.2 },
+  { y: 1.030, rx: 0.154, rz: 0.117, rb: 0.111, p: 2.25 },
+  { y: 1.110, rx: 0.160, rz: 0.120, rb: 0.115, p: 2.3 },
+  { y: 1.200, rx: 0.185, rz: 0.130, rb: 0.124, p: 2.45 },
+  { y: 1.285, rx: 0.205, rz: 0.140, rb: 0.130, p: 2.6 },
+  { y: 1.355, rx: 0.212, rz: 0.139, rb: 0.128, p: 2.8 },
+  { y: 1.415, rx: 0.214, rz: 0.122, rb: 0.121, p: 3.0 },
+  { y: 1.445, rx: 0.192, rz: 0.108, rb: 0.114, p: 2.9 },
+  { y: 1.468, rx: 0.152, rz: 0.090, rb: 0.102, p: 2.6 },
+  { y: 1.490, rx: 0.108, rz: 0.080, rb: 0.090, p: 2.3 },
+  { y: 1.508, rx: 0.081, rz: 0.075, rb: 0.077, p: 2.0 },
+], { p: 2 }), 3);
 const torsoW = chain([[B.hips, 0.95], [B.spine, 1.07], [B.chest, 1.25]]);
+// muscle relief pressed through the tee (metres along the surface normal); phi 0 = front, PI = back
+function torsoBump(y, phi) {
+  let a = phi % TAU; if (a < 0) a += TAU; if (a > PI) a = TAU - a;
+  const pecV = y > 1.335 ? gauss(y - 1.335, 0.062) : gauss(y - 1.335, 0.032);      // crisp lower pec line
+  let d = 0.021 * pecV * gauss(a - 0.5, 0.34) - 0.0075 * gauss(a, 0.075) * gauss(y - 1.33, 0.07);
+  const absY = smooth(0.985, 1.045, y) * smooth(1.26, 1.2, y);                       // abs, softened by fabric
+  d += absY * (0.0038 * gauss(a - 0.2, 0.12) * (0.55 + 0.45 * Math.cos((y - 1.005) * TAU / 0.072)) - 0.0028 * gauss(a, 0.05));
+  d += 0.005 * gauss(a - 1.05, 0.22) * gauss(y - 1.17, 0.06);                         // serratus / obliques
+  d += 0.012 * gauss(a - 2.05, 0.42) * gauss(y - 1.27, 0.09);                         // lats
+  d += 0.016 * gauss(a - PI, 0.75) * gauss(y - 1.455, 0.04);                          // traps
+  d += 0.004 * gauss(a - 2.55, 0.25) * gauss(y - 1.33, 0.05);                         // shoulder blades
+  d -= 0.0065 * gauss(a - PI, 0.09) * smooth(0.98, 1.08, y) * smooth(1.42, 1.34, y);  // spine groove between the erectors
+  return d;
+}
+function bumpRing(r, phi, o, bump) {
+  ringY(r, phi, o);
+  const rz = Math.cos(phi) >= 0 ? r.rz : (r.rb ?? r.rz);
+  const dx = (o[0] - (r.cx || 0)) / ((r.rx * r.rx) || 1), dz = (o[2] - (r.cz || 0)) / ((rz * rz) || 1), l = Math.hypot(dx, dz);
+  if (l > 1e-9) { const b = bump(r.y, phi); o[0] += dx / l * b; o[2] += dz / l * b; }
+}
+const torsoPt = (r, phi, o) => bumpRing(r, phi, o, torsoBump);
+function torsoSurf(T, y, phi, out, nOut) { // surfAt + muscle relief (the tee follows the body)
+  const n = nOut || [0, 0, 0];
+  surfAt(T, y, phi, out, n);
+  const b = torsoBump(y, phi); out[0] += n[0] * b; out[2] += n[2] * b;
+  return out;
+}
 const PELVIS = resample(norm([
-  { y: 0.792, rx: 0.0, rz: 0.0, rb: 0.0 }, { y: 0.80, rx: 0.07, rz: 0.05, rb: 0.055 }, { y: 0.84, rx: 0.146, rz: 0.098, rb: 0.106 }, { y: 0.885, rx: 0.14, rz: 0.096, rb: 0.1, cz: -0.002 },
-  { y: 0.95, rx: 0.134, rz: 0.094, rb: 0.094 }, { y: 1.02, rx: 0.13, rz: 0.09, rb: 0.088 },
+  { y: 0.792, rx: 0.0, rz: 0.0, rb: 0.0 }, { y: 0.80, rx: 0.08, rz: 0.054, rb: 0.062 }, { y: 0.84, rx: 0.174, rz: 0.106, rb: 0.124 }, { y: 0.885, rx: 0.164, rz: 0.101, rb: 0.116, cz: -0.002 },
+  { y: 0.95, rx: 0.148, rz: 0.097, rb: 0.1 }, { y: 1.02, rx: 0.142, rz: 0.093, rb: 0.091 },
 ], { cz: 0, rb: 0.1 }), 2);
+// jeans over big quads (vastus medialis teardrop above the knee) and calves that fill the back of the leg
 function legTable(s) {
   return resample(norm([
-    { y: 0.092, rx: 0.06, rz: 0.064 }, { y: 0.126, rx: 0.062, rz: 0.066 }, { y: 0.134, rx: 0.057, rz: 0.061 },
-    { y: 0.25, rx: 0.053, rz: 0.057 }, { y: 0.38, rx: 0.058, rz: 0.064, cz: -0.006 }, { y: 0.50, rx: 0.058, rz: 0.062 },
-    { y: 0.62, rx: 0.066, rz: 0.07 }, { y: 0.75, rx: 0.074, rz: 0.078 }, { y: 0.84, rx: 0.078, rz: 0.082 }, { y: 0.89, rx: 0.066, rz: 0.076 },
-    { y: 0.93, rx: 0.048, rz: 0.055 }, { y: 0.95, rx: 0, rz: 0 },
-  ], { cx: s * 0.09, cz: 0 }), 2);
+    { y: 0.092, rx: 0.062, rz: 0.066, rb: 0.066 }, { y: 0.126, rx: 0.064, rz: 0.068, rb: 0.068 }, { y: 0.134, rx: 0.059, rz: 0.063, rb: 0.063 },
+    { y: 0.25, rx: 0.056, rz: 0.058, rb: 0.063 }, { y: 0.37, rx: 0.068, rz: 0.064, rb: 0.086, cz: -0.004 }, { y: 0.50, rx: 0.062, rz: 0.066, rb: 0.064 },
+    { y: 0.62, rx: 0.079, rz: 0.083, rb: 0.076 }, { y: 0.74, rx: 0.091, rz: 0.095, rb: 0.089 }, { y: 0.83, rx: 0.095, rz: 0.097, rb: 0.094 }, { y: 0.89, rx: 0.083, rz: 0.089, rb: 0.09 },
+    { y: 0.93, rx: 0.055, rz: 0.06, rb: 0.06 }, { y: 0.95, rx: 0, rz: 0, rb: 0 },
+  ], { cx: s * HX, cz: 0 }), 2);
+}
+
+// Bare muscular arm (bind pose: hanging straight down, palm facing the body). Base cross-section table
+// (rx across, rz front-back) plus deltoid, biceps, triceps and forearm bulges. c = front (+z) component,
+// u = outward component of the ring direction.
+const ARM_T = [
+  [0.872, 0.022, 0.029], [0.90, 0.025, 0.032], [0.95, 0.033, 0.038], [1.0, 0.044, 0.045], [1.05, 0.052, 0.05],
+  [1.09, 0.054, 0.051], [1.13, 0.048, 0.048], [1.17, 0.051, 0.053], [1.22, 0.058, 0.06], [1.28, 0.063, 0.066],
+  [1.34, 0.065, 0.066], [1.40, 0.064, 0.062], [1.43, 0.06, 0.058], [1.455, 0.05, 0.048], [1.472, 0.03, 0.03], [1.48, 0.0, 0.0],
+];
+const pos0 = (v) => (v > 0 ? v : 0);
+function armBase(y) {
+  let i = 0; while (i < ARM_T.length - 2 && ARM_T[i + 1][0] < y) i++;
+  const a = ARM_T[i], b = ARM_T[i + 1], t = smooth(a[0], b[0], y);
+  return [lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+}
+function armBump(y, c, u) {
+  const top = smooth(1.48, 1.445, y);               // the cap closes over the shoulder
+  return top * (
+    0.017 * gauss(y - 1.255, 0.065) * Math.pow(pos0(c), 1.3) * (1 - 0.3 * Math.abs(u))           // biceps
+    + 0.014 * gauss(y - 1.31, 0.075) * Math.pow(pos0(-c * 0.75 + u * 0.45), 1.3)                // triceps (horseshoe)
+    + 0.018 * gauss(y - 1.39, 0.05) * (0.3 + 0.7 * pos0(u))                                        // deltoid cap (lateral head)
+    + 0.004 * gauss(y - 1.385, 0.03) * pos0(c * 0.8 + u * 0.3)                                     // front delt
+    + 0.011 * gauss(y - 1.065, 0.05) * pos0(c * 0.6 + u * 0.6)                                     // brachioradialis
+    + 0.008 * gauss(y - 1.045, 0.06) * pos0(-u * 0.8 + c * 0.3)                                    // forearm flexors
+    + 0.004 * gauss(y - 1.135, 0.02) * pos0(-c));                                                  // elbow point
+}
+// point on arm side s at height y, ring angle phi (0 front, +PI/2 outward), pushed out by inf
+function armPt(s, y, phi, inf, out) {
+  const [rx, rz] = armBase(y), sn = Math.sin(phi), cs = Math.cos(phi);
+  const ex = rx * sn, ez = rz * cs;
+  let nx = rx > 1e-6 ? sn / rx : 0, nz = rz > 1e-6 ? cs / rz : 0; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+  const d = (rx > 1e-6 ? armBump(y, cs, sn) : 0) + inf * smooth(1.48, 1.455, y);
+  out[0] = s * (BIND[B.armL][0] + ex + nx * d); out[1] = y; out[2] = BIND[B.armL][2] + ez + nz * d;
+  return out;
 }
 
 // patch hugging a ring table: (u,v) in [0,1]^2 -> (y, phi); raised by lift(u,v)
-function patchOn(T, nu, nv, map, lift, color) {
+function patchOn(T, nu, nv, map, lift, color, surf = surfAt) {
   const rings = []; for (let i = 0; i <= nv; i++) rings.push({ v: i / nv });
   const P = [0, 0, 0], Nn = [0, 0, 0], yp = [0, 0];
   return loft(rings, nu, (r, phi, o) => {
     const u = phi / TAU; map(u, r.v, yp);
-    surfAt(T, yp[0], yp[1], P, Nn);
+    surf(T, yp[0], yp[1], P, Nn);
     const l = lift(u, r.v);
     o[0] = P[0] + Nn[0] * l; o[1] = P[1]; o[2] = P[2] + Nn[2] * l;
   }, { color: color ? (r, phi, p, c) => color(phi / TAU, r.v, c) : null, open: true, center: [0, 1.1, 0] });
@@ -413,7 +484,7 @@ export class Character {
     this.U = {
       uSlotCol: { value: [C(), C(), C(), C(), C(), C(), C(), C()] },
       uSlotPar: { value: [
-        new THREE.Vector3(0.5, 0.0, 0.4),    // skin
+        new THREE.Vector3(0.46, 0.0, 0.5),   // skin (slight sheen over muscle, warm scatter)
         new THREE.Vector3(0.9, 0.7, 0.0),    // top
         new THREE.Vector3(0.78, 0.6, 0.0),   // pants
         new THREE.Vector3(0.55, 0.15, 0.0),  // shoes
@@ -442,6 +513,7 @@ export class Character {
     this._buildBody();
     this._buildPack();
     this._buildHats();
+    this.bones[B.head].scale.setScalar(1.05);   // after binding: a slightly bigger head suits the broad frame
 
     // ---- animation state
     this.buf = POSES.map(() => new Float32Array(BUF));
@@ -469,20 +541,27 @@ export class Character {
 
     // ---------- head
     {
-      const rings = []; for (let i = 0; i <= 16; i++) rings.push({ t: i / 16 });
-      const g = loft(rings, 20, (r, ph, o) => headPt(r.t * PI, ph, 0, o), {
-        color: (r, ph, p, c) => { // cheeks warmer, slight darkening under the jaw
+      const rings = []; for (let i = 0; i <= 26; i++) rings.push({ t: i / 26 });
+      const g = loft(rings, 32, (r, ph, o) => headPt(r.t * PI, ph, 0, o), {
+        color: (r, ph, p, c) => { // cheeks warmer, darker under the jaw, short stubble along jaw, chin and upper lip
           const a = Math.abs(ph > PI ? ph - TAU : ph), dy = Math.cos(r.t * PI);
-          const blush = 0.08 * gauss(dy + 0.2, 0.18) * gauss(a - 0.75, 0.3);
-          const shade = 0.03 * smooth(-0.75, -1, dy);
-          c[0] = 1 - shade; c[1] = 1 - blush - shade; c[2] = 1 - blush * 1.1 - shade;
+          const blush = 0.07 * gauss(dy + 0.2, 0.18) * gauss(a - 0.75, 0.3);
+          const shade = 0.035 * smooth(-0.75, -1, dy);
+          const sb = smooth(1.05, 1.5, a);
+          const st = smooth(-0.33 + 0.27 * sb, -0.47 + 0.27 * sb, dy) * smooth(1.9, 1.55, a) * (1 - 0.6 * smooth(-0.85, -1, dy));
+          // depth cues: eye sockets, smile lines (nose wing -> mouth corner), temple hollows, under-cheekbone shadow
+          const socket = 0.11 * gauss(dy - 0.03, 0.075) * gauss(a - 0.4, 0.16);
+          const fold = 0.09 * gauss(a - (0.3 + 0.32 * clamp((-dy - 0.36) / 0.2, 0, 1)), 0.035) * smooth(-0.32, -0.38, dy) * smooth(-0.6, -0.54, dy);
+          const hollow = 0.05 * gauss(dy + 0.36, 0.1) * gauss(a - 1.05, 0.2);
+          const dk = 1 - socket - fold - hollow;
+          c[0] = (1 - shade) * (1 - 0.22 * st) * dk; c[1] = (1 - blush - shade) * (1 - 0.22 * st) * dk; c[2] = (1 - blush * 1.1 - shade) * (1 - 0.16 * st) * dk;
         },
       });
       add(SK, hp(g), null, B.head);
       // nose: bridge -> tip -> alae
       const NOSE = [
         { th: 0.50, w: 0.0062, d: 0.002 }, { th: 0.54, w: 0.0068, d: 0.0068 }, { th: 0.585, w: 0.0078, d: 0.011 },
-        { th: 0.607, w: 0.0095, d: 0.015 }, { th: 0.618, w: 0.0142, d: 0.011 }, { th: 0.627, w: 0.0118, d: 0.006 }, { th: 0.631, w: 0.0, d: 0.0 },
+        { th: 0.607, w: 0.0105, d: 0.0155 }, { th: 0.618, w: 0.0165, d: 0.0115 }, { th: 0.627, w: 0.0138, d: 0.0062 }, { th: 0.631, w: 0.0, d: 0.0 },
       ];
       const nose = loft(resample(NOSE, 2), 10, (r, ph, o) => {
         headPt(r.th * PI, 0, 0, P);
@@ -492,11 +571,11 @@ export class Character {
       add(SK, hp(nose), null, B.head);
       // lips + mouth line
       headPt(0.655 * PI, 0, -0.012, P);
-      add(SK, hp(ellip(0, 0, 0, 0.019, 0.0045, 0.0058, 10, 5).rotateX(-0.25).translate(P[0], P[1], P[2])), [0.86, 0.66, 0.63], B.head);
+      add(SK, hp(ellip(0, 0, 0, 0.0225, 0.0052, 0.0062, 12, 6).rotateX(-0.25).translate(P[0], P[1], P[2])), (x, y, z, o) => { const e = clamp(Math.abs(x) / 0.0225, 0, 1); o[0] = lerp(0.84, 0.95, e * e); o[1] = lerp(0.6, 0.9, e * e); o[2] = lerp(0.58, 0.9, e * e); }, B.head);
       headPt(0.68 * PI, 0, -0.01, P);
-      add(SK, hp(ellip(0, 0, 0, 0.017, 0.0055, 0.0068, 10, 5).rotateX(0.2).translate(P[0], P[1], P[2])), [0.88, 0.68, 0.65], B.head);
+      add(SK, hp(ellip(0, 0, 0, 0.0205, 0.0064, 0.0074, 12, 6).rotateX(0.2).translate(P[0], P[1], P[2])), (x, y, z, o) => { const e = clamp(Math.abs(x) / 0.0205, 0, 1); o[0] = lerp(0.86, 0.95, e * e); o[1] = lerp(0.63, 0.9, e * e); o[2] = lerp(0.6, 0.9, e * e); }, B.head);
       {
-        const pts = []; for (let i = 0; i <= 6; i++) { const u = i / 6 * 2 - 1; headPt(0.6665 * PI - 0.006 * u * u, u * 0.15, 0.04, P); pts.push([P[0], P[1], P[2]]); }
+        const pts = []; for (let i = 0; i <= 6; i++) { const u = i / 6 * 2 - 1; headPt(0.6665 * PI - 0.004 * u * u, u * 0.19, 0.04, P); pts.push([P[0], P[1], P[2]]); }
         add(SK, hp(sweep(pts, { a: 0.0012, b: 0.0012, seg: 4, samples: 8, up: [0, 0, 1] })), [0.6, 0.42, 0.4], B.head);
       }
       // ears with a helix rim
@@ -531,7 +610,7 @@ export class Character {
       const hr = []; for (let i = 0; i <= 8; i++) hr.push({ t: i / 8 });
       add(HAIR, hp(loft(hr, 20, (r, phi, o) => {
         const ph = phi > PI ? phi - TAU : phi, t = r.t;
-        headPt(t * hairTheta(ph), ph, 0.06 * (1 - t * t * t) + 0.01 + 0.006 * Math.sin(10 * ph + 4 * t) * t, o);
+        headPt(t * hairTheta(ph), ph, 0.064 * (1 - smooth(0.32, 0.92, t)) + 0.008 + 0.005 * Math.sin(10 * ph + 4 * t) * t * (1 - t), o); // short sides, volume on top
       }, { color: (r) => { const k = 0.7 + 0.2 * (1 - r.t); return null; } })), (x, y, z, o) => { o[0] = o[1] = o[2] = 0.78; }, B.hair);
       const lock = (pts, w, lift, shade) => {
         const path = pts.map(([th, ph, inf]) => headPt(th, ph, inf + lift, [0, 0, 0]));
@@ -543,52 +622,61 @@ export class Character {
         const pe = -0.95 + i * 0.27, te = hairTheta(pe) * 0.98;
         const tl = te * (0.9 + 0.12 * rnd()); lock([[0.04 * PI, pe * 0.4 - 0.2, 0.065], [tl * 0.45, pe * 0.7 + 0.05, 0.09], [tl * 0.8, pe * 0.85 + 0.14, 0.085], [tl, pe + 0.2, 0.045]], 0.036, 0, 0.9 + rnd() * 0.12);
       }
-      for (const pe of [1.25, 1.75, -1.25, -1.75]) { const te = hairTheta(pe) * 0.95; lock([[0.2 * PI, pe * 0.8, 0.07], [te * 0.6, pe * 0.95, 0.055], [te, pe + Math.sign(pe) * 0.12, 0.025]], 0.03, 0, 0.88 + rnd() * 0.1); }
-      for (const pe of [2.25, 2.75, -2.25, -2.75, PI]) { const te = hairTheta(pe) * 0.95; lock([[0.08 * PI, PI + (pe - Math.sign(pe) * PI) * 0.3, 0.07], [te * 0.55, pe, 0.065], [te, pe, 0.025]], 0.034, 0, 0.86 + rnd() * 0.1); }
+      for (const pe of [1.25, 1.75, -1.25, -1.75]) { const te = hairTheta(pe) * 0.95; lock([[0.2 * PI, pe * 0.8, 0.066], [te * 0.6, pe * 0.95, 0.034], [te, pe + Math.sign(pe) * 0.12, 0.011]], 0.03, 0, 0.88 + rnd() * 0.1); }
+      for (const pe of [2.25, 2.75, -2.25, -2.75, PI]) { const te = hairTheta(pe) * 0.95; lock([[0.08 * PI, PI + (pe - Math.sign(pe) * PI) * 0.3, 0.07], [te * 0.55, pe, 0.042], [te, pe, 0.011]], 0.034, 0, 0.86 + rnd() * 0.1); }
     }
 
-    // ---------- neck
+    // ---------- neck (thick, with sternocleidomastoid ridges running down to the collarbone)
     add(SK, loft(resample(norm([
-      { y: 1.40, rx: 0.06, rz: 0.06 }, { y: 1.49, rx: 0.056, rz: 0.058 }, { y: 1.545, rx: 0.054, rz: 0.056, cz: 0.004 }, { y: 1.61, rx: 0.05, rz: 0.05, cz: 0.006 },
-    ], { cz: 0 }), 2), 10, ringY), null, chain([[B.chest, 1.44], [B.neck, 1.49], [B.head, 1.57]]));
+      { y: 1.40, rx: 0.071, rz: 0.067 }, { y: 1.50, rx: 0.069, rz: 0.065 }, { y: 1.55, rx: 0.063, rz: 0.06, cz: 0.004 }, { y: 1.61, rx: 0.057, rz: 0.054, cz: 0.006 },
+    ], { cz: 0 }), 3), 16, (r, phi, o) => bumpRing(r, phi, o, (y, ph) => {
+      let a = ph % TAU; if (a < 0) a += TAU; if (a > PI) a = TAU - a;
+      const ka = lerp(0.35, 1.25, smooth(1.47, 1.6, y));                 // SCM: from the sternum (front) up behind the ear
+      return 0.0045 * gauss(a - ka, 0.22) * smooth(1.46, 1.5, y) * smooth(1.62, 1.57, y) - 0.003 * gauss(a, 0.2) * gauss(y - 1.5, 0.02);
+    })), null, chain([[B.chest, 1.44], [B.neck, 1.49], [B.head, 1.57]]));
 
-    // ---------- hoodie
-    add(TOP, loft(TORSO, 20, ringY, { color: (r) => { const k = r.y < 0.951 ? 0.84 : 1; return null; } }), (x, y, z, o) => { if (y < 0.952) o[0] = o[1] = o[2] = 0.84; }, torsoW);
+    // ---------- fitted athletic tee: hugs the chest, lats and arms; crew-neck rib; PURDUE across the chest
+    add(TOP, loft(TORSO, 36, torsoPt, { color: (r, ph, p, c) => {
+      let a = ph % TAU; if (a > PI) a = TAU - a;
+      // fabric stretched over the pecs reads a touch lighter; soft tension shading under the chest and in the spine groove
+      const k = 1 + 0.05 * gauss(r.y - 1.35, 0.05) * gauss(a - 0.5, 0.3) - 0.07 * gauss(r.y - 1.27, 0.018) * gauss(a - 0.5, 0.35) - 0.05 * gauss(a - PI, 0.1) * smooth(1.0, 1.1, r.y);
+      c[0] = c[1] = c[2] = r.y < 0.951 ? 0.84 : k;
+    } }), null, torsoW);
     {
-      const pts = [[0.026, 1.415, 0.11], [0.072, 1.445, 0.078], [0.104, 1.47, 0.016], [0.096, 1.49, -0.055], [0.05, 1.502, -0.098], [0, 1.506, -0.108]];
-      const all = pts.concat(pts.slice(0, -1).reverse().map((p) => [-p[0], p[1], p[2]]));
-      add(TOP, sweep(all, {
-        a: (t) => 0.012 + 0.024 * Math.sin(PI * t) + 0.012 * Math.pow(Math.sin(PI * t), 6), b: (t) => 0.012 + 0.018 * Math.sin(PI * t),
-        seg: 6, samples: 18, normalFn: (Cp, t, o) => o.set(Cp.x, 0.25, Cp.z),
-      }), [0.93, 0.93, 0.93], B.chest);
-      add(TOP, ellip(0, 0, 0, 0.116, 0.088, 0.03, 10, 6).rotateX(-0.2).translate(0, 1.39, -0.113), (x, y, z, o) => { const k = clamp((-z - 0.12) / 0.03, 0, 1); o[0] = o[1] = o[2] = 0.97 - 0.1 * k; }, B.chest);
+      const col = []; for (let i = 0; i <= 24; i++) { const a = PI + i / 24 * TAU; /* seam at the back */ col.push([0.083 * Math.sin(a), 1.503 - 0.014 * Math.pow(Math.max(0, Math.cos(a)), 2), 0.077 * Math.cos(a) + 0.002]); }
+      add(TOP, sweep(col, { closed: true, a: 0.0055, b: 0.0045, seg: 5, samples: 28, normalFn: (Cp, t, o) => o.set(Cp.x, 0, Cp.z) }), [0.88, 0.88, 0.88], chain([[B.chest, 1.48], [B.neck, 1.53]]));
     }
-    for (let si = 0; si < 2; si++) {
-      const s = SIDES[si];
-      const pts = [[s * 0.032, 1.40, 0.116], [s * 0.036, 1.36, 0.131], [s * 0.04, 1.31, 0.138], [s * 0.043, 1.275, 0.14]];
-      add(FIX, sweep(pts, { a: 0.0038, b: 0.0038, seg: 5, samples: 6, up: [0, 0, 1] }), [0.92, 0.91, 0.88], B.chest);
-      add(FIX, new THREE.CylinderGeometry(0.0048, 0.0043, 0.018, 6).translate(s * 0.0435, 1.266, 0.14), [0.7, 0.62, 0.45], B.chest);
-    }
-    add(TOP, patchOn(TORSO, 10, 4, (u, v, o) => { o[0] = 0.985 + 0.13 * v; o[1] = (u * 2 - 1) * (0.62 - 0.2 * v); },
-      (u, v) => { const e = Math.min(u, 1 - u, v * 0.6, 1 - v); return 0.002 + 0.008 * smooth(0, 0.12, e); },
-      (u, v, c) => { const open = (u < 0.12 || u > 0.88) && v > 0.25 ? 0.72 : 1; const top = v > 0.9 ? 0.86 : 1; c[0] = c[1] = c[2] = Math.min(open, top) * 0.96; }), null, torsoW);
-    add(PRINT, patchOn(TORSO, 12, 3, (u, v, o) => { o[0] = 1.175 + 0.10 * v; o[1] = (u - 0.5) * 1.12; }, () => 0.0035, null), null, torsoW);
+    add(PRINT, patchOn(TORSO, 16, 4, (u, v, o) => { o[0] = 1.305 + 0.082 * v; o[1] = (u - 0.5) * 1.06; }, () => 0.0032, null, torsoSurf), null, torsoW);
 
-    // ---------- arms: pushed-up sleeves, forearms, watch, hands with grouped two-segment fingers + thumb
+    // ---------- arms: muscular bare arms (deltoids under the sleeve, biceps, triceps, forearms, veins), watch, hands
     for (let si = 0; si < 2; si++) {
-      const s = SIDES[si], sx = s * 0.19, sz = -0.01;
+      const s = SIDES[si], sx = s * BIND[B.armL][0], sz = BIND[B.armL][2];
       const ARM = side(s, 'armL', 'armR'), FORE = side(s, 'foreL', 'foreR'), HAND = side(s, 'handL', 'handR'), FING = side(s, 'fingL', 'fingR');
-      const sl = resample(norm([
-        { y: 0.965, rx: 0.037, rz: 0.04 }, { y: 0.972, rx: 0.04, rz: 0.043 }, { y: 1.008, rx: 0.041, rz: 0.044 },
-        { y: 1.016, rx: 0.045, rz: 0.049 }, { y: 1.05, rx: 0.047, rz: 0.051 }, { y: 1.14, rx: 0.047, rz: 0.052 },
-        { y: 1.25, rx: 0.05, rz: 0.054 }, { y: 1.35, rx: 0.052, rz: 0.056 }, { y: 1.41, rx: 0.05, rz: 0.054 },
-        { y: 1.445, rx: 0.037, rz: 0.041 }, { y: 1.46, rx: 0.0, rz: 0.0 },
-      ], { cx: sx, cz: sz, p: 2 }), 2);
-      add(TOP, loft(sl, 8, ringY), (x, y, z, o) => { if (y < 1.012) o[0] = o[1] = o[2] = 0.82; }, chain([[FORE, 1.1], [ARM, 1.19]]));
-      add(SK, loft(resample(norm([{ y: 0.872, rx: 0.021, rz: 0.028 }, { y: 0.93, rx: 0.028, rz: 0.033 }, { y: 1.0, rx: 0.033, rz: 0.036 }], { cx: sx, cz: sz }), 2), 8, ringY), null, FORE);
-      if (s > 0) {
-        add(FIX, new THREE.TorusGeometry(1, 0.17, 4, 12).rotateX(PI / 2).scale(0.026, 0.03, 0.032).translate(sx, 0.902, sz), [0.08, 0.08, 0.09], FORE);
-        add(FIX, new THREE.CylinderGeometry(0.0115, 0.0115, 0.006, 12).rotateZ(PI / 2).translate(sx + s * 0.027, 0.902, sz), (x, y, z, o) => { const rim = Math.hypot(y - 0.902, z - sz) > 0.0085 || Math.abs(x - sx) < 0.029 ? 1 : 0; o[0] = rim ? 0.78 : 0.1; o[1] = rim ? 0.66 : 0.12; o[2] = rim ? 0.45 : 0.14; }, FORE);
+      const armW = chain([[FORE, 1.1], [ARM, 1.19]]);
+      const ar = []; for (let i = 0; i <= 44; i++) ar.push({ y: lerp(0.872, 1.405, i / 44) });
+      add(SK, loft(ar, 20, (r, phi, o) => armPt(s, r.y, phi, 0, o), { color: (r, phi, p, c) => {
+        const cs = Math.cos(phi), sn = Math.sin(phi);
+        // crease in the elbow pit, a little shading where biceps meet triceps, warmer knuckle-side wrist
+        const k = 1 - 0.09 * gauss(r.y - 1.145, 0.022) * Math.max(0, cs) - 0.04 * gauss(Math.abs(sn) - 1, 0.25) * gauss(r.y - 1.27, 0.06);
+        c[0] = k; c[1] = k * (1 - 0.02 * gauss(r.y - 1.145, 0.03)); c[2] = k;
+      } }), null, armW);
+      // sleeve: hugs the arm, rib hem at mid-biceps
+      const sl = []; for (let i = 0; i <= 18; i++) sl.push({ y: lerp(1.285, 1.48, i / 18) });
+      add(TOP, loft(sl, 20, (r, phi, o) => armPt(s, r.y, phi, r.y < 1.3 ? 0.0042 : 0.0058 + 0.002 * smooth(1.33, 1.42, r.y), o), {
+        color: (r, phi, p, c) => { const hem = r.y < 1.302 ? 0.86 : 1; const tension = 1 + 0.04 * gauss(r.y - 1.41, 0.04) * Math.max(0, Math.sin(phi)); c[0] = c[1] = c[2] = hem * tension; },
+      }), null, armW);
+      // veins: cephalic up the forearm and over the biceps, basilic branch on the inner forearm
+      const vein = (pts, bone) => {
+        const P3 = pts.map(([y, ph]) => armPt(s, y, ph, 0.0009, [0, 0, 0]));
+        add(SK, sweep(P3, { a: 0.0017, b: 0.0011, seg: 4, samples: 14, normalFn: (Cp, t, o) => o.set(Cp.x - sx, 0, Cp.z - sz) }), [0.9, 0.87, 0.93], bone);
+      };
+      vein([[0.905, 0.25], [0.96, 0.32], [1.01, 0.22], [1.06, 0.3], [1.11, 0.12]], armW);
+      vein([[0.94, -0.5], [0.99, -0.42], [1.035, -0.25], [1.08, -0.05], [1.12, 0.05]], armW);
+      vein([[1.17, 0.42], [1.21, 0.35], [1.25, 0.42], [1.28, 0.36]], armW);
+      if (s > 0) { // watch, sized to the wrist
+        const [wrx, wrz] = armBase(0.902);
+        add(FIX, new THREE.TorusGeometry(1, 0.17, 4, 14).rotateX(PI / 2).scale(wrx + 0.0035, 0.03, wrz + 0.003).translate(sx, 0.902, sz), [0.08, 0.08, 0.09], FORE);
+        add(FIX, new THREE.CylinderGeometry(0.0115, 0.0115, 0.006, 12).rotateZ(PI / 2).translate(sx + s * (wrx + 0.004), 0.902, sz), (x, y, z, o) => { const rim = Math.hypot(y - 0.902, z - sz) > 0.0085 || Math.abs(x - sx) < wrx + 0.005 ? 1 : 0; o[0] = rim ? 0.78 : 0.1; o[1] = rim ? 0.66 : 0.12; o[2] = rim ? 0.45 : 0.14; }, FORE);
       }
       const wy = BIND[HAND][1], hk = [];
       // palm (hand-bone local, palm faces -s*x)
@@ -625,8 +713,8 @@ export class Character {
         },
       }), null, legW);
       for (const ph of [s * PI / 2, -s * PI / 2]) { // outer seam + inseam
-        const pts = []; for (let i = 0; i <= 8; i++) { const y = lerp(0.14, ph * s > 0 ? 0.86 : 0.8, i / 8); surfAt(LT, y, ph, P); pts.push([P[0] + Math.sign(P[0] - s * 0.09) * 0.0012, y, P[2]]); }
-        add(PANTS, sweep(pts, { a: 0.0018, b: 0.0012, seg: 3, samples: 10, normalFn: (Cp, t, o) => o.set(Cp.x - s * 0.09, 0, 0) }), [0.62, 0.62, 0.62], legW);
+        const pts = []; for (let i = 0; i <= 8; i++) { const y = lerp(0.14, ph * s > 0 ? 0.86 : 0.8, i / 8); surfAt(LT, y, ph, P); pts.push([P[0] + Math.sign(P[0] - s * HX) * 0.0012, y, P[2]]); }
+        add(PANTS, sweep(pts, { a: 0.0018, b: 0.0012, seg: 3, samples: 10, normalFn: (Cp, t, o) => o.set(Cp.x - s * HX, 0, 0) }), [0.62, 0.62, 0.62], legW);
       }
       const pk = []; for (let i = 0; i <= 6; i++) { const u = i / 6; const y = 0.875 - 0.075 * Math.sin(PI * u) - 0.008; surfAt(PELVIS, y, s * (2.55 + 0.42 * (u - 0.5) * 2) * 1, P); pk.push([P[0], y, P[2] - 0.0012]); }
       add(PANTS, sweep(pk, { a: 0.0016, b: 0.0012, seg: 3, samples: 10, normalFn: (Cp, t, o) => o.set(Cp.x, 0, Cp.z) }), [0.6, 0.6, 0.6], pelvisW);
@@ -635,7 +723,7 @@ export class Character {
     // ---------- sneakers
     for (let si = 0; si < 2; si++) {
       const s = SIDES[si];
-      const FOOT = side(s, 'footL', 'footR'), TOE = side(s, 'toeL', 'toeR'), cx = s * 0.092;
+      const FOOT = side(s, 'footL', 'footR'), TOE = side(s, 'toeL', 'toeR'), cx = s * (HX + 0.002);
       const fw = (z) => { W[0] = FOOT; W[1] = TOE; W[2] = smooth(0.085, 0.145, z); };
       const shoePt = (r, ph, o) => {
         const sn = Math.sin(ph), cs = Math.cos(ph), h = (r.yt - r.yb) / 2;
@@ -677,28 +765,28 @@ export class Character {
   _buildPack() {
     const C = BIND[B.chest][1];
     const dark = [0.15, 0.16, 0.18], mid = [0.22, 0.23, 0.26], gold = [0.81, 0.69, 0.47], strapC = [0.09, 0.09, 0.1];
-    const pcs = [];
+    const pcs = [], DZ = -0.022;             // pushed back to clear the broad, deep back
     const P = (g, c) => pcs.push(prep(g, c));
     const body = resample(norm([
       { y: 0.997, rx: 0, rz: 0 }, { y: 1.0, rx: 0.115, rz: 0.05 }, { y: 1.018, rx: 0.145, rz: 0.069 }, { y: 1.05, rx: 0.15, rz: 0.075 },
       { y: 1.29, rx: 0.149, rz: 0.075 }, { y: 1.36, rx: 0.142, rz: 0.072 }, { y: 1.41, rx: 0.116, rz: 0.062 }, { y: 1.437, rx: 0.07, rz: 0.042 }, { y: 1.446, rx: 0, rz: 0 },
-    ], { cz: -0.19, p: 3.2 }), 1);
+    ], { cz: -0.19 + DZ, p: 3.2 }), 1);
     P(loft(body, 16, ringY), dark);
-    P(loft([{ y: 1.288, rx: 0.1515, rz: 0.0765, cz: -0.19, p: 3.2 }, { y: 1.31, rx: 0.1515, rz: 0.0765, cz: -0.19, p: 3.2 }], 18, ringY), gold);
+    P(loft([{ y: 1.288, rx: 0.1515, rz: 0.0765, cz: -0.19 + DZ, p: 3.2 }, { y: 1.31, rx: 0.1515, rz: 0.0765, cz: -0.19 + DZ, p: 3.2 }], 18, ringY), gold);
     const pocket = resample(norm([
       { y: 1.035, rx: 0, rz: 0 }, { y: 1.04, rx: 0.1, rz: 0.022 }, { y: 1.06, rx: 0.116, rz: 0.03 }, { y: 1.19, rx: 0.114, rz: 0.03 }, { y: 1.215, rx: 0.096, rz: 0.024 }, { y: 1.222, rx: 0, rz: 0 },
-    ], { cz: -0.284, p: 3 }), 1);
+    ], { cz: -0.284 + DZ, p: 3 }), 1);
     P(loft(pocket, 12, ringY), mid);
-    P(rbox(0.05, 0.03, 0.006).translate(0, 1.13, -0.316), gold);
-    P(rbox(0.012, 0.03, 0.008).translate(0.085, 1.172, -0.316), gold);
-    P(sweep([[-0.045, 1.425, -0.2], [-0.035, 1.468, -0.2], [0.035, 1.468, -0.2], [0.045, 1.425, -0.2]], { a: 0.009, b: 0.006, seg: 5, samples: 8, up: [0, 0, 1] }), strapC);
+    P(rbox(0.05, 0.03, 0.006).translate(0, 1.13, -0.316 + DZ), gold);
+    P(rbox(0.012, 0.03, 0.008).translate(0.085, 1.172, -0.316 + DZ), gold);
+    P(sweep([[-0.045, 1.425, -0.2 + DZ], [-0.035, 1.468, -0.2 + DZ], [0.035, 1.468, -0.2 + DZ], [0.045, 1.425, -0.2 + DZ]], { a: 0.009, b: 0.006, seg: 5, samples: 8, up: [0, 0, 1] }), strapC);
     const tp = [0, 0, 0], tn = [0, 0, 0];
     for (let si = 0; si < 2; si++) {
       const s = SIDES[si];
-      const on = (y, ph, off) => { surfAt(TORSO, y, s * ph, tp, tn); return [tp[0] + tn[0] * off, y, tp[2] + tn[2] * off]; };
+      const on = (y, ph, off) => { torsoSurf(TORSO, y, s * ph, tp, tn); return [tp[0] + tn[0] * off, y, tp[2] + tn[2] * off]; };
       const pts = [
-        [s * 0.095, 1.405, -0.123], [s * 0.118, 1.462, -0.074], [s * 0.126, 1.482, 0.0], on(1.455, 0.5, 0.012), on(1.40, 0.6, 0.012),
-        on(1.30, 0.66, 0.011), on(1.19, 0.72, 0.011), on(1.09, 0.86, 0.011), on(1.045, 1.45, 0.011), [s * 0.133, 1.035, -0.123],
+        [s * 0.1, 1.405, -0.123 + DZ], [s * 0.122, 1.47, -0.088], [s * 0.13, 1.488, 0.0], on(1.455, 0.5, 0.012), on(1.40, 0.6, 0.012),
+        on(1.30, 0.66, 0.011), on(1.19, 0.72, 0.011), on(1.09, 0.86, 0.011), on(1.045, 1.45, 0.011), [s * 0.14, 1.035, -0.13 + DZ * 0.5],
       ];
       P(sweep(pts, { a: 0.021, b: 0.0048, p: 3, seg: 4, samples: 18, phi0: PI / 4, normalFn: (Cp, t, o) => o.set(Cp.x, Cp.y - 1.24, Cp.z) }), strapC);
       const bk = on(1.215, 0.71, 0.017);
@@ -897,7 +985,7 @@ export class Character {
     for (let si = 0; si < 2; si++) { const s = SIDES[si];
       const own = s > 0 ? swing : -swing; // + = arm forward
       let ax = -own * ampA - 0.05 * r * m + 0.04 + 0.015 * Math.sin(t * 1.3 + s) * (1 - m);
-      let az = s * (0.1 + 0.03 * m + 0.13 * r);
+      let az = s * (0.22 + 0.02 * m + 0.07 * r);           // lats push the arms out
       let fx = -(0.18 + 0.1 * m + 0.22 * run * m + 1.15 * r * m) - 0.25 * Math.max(0, own) * m;
       const lead = s < 0 ? 1 : 0;
       const airX = lerp(-0.3, lead ? -0.75 : 0.35, rise), airZ = s * lerp(0.85, 0.3, rise), airF = lerp(-0.35, -0.75, rise);
@@ -915,12 +1003,12 @@ export class Character {
     this.root.getWorldQuaternion(_qR);
     for (let si = 0; si < 2; si++) { const s = SIDES[si];
       const L = s > 0;
-      let x = lerp(s * 0.105, s * (0.094 - 0.012 * m), m), z = lerp(s * 0.03, L ? aZL : aZR, m), y = lerp(AH, L ? yL : yR, m);
+      let x = lerp(s * 0.115, s * (0.102 - 0.012 * m), m), z = lerp(s * 0.03, L ? aZL : aZR, m), y = lerp(AH, L ? yL : yR, m);
       let p = (L ? pL : pR) * m, yaw = lerp(s * 0.14, s * 0.05, m);
       const st = (L ? stL : stR) * m;
       const hy = hipsY - 0.045, ldr = L ? 1 : 0;
       const ay = hy + lerp(ldr ? -0.79 : -0.78, ldr ? -0.44 : -0.63, rise), az = lerp(ldr ? 0.1 : -0.04, ldr ? 0.2 : -0.2, rise), ap = lerp(ldr ? -0.05 : 0.15, ldr ? 0.45 : 0.75, rise);
-      x = lerp(x, s * 0.093, a); y = lerp(y, ay, a); z = lerp(z, az, a); p = lerp(p, ap, a); yaw = lerp(yaw, s * 0.08, a);
+      x = lerp(x, s * 0.101, a); y = lerp(y, ay, a); z = lerp(z, az, a); p = lerp(p, ap, a); yaw = lerp(yaw, s * 0.08, a);
       this._R(buf, (L ? B.toeL : B.toeR), -clamp(p, 0, 0.9) * lerp(0.2, 1, st) * g, 0, 0);
       this.bones[L ? B.toeL : B.toeR].quaternion.fromArray(buf, (L ? B.toeL : B.toeR) * 4);
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -1155,8 +1243,26 @@ const ARM_BONES = [B.armL, B.foreL, B.handL, B.armR, B.foreR, B.handR];
 //   aCat:  0 skin, 1 top, 2 pants, 3 shoes, 4 pack, 5 hair, 6 fixed colour, 7 umbrella, 8 lower leg (pants/skin), 9 frisbee, 10 forearm (sleeve/skin),
 //          11 chest letter panel (top colour + Greek letters, uses aUv), 12 cap, 13 football
 //   aUv:   0..1 across the chest panel (zero elsewhere)
+// pedestrians keep the original average build (the player avatar is the athletic one)
+const PED_TORSO = resample(norm([
+  { y: 0.903, rx: 0.160, rz: 0.114, rb: 0.109, p: 2.2 },
+  { y: 0.895, rx: 0.166, rz: 0.120, rb: 0.115, p: 2.2 },
+  { y: 0.950, rx: 0.167, rz: 0.122, rb: 0.117, p: 2.2 },
+  { y: 0.958, rx: 0.171, rz: 0.127, rb: 0.120, p: 2.2 },
+  { y: 1.030, rx: 0.169, rz: 0.125, rb: 0.115, p: 2.2 },
+  { y: 1.110, rx: 0.164, rz: 0.120, rb: 0.111, p: 2.25 },
+  { y: 1.210, rx: 0.171, rz: 0.125, rb: 0.112, p: 2.35 },
+  { y: 1.300, rx: 0.180, rz: 0.130, rb: 0.114, p: 2.5 },
+  { y: 1.370, rx: 0.186, rz: 0.123, rb: 0.112, p: 2.7 },
+  { y: 1.420, rx: 0.190, rz: 0.106, rb: 0.100, p: 2.9 },
+  { y: 1.452, rx: 0.152, rz: 0.086, rb: 0.087, p: 2.7 },
+  { y: 1.474, rx: 0.088, rz: 0.072, rb: 0.073, p: 2.2 },
+  { y: 1.484, rx: 0.062, rz: 0.063, rb: 0.064, p: 2.0 },
+], { p: 2 }), 2);
+
 export const PED_PIVOTS = { hipX: 0.09, hipY: 0.915, kneeY: 0.5, shX: 0.19, shY: 1.435, shZ: -0.01, elY: 1.14, neckY: 1.5, pelvisY: 0.96, headY: 1.565 };
-export function pedestrianGeometry() {
+export function pedestrianGeometry() { JAW = 0; try { return _pedestrianGeometry(); } finally { JAW = 1; } }
+function _pedestrianGeometry() {
   const parts = [];
   const HY = PED_PIVOTS.headY, P = [0, 0, 0];
   const add = (g, part, cat, det = 0, col = null) => {
@@ -1201,7 +1307,7 @@ export function pedestrianGeometry() {
   // backpack (+ straps), phone (right hand), umbrella, frisbee
   add(loft(norm([{ y: 1.0, rx: 0, rz: 0 }, { y: 1.02, rx: 0.14, rz: 0.066 }, { y: 1.33, rx: 0.14, rz: 0.07 }, { y: 1.43, rx: 0.09, rz: 0.05 }, { y: 1.445, rx: 0, rz: 0 }], { cz: -0.19, p: 3.2 }), 6, ringY), 15, 4);
   for (const s of SIDES) {
-    const pts = []; for (const [y, ph] of [[1.44, 1.6], [1.47, 0.9], [1.4, 0.62], [1.2, 0.7], [1.06, 1.1]]) { surfAt(TORSO, y, s * ph, P); pts.push([P[0] * 1.06, y, P[2] * 1.08 + (y > 1.43 ? 0.01 : 0)]); }
+    const pts = []; for (const [y, ph] of [[1.44, 1.6], [1.47, 0.9], [1.4, 0.62], [1.2, 0.7], [1.06, 1.1]]) { surfAt(PED_TORSO, y, s * ph, P); pts.push([P[0] * 1.06, y, P[2] * 1.08 + (y > 1.43 ? 0.01 : 0)]); }
     add(sweep(pts, { a: 0.02, b: 0.004, seg: 3, samples: 5, normalFn: (C2, t, o) => o.set(C2.x, C2.y - 1.24, C2.z) }), 15, 4, 1, [0.6, 0.6, 0.6]);
   }
   add(rbox(0.075, 0.009, 0.15).rotateX(0.77).translate(-PED_PIVOTS.shX + 0.012, 0.8, 0.03), 11, 6, 0, [0.1, 0.11, 0.13]);
@@ -1210,7 +1316,7 @@ export function pedestrianGeometry() {
   add(ellip(0, 0, 0, 0.135, 0.014, 0.135, 6, 3), 13, 9);
   add(ellip(0, 0, 0, 0.09, 0.055, 0.055, 6, 3), 18, 13);                                   // football (shares the frisbee flight)
   // chest panel for Greek letters (raised 3 mm over the torso front)
-  add(patchOn(TORSO, 10, 2, (u, v, o) => { o[0] = 1.2 + 0.13 * v; o[1] = (u - 0.5) * 1.5; }, () => 0.012, null), 1, 11);
+  add(patchOn(PED_TORSO, 10, 2, (u, v, o) => { o[0] = 1.2 + 0.13 * v; o[1] = (u - 0.5) * 1.5; }, () => 0.012, null), 1, 11);
   // backwards cap (crown + brim at the back) and a hair bun
   add(loft(rr(3), 8, (r, phi, o) => { const ph = phi > PI ? phi - TAU : phi; headPt(r.t * PI * 0.42, ph, 0.13 - 0.02 * r.t, o); }).translate(0, HY, 0), 16, 12);
   { headPt(0.47 * PI, PI, 0.12, P); add(ellip(0, 0, 0, 0.075, 0.008, 0.06, 6, 2).rotateX(-0.25).translate(0, HY + P[1] - 0.004, P[2] - 0.045), 16, 12); }
@@ -1221,7 +1327,8 @@ export function pedestrianGeometry() {
 }
 
 // Far LOD (~250 triangles): same rig parts and colour categories, merged/simplified body, no face, fingers, straps or phone.
-export function pedestrianGeometryFar() {
+export function pedestrianGeometryFar() { JAW = 0; try { return _pedestrianGeometryFar(); } finally { JAW = 1; } }
+function _pedestrianGeometryFar() {
   const parts = [];
   const HY = PED_PIVOTS.headY;
   const add = (g, part, cat) => {
