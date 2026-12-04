@@ -86,25 +86,18 @@ function ribbonTexture() {
     let x = 70; for (const t of items) { g.fillStyle = t === '★' ? '#ffffff' : PURDUE_GOLD; g.fillText(t, x, h / 2 + 2); x += t === '★' ? 90 : g.measureText(t).width + 60; }
   });
 }
-function scoreboardTexture() {
-  return customTex('rossAdeBoard', 1024, 400, (g, w, h) => {
-    g.fillStyle = '#050505'; g.fillRect(0, 0, w, h);
-    const grd = g.createLinearGradient(0, 0, 0, h * 0.62); grd.addColorStop(0, '#2b2412'); grd.addColorStop(1, '#0a0a0a');
-    g.fillStyle = grd; g.fillRect(8, 8, w - 16, h * 0.62);
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = PURDUE_GOLD; g.font = '900 120px "Arial Black", Impact, sans-serif'; g.fillText('PURDUE', w * 0.56, h * 0.25);
-    g.fillStyle = '#ffffff'; g.font = '900 52px "Arial Black", sans-serif'; g.fillText('BOILER UP!', w * 0.56, h * 0.5);
-    // motion P
-    g.save(); g.translate(130, h * 0.32); g.transform(1, 0, -0.28, 1, 0, 0); g.scale(1.1, 1.1);
-    g.fillStyle = PURDUE_GOLD; g.beginPath(); g.moveTo(-40, 60); g.lineTo(-40, -60); g.lineTo(18, -60); g.arc(18, -24, 36, -Math.PI / 2, Math.PI / 2); g.lineTo(-6, 12); g.lineTo(-6, 60); g.closePath(); g.fill();
-    g.fillStyle = '#050505'; g.beginPath(); g.arc(14, -24, 13, 0, Math.PI * 2); g.fill(); g.restore();
-    // score line
-    g.fillStyle = '#151515'; g.fillRect(8, h * 0.66, w - 16, h * 0.32);
-    g.font = '900 44px "Arial Black", sans-serif'; g.fillStyle = PURDUE_GOLD; g.fillText('PURDUE', w * 0.16, h * 0.74); g.fillText('INDIANA', w * 0.84, h * 0.74);
-    g.fillStyle = '#ffb000'; g.font = '900 80px "Courier New", monospace'; g.fillText('44', w * 0.16, h * 0.89); g.fillText('3', w * 0.84, h * 0.89);
-    g.fillStyle = '#ff3b2f'; g.font = '900 64px "Courier New", monospace'; g.fillText('4TH  2:00', w * 0.5, h * 0.8);
-    g.fillStyle = '#ffffff'; g.font = '700 30px Arial, sans-serif'; g.fillText('1ST & 10   BALL ON P 35', w * 0.5, h * 0.93);
-  });
+/** Idle frame of the south video board (gameday.js replaces it with live frames). */
+export function drawBoardIdle(g, w, h) {
+  g.fillStyle = '#050505'; g.fillRect(0, 0, w, h);
+  const L = w * 0.15, Rr = w * 0.85;
+  const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, '#2b2412'); grd.addColorStop(1, '#090909');
+  g.fillStyle = grd; g.fillRect(L + 6, 6, Rr - L - 12, h - 12);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = PURDUE_GOLD; g.font = '900 150px "Arial Black", Impact, sans-serif'; g.fillText('PURDUE', w / 2, h * 0.38, Rr - L - 60);
+  g.fillStyle = '#ffffff'; g.font = '900 64px "Arial Black", sans-serif'; g.fillText('BOILER UP!', w / 2, h * 0.68);
+  for (const [x0, c0] of [[0, '#b1121a'], [Rr, '#141414']]) { g.fillStyle = c0; g.fillRect(x0 + 6, 6, L - 12, h - 12); }
+  g.fillStyle = '#ffffff'; g.font = '900 44px "Arial Black", sans-serif'; g.fillText('BOILER', L / 2, h * 0.42); g.fillText('UP', L / 2, h * 0.56);
+  g.fillStyle = PURDUE_GOLD; g.fillText('HAMMER', Rr + L / 2, h * 0.42); g.fillText('DOWN', Rr + L / 2, h * 0.56);
 }
 
 // ------------------------------------------------------------------ raw mesher (with colors)
@@ -379,7 +372,7 @@ export function build(ctx, lm) {
   }
 
   // ---- goal posts (offset slingshot, gold-yellow)
-  M.goalPost = M.goalPost || weatherize(ctx, new THREE.MeshStandardMaterial({ color: '#f2c94c', roughness: 0.4, metalness: 0.3 }));
+  M.goalPost = M.goalPost || weatherize(ctx, new THREE.MeshStandardMaterial({ color: '#ecdf1e', roughness: 0.45, metalness: 0.2 }));
   for (const sgn of [1, -1]) {
     const xe = sgn * 54.86, xb = sgn * (54.86 + 1.9);
     b.add('goalPost', xform(cylGeo(0.18, 0.2, 3.05, 12), xb, 3.05 / 2, 0));
@@ -390,20 +383,34 @@ export function build(ctx, lm) {
     for (const sz of [-1, 1]) b.box('rossRibbon', xe, 12.4, sz * 2.82, 0.04, 1.0, 0.12); // wind streamers
   }
 
-  // ---- video scoreboard behind the south stand
+  // ---- video board behind the south stand (game-day photos): a very wide black board, sponsor/stat panels either
+  // side of the main screen, gold PURDUE letters standing on top. The screen is a live canvas: gameday.js redraws it
+  // (score, clock, broadcast view) through ctx.rossBoard; until then it shows a static Purdue frame.
   {
-    const bx = SS.x1 - 4.5, bw = 30, bh = 12.5, by = SYR + 3.2;
-    const bt = scoreboardTexture();
-    M.rossBoard = nightMat(new THREE.MeshStandardMaterial({ map: bt, emissiveMap: bt, emissive: new THREE.Color('#ffffff'), roughness: 0.35 }), 0.85, 1.5);
-    for (const sz of [-9, 9]) b.box('metalDark', bx - 0.5, by / 2, sz, 1.6, by, 1.6);
-    b.box('black', bx, by + bh / 2, 0, 2.2, bh + 1.2, bw + 1.2);
-    b.add('rossBoard', xform(new THREE.PlaneGeometry(bw, bh), bx + 1.12, by + bh / 2, 0, Math.PI / 2));
-    b.box('goldPaint', bx + 1.0, by + bh + 0.5, 0, 0.3, 0.3, bw + 1.2);
+    const bx = SS.x1 - 4.5, bw = 40, bh = 16, by = SYR + 3.6;
+    const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 512;
+    const bt = new THREE.CanvasTexture(cv); bt.colorSpace = THREE.SRGBColorSpace; bt.anisotropy = 8;
+    drawBoardIdle(cv.getContext('2d'), cv.width, cv.height); bt.needsUpdate = true;
+    M.rossBoard = nightMat(new THREE.MeshStandardMaterial({ map: bt, emissiveMap: bt, emissive: new THREE.Color('#ffffff'), roughness: 0.35 }), 0.9, 1.5);
+    ctx.rossBoard = { canvas: cv, tex: bt, w: bw, h: bh };
+    for (const sz of [-12, 0, 12]) b.box('metalDark', bx - 0.8, by / 2, sz, 1.8, by, 1.8);
+    b.box('black', bx, by + bh / 2, 0, 2.4, bh + 1.4, bw + 1.4);
+    b.add('rossBoard', xform(new THREE.PlaneGeometry(bw, bh), bx + 1.22, by + bh / 2, 0, Math.PI / 2));
+    // PURDUE letters on a slim black plinth on top of the board
+    b.box('black', bx, by + bh + 1.0, 0, 1.6, 0.9, 15.5);
+    const lt = customTex('rossAdeLetters', 1024, 192, (g, w, h) => {
+      g.clearRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '900 176px "Arial Black", Impact, sans-serif';
+      g.lineWidth = 10; g.strokeStyle = '#2a2414'; g.strokeText('PURDUE', w / 2, h / 2 + 6, w * 0.97);
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#e4cf94'); gr.addColorStop(1, '#b39a5c');
+      g.fillStyle = gr; g.fillText('PURDUE', w / 2, h / 2 + 6, w * 0.97);
+    }, { clamp: true });
+    M.rossLetters = nightMat(new THREE.MeshStandardMaterial({ map: lt, alphaTest: 0.5, emissive: new THREE.Color('#e4cf94'), emissiveMap: lt, roughness: 0.4, metalness: 0.35 }), 0.04, 0.5);
+    for (const [dx, ry] of [[0.55, Math.PI / 2], [-0.55, -Math.PI / 2]]) b.add('rossLetters', xform(new THREE.PlaneGeometry(16, 3.0), bx + dx, by + bh + 2.95, 0, ry));
     const back = customTex('rossAdeBack', 1024, 160, (g, w, h) => { g.fillStyle = '#111'; g.fillRect(0, 0, w, h); g.fillStyle = PURDUE_GOLD; g.font = '900 96px "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ROSS–ADE STADIUM', w / 2, h / 2 + 4, w * 0.92); }, { clamp: true });
     M.rossBack = new THREE.MeshStandardMaterial({ map: back, roughness: 0.5 });
-    b.add('rossBack', xform(new THREE.PlaneGeometry(26, 4), bx - 1.12, by + bh - 3, 0, -Math.PI / 2));
+    b.add('rossBack', xform(new THREE.PlaneGeometry(30, 4.4), bx - 1.22, by + bh - 3.4, 0, -Math.PI / 2));
   }
-
   // ---- west press-box tower over the OSM west building
   let pressBase = null;
   for (const bd of data.buildings || []) {
@@ -464,21 +471,33 @@ export function build(ctx, lm) {
     for (const x of [-30, 0, 28]) { b.add('metal', xform(cylGeo(0.08, 0.12, 6, 6), x, PYT + 1, -90)); b.box('white', x + 4, PYT + 1.6, -88, 2.4, 1.2, 2.4); }
   }
 
-  // ---- east-side light rack (aerial photo): a row of tall poles behind the east stand joined by a truss
+  // slim floodlight poles at the open south corners
+  for (const sz of [-1, 1]) {
+    const px = SS.x1 + 2, pz = sz * (WI + 20);
+    b.add('metalDark', xform(cylGeo(0.28, 0.55, 40, 8), px, 20, pz));
+    b.box('metalDark', px + 0.6, 40.6, pz, 0.6, 2.4, 3.6);
+    b.add('floodlight', xform(new THREE.PlaneGeometry(3.2, 2.0), px + 0.92, 40.6, pz, Math.PI / 2));
+  }
+
+  // ---- east-side light frame (game-day photos): a row of tall dark columns behind the east stand carrying a
+  // continuous LED light bar along the top, angled down at the field
   M.floodlight = nightMat(new THREE.MeshStandardMaterial({ color: '#f4f6ff', emissive: new THREE.Color('#eef3ff'), roughness: 0.3 }), 0.05, 4.0);
   const masts = [], HM = 44, ZM = WI + D + 1.6;
   {
-    for (let x = -45; x <= 45.01; x += 15) {
+    const X0 = -58, X1 = 50, N = 10;
+    for (let i = 0; i < N; i++) {
+      const x = X0 + (X1 - X0) * i / (N - 1);
       masts.push([x, ZM]);
-      b.add('metalDark', xform(cylGeo(0.35, 0.6, HM, 8), x, HM / 2, ZM));
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, HM + 1.4, ZM - 0.4), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.45, Math.PI, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
-      b.add('metalDark', boxGeo(7, 3.2, 0.5), m);
-      for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) b.add('floodlight', xform(new THREE.CircleGeometry(0.42, 8), -2.6 + i * 1.04, -1.0 + j * 1.0, 0.27), m);
+      b.box('metalDark', x, HM / 2, ZM, 1.1, HM, 1.7);
+      b.box('metalDark', x, HM * 0.62, ZM - 1.6, 0.5, 0.5, 3.2); // tie back into the stand frame
     }
-    b.box('metalDark', 0, HM - 0.6, ZM, 92, 0.8, 0.8);
-    b.box('metalDark', 0, HM - 3.6, ZM, 92, 0.4, 0.4);
+    // light bar: a deep beam on top with an LED strip on its field side, tilted toward the field
+    const L = X1 - X0 + 3, cx = (X0 + X1) / 2;
+    b.box('metalDark', cx, HM + 0.5, ZM, L, 1.4, 1.9);
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(cx, HM + 0.45, ZM - 0.97), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, Math.PI, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
+    b.add('floodlight', new THREE.PlaneGeometry(L - 0.6, 0.85), m);
+    b.box('metalDark', cx, HM - 2.6, ZM, L, 0.45, 0.45);
   }
-
 
   // ---- concourse plaza paving under the open south end & gates
   {

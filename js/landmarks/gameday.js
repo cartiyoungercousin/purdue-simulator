@@ -316,6 +316,47 @@ function fanGeometry() {
 
 // Field person: standing, facing +z, left = +x, feet at y 0. Accessories carry a bit index (see BIT).
 const BIT = { helmet: 0, band: 1, cap: 2, headset: 3, horn: 4, snare: 5, sousa: 6, poms: 7, baton: 8, skirt: 9, flag: 10, plume: 11, hair: 12, pole: 13, bone: 14, bass: 15 };
+const HC = { y: 1.672, z: -0.014, r: 0.15, sx: 0.97, sz: 1.13 }; // helmet shell centre / radius / ellipsoid scale
+function helmetGeometries() {
+  const out = [];
+  const indexed = (pos, nrm) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setIndex([...Array(pos.length / 3).keys()]);
+    return g;
+  };
+  const place = (g) => g.scale(HC.sx, 1, HC.sz).translate(0, HC.y, HC.z);
+  // shell: keep the dome, sides and back; drop the face window, the chin area and the underside
+  {
+    const g = place(new THREE.SphereGeometry(HC.r, 22, 16)).toNonIndexed();
+    const P = g.attributes.position.array, N = g.attributes.normal.array, pos = [], nrm = [];
+    for (let i = 0; i < P.length; i += 9) {
+      const cx = (P[i] + P[i + 3] + P[i + 6]) / 3, cy = (P[i + 1] + P[i + 4] + P[i + 7]) / 3, cz = (P[i + 2] + P[i + 5] + P[i + 8]) / 3;
+      if (cy < 1.57) continue;                                                     // open underneath
+      if (cz > 0.02 && Math.abs(cx) < 0.108 && cy < 1.718) continue;               // face window
+      if (cz > 0.075 && cy < 1.615) continue;                                      // jaw / chin open in front
+      for (let k = 0; k < 9; k++) { pos.push(P[i + k]); nrm.push(N[i + k]); }
+    }
+    out.push({ geo: indexed(pos, nrm), slot: 4, col: null });
+  }
+  // centre stripe over the crown (front part stops at the brow, back part runs down to the nape)
+  for (const [ph, th] of [[Math.PI / 2, 1.22], [Math.PI * 1.5, 2.0]]) {
+    out.push({ geo: place(new THREE.SphereGeometry(HC.r * 1.012, 2, 12, ph - 0.085, 0.17, 0, th)), slot: 0, col: '#141414' });
+  }
+  // facemask: bars as tubes along the shell curve, just in front of it
+  const bar = (pts, r = 0.0075) => out.push({ geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), Math.max(4, pts.length * 3), r, 5, false), slot: 0, col: '#8f9296' });
+  const arc = (y, a0, rr) => { const pts = []; for (let k = 0; k <= 8; k++) { const a = -a0 + 2 * a0 * k / 8; pts.push([Math.sin(a) * HC.r * HC.sx * rr, y, HC.z + Math.cos(a) * HC.r * HC.sz * rr]); } return pts; };
+  bar(arc(1.70, 0.78, 1.04));                 // brow bar (fixes the mask to the shell)
+  bar(arc(1.627, 0.92, 1.12));                // eye-line bar
+  bar(arc(1.575, 0.78, 1.15));                // mouth bar
+  const zf = HC.z + HC.r * HC.sz * 1.15;
+  bar([[0, 1.565, zf - 0.004], [0, 1.6, zf + 0.004], [0, 1.635, zf - 0.006]]); // centre upright
+  for (const sx of [-1, 1]) {                 // side struts from the mouth bar up to the shell at the ear
+    const a = 0.86, x0 = Math.sin(a) * HC.r * HC.sx, z0 = HC.z + Math.cos(a) * HC.r * HC.sz;
+    bar([[sx * x0 * 1.15, 1.575, z0 * 1.12], [sx * x0 * 1.1, 1.627, z0 * 1.08], [sx * x0 * 1.02, 1.69, z0]]);
+  }
+  return out;
+}
 function personGeometry() {
   const L = [];
   const B = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
@@ -343,11 +384,9 @@ function personGeometry() {
   add(C(0.06, 0.065, 0.1, 0, 1.56, 0, 8), 6, 3);
   add(S(0.11, 0, 1.665, 0.005, 10, 8, 0.9, 1.08, 1.0), 6, 3);
   add(S(0.118, 0, 1.68, -0.012, 10, 5, 0.92, 1.0, 1.02, true), 6, 7, BIT.hair);
-  add(S(0.155, 0, 1.665, 0, 12, 9, 0.95, 1.0, 1.1), 6, 4, BIT.helmet);
-  add(B(0.035, 0.012, 0.32, 0, 1.82, -0.01), 6, 0, BIT.helmet, '#141414');  // helmet stripe
-  add(B(0.22, 0.025, 0.03, 0, 1.6, 0.165), 6, 0, BIT.helmet, '#9a9a9a');    // facemask
-  add(B(0.2, 0.025, 0.03, 0, 1.545, 0.155), 6, 0, BIT.helmet, '#9a9a9a');
-  add(B(0.025, 0.09, 0.03, 0, 1.575, 0.17), 6, 0, BIT.helmet, '#9a9a9a');
+  // football helmet: elongated shell with an open face and bottom, a centre stripe hugging the dome, and a
+  // wire facemask cage (bars follow the shell's curve) so the face shows through
+  for (const g of helmetGeometries()) add(g.geo, 6, g.slot, BIT.helmet, g.col);
   add(C(0.105, 0.115, 0.24, 0, 1.84, 0, 10), 6, 4, BIT.band);               // shako
   add(B(0.18, 0.02, 0.08, 0, 1.73, 0.12), 6, 0, BIT.band, '#0a0a0a');
   add(B(0.08, 0.08, 0.012, 0, 1.85, 0.112), 6, 0, BIT.band, GOLDC);
@@ -558,7 +597,9 @@ function createScene(ctx, group, LAY) {
         const rr = r();
         if (!inAisle(sig) && rr < fill) {
           const b = bowl(sig, dS);
-          lists[sig < Lstr ? 0 : curve ? 1 : 2].push(b[0], R.y, b[1], Math.atan2(-b[2], -b[3]), r(), curve && R.lower ? 2 : 0, sig / WT);
+          // visitors: the south half of the east stand (as in game-day photos), mostly red with some home fans mixed in
+          const east = sig >= Lstr + Lcur, away = east && b[0] < -6 && b[0] > -60 && r() < 0.78;
+          lists[sig < Lstr ? 0 : curve ? 1 : 2].push(b[0], R.y, b[1], Math.atan2(-b[2], -b[3]), r(), away ? 1 : curve && R.lower ? 2 : 0, sig / WT);
         }
         sig += curve ? 0.5 * WI / (WI + dS) : 0.5;
       }
@@ -568,13 +609,14 @@ function createScene(ctx, group, LAY) {
       for (let z = z0; z < z1; z += 0.5) {
         let aisle = false; for (const c of zcuts) if (Math.abs(z - c) < 0.65) aisle = true;
         if (aisle || r() >= fill) continue;
-        lists[3].push(x, R.y, z, Math.PI / 2, r(), z < -4 ? 1 : 0, (Ltot + (31 - z)) / WT);
+        lists[3].push(x, R.y, z, Math.PI / 2, r(), 0, (Ltot + (31 - z)) / WT);
       }
     }
     const pal = (arr) => arr.map(([h, w]) => [new THREE.Color(h), w]);
-    const HOME = pal([['#111111', 0.3], ['#cfb991', 0.2], ['#daaa00', 0.14], ['#f2f2f2', 0.09], ['#8a8d8f', 0.07], ['#b38f2e', 0.08], ['#2a3550', 0.03], ['#6b8fb5', 0.03], ['#2f4a36', 0.02], ['#c8b98a', 0.04]]);
-    const STU = pal([['#daaa00', 0.38], ['#cfb991', 0.2], ['#111111', 0.32], ['#f2f2f2', 0.1]]);
-    const AWAY = pal([['#990000', 0.6], ['#7d110c', 0.1], ['#f2f2f2', 0.2], ['#eeedeb', 0.05], ['#111111', 0.05]]);
+    // game-day photos: mostly black and white, old gold, some greys/denim; bright gold is an accent, not the base
+    const HOME = pal([['#121212', 0.31], ['#ececea', 0.2], ['#c9b37e', 0.15], ['#d2a52a', 0.06], ['#7d8083', 0.08], ['#3a3a3c', 0.07], ['#a8926a', 0.04], ['#2c3a55', 0.04], ['#5d7896', 0.03], ['#b5302a', 0.02]]);
+    const STU = pal([['#111111', 0.4], ['#d9a91c', 0.2], ['#c9b37e', 0.16], ['#efefed', 0.2], ['#5b5d60', 0.04]]);
+    const AWAY = pal([['#b3191e', 0.5], ['#8e1015', 0.14], ['#efefed', 0.2], ['#1a1a1a', 0.08], ['#c9b37e', 0.08]]);
     const pick = (P, x) => { for (const [c, w] of P) { if (x < w) return c; x -= w; } return P[0][0]; };
     const meshes = [], counts = [];
     for (const L of lists) {
@@ -772,6 +814,7 @@ function createScene(ctx, group, LAY) {
   const G = {
     phase: 'huddle', t: 0, off: 0, dir: 1, los: -GOAL + 35 * YD, bz: 0, down: 1, firstX: -GOAL + 45 * YD, play: null,
     spot: 0, result: '', drivePlays: 0, tdTeam: -1, big: 0, bigTeam: 0, forceBig: false, beat: 0, showT: 0, waveT: 70, clock: 0,
+    score: [37, 3], gsec: 3 * 900 + 180, // 4th quarter 12:00, Purdue 37 - Indiana 3 (the next touchdown makes it 44-3)
   };
   const play = { type: 'pass', t: 0, gain: 0, carrier: null, refX: 0, refDir: 1, thrown: false, target: null, tThrow: 2.2, complete: true, sack: false,
     hole: 1.5, cx: 0, cz: 0, land: 0, retGain: 0, done: false, flightT: 0, outcomeShown: false, handed: false, side: 1 };
@@ -962,7 +1005,7 @@ function createScene(ctx, group, LAY) {
     endPlay(c.x + play.refDir * 0.6, 'tackle');
   };
   const touchdown = (c) => {
-    G.tdTeam = c.team; G.phase = 'td'; G.t = 0;
+    G.tdTeam = c.team; G.phase = 'td'; G.t = 0; G.score[c.team] += 7;
     bump(c.team, 1, 1);
     audio.whistle(G.camD); audio.roar(G.camD, c.team === 0 ? 1 : 0.35);
   };
@@ -1320,7 +1363,69 @@ function createScene(ctx, group, LAY) {
   for (const t of TEAMS) for (const p of t) { p.x = p.tx; p.z = p.tz; }
   for (const p of BANDALL) { p.x = C0X + Math.sin(-Math.PI / 2) * p.bf; p.z = p.bl; p.yaw = -Math.PI / 2; }
   for (const p of REFS) { p.x = G.los; p.z = 25; }
-  let detailCheck = 0, simAccum = 0;
+  let detailCheck = 0, simAccum = 0, boardT = 0;
+  // ---- live south video board (canvas owned by rossAde.js): broadcast-style view of the real player positions,
+  // score bug with the running score / quarter / clock / down & distance; touchdown graphic after scores
+  const drawBoard = () => {
+    const RB = ctx.rossBoard; if (!RB) return;
+    const g = RB.canvas.getContext('2d'), w = RB.canvas.width, h = RB.canvas.height;
+    const L = w * 0.15, Rr = w * 0.85, vw = Rr - L - 12, vh = h - 112;
+    g.fillStyle = '#050505'; g.fillRect(0, 0, w, h);
+    // side panels
+    g.fillStyle = '#b1121a'; g.fillRect(6, 6, L - 12, h - 12); g.fillStyle = '#141414'; g.fillRect(Rr + 6, 6, L - 12, h - 12);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.font = '900 40px "Arial Black", sans-serif';
+    const td = G.phase === 'td' || (G.phase === 'break' && G.t < 12);
+    g.fillText(td ? 'TOUCH' : 'BOILER', L / 2, h * 0.4); g.fillText(td ? 'DOWN' : 'UP', L / 2, h * 0.53);
+    g.fillStyle = '#cfb991'; g.font = '900 30px "Arial Black", sans-serif'; g.fillText('PURDUE', Rr + L / 2, h * 0.3);
+    g.font = '900 34px "Courier New", monospace'; g.fillStyle = '#fff';
+    g.fillText(`${G.down}${['', 'ST', 'ND', 'RD', 'TH'][Math.min(4, G.down)]} &`, Rr + L / 2, h * 0.46);
+    g.fillText(`${Math.max(1, Math.round(Math.abs(G.firstX - G.los) / YD))}`, Rr + L / 2, h * 0.58);
+    // main screen
+    g.save(); g.beginPath(); g.rect(L + 6, 6, vw, vh); g.clip();
+    if (td && G.tdTeam === 0) {
+      const gr = g.createLinearGradient(0, 0, 0, vh); gr.addColorStop(0, '#2b2412'); gr.addColorStop(1, '#080808'); g.fillStyle = gr; g.fillRect(L + 6, 6, vw, vh);
+      g.fillStyle = '#cfb991'; g.font = '900 120px "Arial Black", Impact, sans-serif'; g.fillText('TOUCHDOWN', w / 2, vh * 0.42, vw - 40);
+      g.fillStyle = '#fff'; g.font = '900 60px "Arial Black", sans-serif'; g.fillText('BOILERMAKERS', w / 2, vh * 0.75);
+    } else {
+      // broadcast camera: high sideline view centred on the ball, simple perspective
+      const bx = ballS.x, cxs = L + 6 + vw / 2, top = 6, fz = (z) => 0.55 + 0.45 * ((z + SIDE + 4) / (2 * SIDE + 8)); // scale grows toward camera (+z)
+      const P = (x, z) => { const k = fz(z); return [cxs + (x - bx) * 9.5 * k, top + vh * (0.08 + 0.92 * ((z + SIDE + 4) / (2 * SIDE + 8)) ** 1.15)]; };
+      g.fillStyle = '#3f8a3a'; g.fillRect(L + 6, 6, vw, vh);
+      for (let k = -12; k <= 12; k++) { // mowing stripes + yard lines every 5 yd
+        const x = Math.round(bx / (5 * YD)) * 5 * YD + k * 5 * YD; if (Math.abs(x) > GOAL + 9) continue;
+        const [a0, a1] = P(x, -SIDE), [b0, b1] = P(x, SIDE), [c0, c1] = P(x + 5 * YD, SIDE), [d0, d1] = P(x + 5 * YD, -SIDE);
+        g.fillStyle = Math.abs(x) > GOAL ? '#1e2b1e' : (Math.round(x / (5 * YD)) & 1) ? '#459443' : '#3d873b';
+        g.beginPath(); g.moveTo(a0, a1); g.lineTo(b0, b1); g.lineTo(c0, c1); g.lineTo(d0, d1); g.fill();
+        if (Math.abs(x) <= GOAL) { g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(a0, a1); g.lineTo(b0, b1); g.stroke(); }
+      }
+      { const [x0, y0] = P(G.los, -SIDE), [x1, y1] = P(G.los, SIDE); g.strokeStyle = '#2f7cff'; g.lineWidth = 4; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+      { const [x0, y0] = P(G.firstX, -SIDE), [x1, y1] = P(G.firstX, SIDE); g.strokeStyle = '#ffd400'; g.lineWidth = 4; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+      const ppl = [];
+      for (let t = 0; t < 2; t++) for (const p of TEAMS[t]) ppl.push([p.z, p.x, t]);
+      for (const p of REFS) ppl.push([p.z, p.x, 2]);
+      ppl.sort((a, b2) => a[0] - b2[0]);
+      for (const [z, x, t] of ppl) {
+        const [sx, sy] = P(x, z), k = fz(z), hh = 30 * k, ww = 12 * k;
+        g.fillStyle = t === 0 ? '#151515' : t === 1 ? '#f2f2f2' : '#e9e9e9'; g.fillRect(sx - ww / 2, sy - hh, ww, hh * 0.62);
+        g.fillStyle = t === 0 ? '#cfb991' : t === 1 ? '#c41e24' : '#111'; g.fillRect(sx - ww / 2, sy - hh * 0.38, ww, hh * 0.38);
+        g.beginPath(); g.arc(sx, sy - hh - 4 * k, 5.5 * k, 0, TAU); g.fillStyle = t === 0 ? '#c2a14f' : t === 1 ? '#a3121a' : '#111'; g.fill();
+      }
+      const [qx, qy] = P(ballS.x, ballS.z); g.fillStyle = '#7a3e1c'; g.beginPath(); g.ellipse(qx, qy - ballS.y * 9, 6, 4, 0, 0, TAU); g.fill();
+    }
+    g.restore();
+    // score bug along the bottom
+    const y0 = h - 100;
+    g.fillStyle = '#101010'; g.fillRect(L + 6, y0, vw, 94);
+    const q = Math.min(4, 1 + Math.floor(G.gsec / 900)), rem = Math.max(0, 900 - (G.gsec % 900)), mm = Math.floor(rem / 60), ss2 = Math.floor(rem % 60);
+    g.fillStyle = '#c41e24'; g.fillRect(L + 6, y0, vw * 0.3, 94); g.fillStyle = '#151515'; g.fillRect(L + 6 + vw * 0.7, y0, vw * 0.3, 94);
+    g.fillStyle = '#fff'; g.font = '900 46px "Arial Black", sans-serif'; g.textAlign = 'left'; g.fillText('IND', L + 24, y0 + 48);
+    g.textAlign = 'right'; g.font = '900 64px "Courier New", monospace'; g.fillText(String(G.score[1]), L + 6 + vw * 0.3 - 18, y0 + 50);
+    g.fillStyle = '#cfb991'; g.textAlign = 'left'; g.font = '900 46px "Arial Black", sans-serif'; g.fillText('PUR', L + 6 + vw * 0.7 + 18, y0 + 48);
+    g.textAlign = 'right'; g.font = '900 64px "Courier New", monospace'; g.fillText(String(G.score[0]), Rr - 24, y0 + 50);
+    g.textAlign = 'center'; g.fillStyle = '#ffffff'; g.font = '900 50px "Courier New", monospace';
+    g.fillText(`Q${q}  ${mm}:${String(ss2).padStart(2, '0')}`, w / 2, y0 + 48);
+    RB.tex.needsUpdate = true;
+  };
   const stats = { fans: fans.total, people: N, drawCalls: fans.meshes.length + 1 + 1 + 4 };
   // console debugging: ctx.gameday.bigPlay() (next Purdue play goes the distance), .show() (band show now), .tick(sec) (fast-forward the sim)
   ctx.gameday = { state: G, stats, bigPlay: () => { G.forceBig = true; }, show: () => { if (G.phase !== 'break') { G.tdTeam = 0; startBreak(); } },
@@ -1337,7 +1442,10 @@ function createScene(ctx, group, LAY) {
     if (camD > SIM_R) { audio.update(camD, U.uHome.value, U.uJump.value, false); simAccum += dt; return; }
     const sdt = Math.min(0.1, dt + simAccum); simAccum = 0;
     G.clock += sdt;
+    G.gsec += sdt;
+    if (G.gsec >= 3600 && G.phase !== 'td') { G.gsec = 0; G.score[0] = 0; G.score[1] = 0; } // final whistle: a new game kicks off
     phaseUpdate(sdt);
+    if ((boardT += sdt) > 0.5 && camD < 650) { boardT = 0; drawBoard(); }
     sidelines(sdt);
     for (const t of TEAMS) for (const p of t) { step(p, sdt); writeAuto(p); }
     for (let t = 0; t < 2; t++) { for (const p of SIDEL[t]) { step(p, sdt); writeAuto(p); } for (const p of COACH[t]) { step(p, sdt); writeAuto(p); } }

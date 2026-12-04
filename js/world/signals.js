@@ -53,7 +53,13 @@ function armGeo() { // unit length along +x (scaled per instance)
 // head: lenses face +z; centred at origin (instance places it under the arm)
 function headGeo() {
   const Y = lin('#e8b81c'), K = lin('#0f1010');
-  const P = [box(0.62, 1.36, 0.03, 0, 0, -0.17, Y), box(0.4, 1.14, 0.32, 0, 0, 0, K), box(0.05, 0.3, 0.05, 0, 0.72, -0.02, K)];
+  // black backplate; the yellow retroreflective border is on the front face only (the back reads plain black)
+  const PW = 0.62, PH = 1.36, BW = 0.055, fz = -0.152;
+  const P = [
+    box(PW, PH, 0.03, 0, 0, -0.17, K), box(0.4, 1.14, 0.32, 0, 0, 0, K), box(0.05, 0.3, 0.05, 0, 0.72, -0.02, K),
+    box(PW, BW, 0.008, 0, PH / 2 - BW / 2, fz, Y), box(PW, BW, 0.008, 0, -PH / 2 + BW / 2, fz, Y),
+    box(BW, PH - 2 * BW, 0.008, PW / 2 - BW / 2, 0, fz, Y), box(BW, PH - 2 * BW, 0.008, -PW / 2 + BW / 2, 0, fz, Y),
+  ];
   for (const y of [0.37, 0, -0.37]) {
     const v = new THREE.CylinderGeometry(0.15, 0.15, 0.2, 10, 1, true, -Math.PI / 2, Math.PI);
     v.rotateX(Math.PI / 2); v.translate(0, y + 0.02, 0.25);
