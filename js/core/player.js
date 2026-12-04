@@ -192,7 +192,7 @@ export class Player {
     c.addEventListener('touchend', end); c.addEventListener('touchcancel', end);
   }
 
-  spawn(x, z, yaw = 0) {
+  spawn(x, z, yaw = 0, pitch = null) {
     if (this.driving) this.vehicle?.exit(false); // respawn / fast travel leaves the train parked where it is
     const p = this.pos.set(x, 0, z);
     for (let r = 0; r < 60; r += 1.5) {
@@ -207,6 +207,7 @@ export class Player {
     p.y = this.col.groundAt(p.x, p.z, 1);
     this.vel.set(0, 0, 0);
     this.yaw = this.facing = yaw;
+    if (pitch !== null) this.pitch = pitch;
     this.gliding = false;
   }
 

@@ -11,6 +11,8 @@ import { buildNature } from './nature.js';
 import { buildHorizon } from './horizon.js';
 import { buildSignals } from './signals.js';
 import { buildDetail } from './detail.js';
+import { infillData } from './infill.js';
+import { buildDressing } from './dressing.js';
 import { initWorldUniforms, updateWorldUniforms } from './shaders.js';
 import { initSeasons } from './seasons.js';
 import { loadPhotoTextures } from './photo.js';
@@ -92,6 +94,7 @@ export async function buildWorld(ctx) {
   const inBuilding = (x, z) => fpGrid.query(x, z, 0, (f) => x >= f.bb[0] && x <= f.bb[2] && z >= f.bb[1] && z <= f.bb[3] && pointInPoly(x, z, f.p, f.holes));
   const helpers = { inBuilding, nearRoad: onAnyWay, onAnyWay, nearestSeg, segGrid, textures: tex, footprints: bld.footprints };
 
+  try { infillData(ctx, helpers); } catch (e) { console.warn('[infill] failed', e); }
   ctx.progress(0.75, 'Planting trees');
   await yieldFrame();
   const veg = await buildVegetation(sub(0.75, 0.93), root, helpers);
@@ -104,6 +107,8 @@ export async function buildWorld(ctx) {
   const nature = buildNature(ctx, root, helpers);
   const signals = buildSignals(ctx, root, helpers);
   const detailW = buildDetail(ctx, root, helpers);
+  let dressing = { update() {}, stats: {} };
+  try { dressing = buildDressing(ctx, root, helpers); } catch (e) { console.warn('[dressing] failed', e); }
   root.updateMatrixWorld(true);
 
   const env0 = ctx.env || { player: new THREE.Vector3(), night: 0 };
@@ -125,6 +130,7 @@ export async function buildWorld(ctx) {
       veg.update(dt, env);
       nature.update(dt, env);
       detailW.update(dt, env);
+      dressing.update(dt, env);
       bld.update?.(dt, env);
       props.update(dt, env);
       life.update(dt, env);

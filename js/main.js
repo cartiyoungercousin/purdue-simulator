@@ -11,6 +11,7 @@ import { Audio } from './core/audio.js';
 import { Cinematic } from './core/cinematic.js';
 import { createSurfaceMap } from './core/surface.js';
 import { localHour, formatClock, LiveWeather, goldenHour } from './core/env.js';
+import { SPAWN } from './world/infill.js';
 
 const PALETTE = {
   gold: 0xcfb991, goldDark: 0x8e6f3e, rush: 0xdaaa00, black: 0x000000, steel: 0x555960,
@@ -144,7 +145,7 @@ async function boot() {
   // footsteps: the character calls onStep at each visible foot plant (falls back to gait phase if it doesn't)
   if (player.character) player.character.onStep = (foot, k = 1) => { stepByCallback = performance.now(); playStep(foot, k); };
   const bt = ctx.data.landmarks.bellTower || { x: 0, z: 0 };
-  player.spawn(bt.x + 4, bt.z + 34, 0.12);
+  player.spawn(bt.x + SPAWN.dx, bt.z + SPAWN.dz, SPAWN.yaw, SPAWN.pitch);
   env.player = new THREE.Vector3().copy(player.pos); // LOD/shadow focus (player in game, shot target in menu)
   player.onGadgetChange = (id) => { audio.select(); ui.setGadget?.({ active: id, fuel: player.fuel, flying: !player.grounded, gliding: player.gliding, grounded: player.grounded }); };
 
@@ -295,7 +296,7 @@ function travelTo(id) {
   const L = ctx.data.landmarks, bt = L.bellTower || { x: 0, z: 0 };
   if (photo) togglePhoto();
   player.gliding = false; player.vel.set(0, 0, 0);
-  if (id === 'spawn') { player.spawn(bt.x + 4, bt.z + 34, 0.12); ui.toast?.('Back at the Bell Tower', 2); return; }
+  if (id === 'spawn') { player.spawn(bt.x + SPAWN.dx, bt.z + SPAWN.dz, SPAWN.yaw, SPAWN.pitch); ui.toast?.('Back at the Bell Tower', 2); return; }
   if (id === '@sky') {
     player.spawn(bt.x, bt.z + 60, 0); player.pos.y = 250; player.grounded = false;
     player.setGadget('glider'); ui.toast?.('Glider deployed. Enjoy the view!', 3); return;

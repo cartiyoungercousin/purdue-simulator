@@ -202,8 +202,13 @@ export async function buildVegetation(ctx, parent, helpers) {
       inst.push({ g: -1, x, z, m: new THREE.Matrix4().compose(pv, q, sc), r: tint[0], gg: tint[1], b: tint[2], cls: 2 });
       nHedges++;
     };
+    // Greek houses get foundation planting too, kept clear of the porch / steps around the front door
+    let fronts = new Map();
+    try { fronts = (await import('../landmarks/greek.js')).greekFronts(data); } catch (e) { console.warn('[veg] greek fronts', e); }
     for (const b of data.buildings) {
-      if (b.lm || !(b.k === 'univ' || b.k === 'dorm' || b.k === 'church' || b.k === 'apt')) continue;
+      const greek = b.lm === 'greek', fr = greek ? fronts.get(b) : null;
+      if (greek && !fr) continue;
+      if ((b.lm && !greek) || !(b.k === 'univ' || b.k === 'dorm' || b.k === 'church' || b.k === 'apt' || greek)) continue;
       if (nShrubs + nHedges >= cap) break;
       const ring = ccw(cleanRing(b.p));
       const area = Math.abs(signedArea(ring));
@@ -213,13 +218,14 @@ export async function buildVegetation(ctx, parent, helpers) {
         const j = (i + 1) % n;
         const ax = ring[2 * i], az = ring[2 * i + 1], bx = ring[2 * j], bz = ring[2 * j + 1];
         const L = Math.hypot(bx - ax, bz - az);
-        if (L < 7 || hash1(i * 31 + Math.round(ax * 7)) > (b.n ? 0.38 : 0.2)) continue;
+        if (L < 7 || hash1(i * 31 + Math.round(ax * 7)) > (greek ? 0.8 : b.n ? 0.38 : 0.2)) continue;
         const dx = (bx - ax) / L, dz = (bz - az) / L, nx = dz, nz = -dx;
         const kind = r();
         const hgt = 0.8 + r() * 0.45, dep = 0.85 + r() * 0.3;
         for (let t = 1.0; t < L - 1.0; t += 1.5 + r() * 0.5) {
           const x = ax + dx * t + nx * 1.05, z = az + dz * t + nz * 1.05;
           if (nearRoad(x, z, 0.6) || inBuilding(x, z)) continue;
+          if (fr) { const ex = x - fr.door[0], ez = z - fr.door[1]; if (ex * ex + ez * ez < 8.5 * 8.5 && ex * fr.n[0] + ez * fr.n[1] > -1.5) continue; }
           if (beds) bedQuad(x, z, dx, dz, 2.1);
           const v = 0.82 + r() * 0.3;
           let tint = [v, v * (0.96 + r() * 0.08), v * 0.92];

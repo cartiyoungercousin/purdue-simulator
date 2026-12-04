@@ -242,7 +242,7 @@ function makeIndex(data) {
   const allSegs = [];
   for (const r of data.roads || []) {
     const p = r.p; for (let i = 0; i + 3 < p.length; i += 2) {
-      const s = { ax: p[i], az: p[i + 1], bx: p[i + 2], bz: p[i + 3], w: r.w || 6, veh: VEH.has(r.t) };
+      const s = { ax: p[i], az: p[i + 1], bx: p[i + 2], bz: p[i + 3], w: r.w || 6, veh: VEH.has(r.t), drive: VEH.has(r.t) || r.t === 'service' };
       allSegs.push(s);
       const i0 = Math.floor(Math.min(s.ax, s.bx) / CELL), i1 = Math.floor(Math.max(s.ax, s.bx) / CELL), j0 = Math.floor(Math.min(s.az, s.bz) / CELL), j1 = Math.floor(Math.max(s.az, s.bz) / CELL);
       for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) { const k = key(a, b); if (!segs.has(k)) segs.set(k, []); segs.get(k).push(s); }
@@ -254,6 +254,8 @@ function makeIndex(data) {
     const o = { P, x0, x1, z0, z1, b };
     for (let a = Math.floor(x0 / CELL); a <= Math.floor(x1 / CELL); a++) for (let c = Math.floor(z0 / CELL); c <= Math.floor(z1 / CELL); c++) { const k = key(a, c); if (!blds.has(k)) blds.set(k, []); blds.get(k).push(o); }
   }
+  const trees = new Map(); // yard props keep clear of trunks (including infill trees added by world/infill.js)
+  { const T = data.trees || []; for (let i = 0; i < T.length; i += 2) { const k = key(Math.floor(T[i] / CELL), Math.floor(T[i + 1] / CELL)); if (!trees.has(k)) trees.set(k, []); trees.get(k).push(T[i], T[i + 1]); } }
   const segDist = (s, x, z) => { const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1e-9; const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)); const px = s.ax + t * dx, pz = s.az + t * dz; return [Math.hypot(x - px, z - pz), px, pz]; };
   return {
     nearestRoad(x, z, maxR = 120) { // vehicle roads only
@@ -264,11 +266,31 @@ function makeIndex(data) {
       }
       return best;
     },
+    // distance along a ray (x,z)+(nx,nz)*t to the first drivable road (vehicle or service), or null
+    roadHit(x, z, nx, nz, maxD = 40) {
+      for (let t = 1; t <= maxD; t += 1.5) {
+        const px = x + nx * t, pz = z + nz * t, ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL);
+        for (const s of segs.get(key(ci, cj)) || []) if (s.drive && segDist(s, px, pz)[0] < s.w / 2) return { d: t, w: s.w };
+      }
+      return null;
+    },
+    // does the ray hit another building within maxD?
+    bldHit(x, z, nx, nz, maxD, self) {
+      for (let t = 1.5; t <= maxD; t += 1.5) {
+        const px = x + nx * t, pz = z + nz * t, ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL);
+        for (const o of blds.get(key(ci, cj)) || []) {
+          if (o.b === self || px < o.x0 || px > o.x1 || pz < o.z0 || pz > o.z1) continue;
+          if (pointInPoly(o.P, px, pz)) return t;
+        }
+      }
+      return 0;
+    },
     // is a disc (x,z,r) clear of buildings (other than `self`) and roads/paths?
     free(x, z, r, self) {
       const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
       for (let a = ci - 1; a <= ci + 1; a++) for (let b = cj - 1; b <= cj + 1; b++) {
         for (const s of segs.get(key(a, b)) || []) if (segDist(s, x, z)[0] < s.w / 2 + r) return false;
+        const tr = trees.get(key(a, b)); if (tr) for (let i = 0; i < tr.length; i += 2) if ((tr[i] - x) ** 2 + (tr[i + 1] - z) ** 2 < (r + 1.1) ** 2) return false;
         for (const o of blds.get(key(a, b)) || []) {
           if (x < o.x0 - r || x > o.x1 + r || z < o.z0 - r || z > o.z1 + r) continue;
           if (o.b === self) { if (pointInPoly(o.P, x, z)) return false; continue; }
@@ -408,6 +430,58 @@ export function build(ctx) {
   return { group, update };
 }
 
+// ------------------------------------------------------------------ which side is the front
+// front = the long side facing the street, unless another building fills that front yard (then the clear long
+// side, preferring one with its own access lane / parking straight ahead)
+function pickFront(P, E0, cx, cz, b, IDX) {
+  const road = IDX.nearestRoad(cx, cz, 150);
+  let dir = road ? [road.x - cx, road.z - cz] : [0, 1]; const dl = Math.hypot(dir[0], dir[1]) || 1; dir = [dir[0] / dl, dir[1] / dl];
+  let fe = null, fs = -Infinity;
+  // front = the long side facing the street, unless another building fills that front yard; a side with a
+  // drive or service road straight ahead (its own parking / access lane) is a good front too
+  let feRoad = null;
+  const rayInfo = (e) => {
+    let blocked = 0, hit = null;
+    for (const f of [0.25, 0.5, 0.75]) {
+      const ox = e.a[0] + e.d[0] * e.len * f + e.n[0] * 0.3, oz = e.a[1] + e.d[1] * e.len * f + e.n[1] * 0.3;
+      if (IDX.bldHit(ox, oz, e.n[0], e.n[1], 16, b)) blocked++;
+      if (f === 0.5) hit = IDX.roadHit(ox, oz, e.n[0], e.n[1], 30);
+    }
+    return { blocked, hit: hit && hit.d > 4 ? hit : null };
+  };
+  for (const e of E0) { if (e.len < 4) continue; const dt = e.n[0] * dir[0] + e.n[1] * dir[1]; const s = dt * Math.sqrt(e.len) + (dt > 0.35 ? 2 : 0); if (s > fs) { fs = s; fe = e; } }
+  if (fe && rayInfo(fe).blocked >= 2) {
+    // another house fills the street-side front yard (a back row of houses): use the clear long side,
+    // preferring one with its own access lane / parking in front
+    const maxL = Math.max(...E0.map((e) => e.len)); let alt = null, as = -Infinity, aRoad = null;
+    for (const e of E0) {
+      if (e === fe || e.len < Math.max(4, 0.55 * maxL)) continue;
+      const ri = rayInfo(e); if (ri.blocked >= 2) continue;
+      const dt = e.n[0] * dir[0] + e.n[1] * dir[1], sl = Math.sqrt(e.len);
+      const s = dt * sl * 0.5 + (ri.hit ? 1.5 * sl : 0) - ri.blocked * 0.5 * sl;
+      if (s > as) { as = s; alt = e; aRoad = ri.hit; }
+    }
+    if (alt) { fe = alt; feRoad = aRoad; }
+  }
+  if (!fe) fe = E0.reduce((a, e) => (e.len > a.len ? e : a), E0[0]);
+  return { road, fe, feRoad, dir };
+}
+/** Front edge + door position of every Greek house, for other modules (foundation planting keeps the porch clear). */
+export function greekFronts(data) {
+  const IDX = makeIndex(data), out = new Map();
+  for (const b of data.buildings || []) {
+    if (b.lm !== 'greek' || !b.p || b.p.length < 6) continue;
+    let P = []; for (let i = 0; i < b.p.length; i += 2) P.push([b.p[i], b.p[i + 1]]);
+    P = orientOut(cleanPoly(P, 0.5)); if (P.length < 3) continue;
+    let cx = 0, cz = 0; for (const p of P) { cx += p[0]; cz += p[1]; } cx /= P.length; cz /= P.length;
+    const E0 = edgesOf(P), { fe } = pickFront(P, E0, cx, cz, b, IDX);
+    const sC = (cx - fe.a[0]) * fe.d[0] + (cz - fe.a[1]) * fe.d[1];
+    const sDoor = fe.len < 5 ? fe.len / 2 : Math.max(2.4, Math.min(fe.len - 2.4, sC));
+    out.set(b, { a: fe.a, d: fe.d, n: fe.n, len: fe.len, door: [fe.a[0] + fe.d[0] * sDoor, fe.a[1] + fe.d[1] * sDoor] });
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ one chapter house
 function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   const { b, r, style, cc } = pl;
@@ -416,11 +490,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   const area = Math.abs(area2(P)) / 2; let per = 0; for (let i = 0; i < P.length; i++) { const j = (i + 1) % P.length; per += Math.hypot(P[j][0] - P[i][0], P[j][1] - P[i][1]); }
   let cx = 0, cz = 0; for (const p of P) { cx += p[0]; cz += p[1]; } cx /= P.length; cz /= P.length;
   const E0 = edgesOf(P);
-  const road = IDX.nearestRoad(cx, cz, 150);
-  let dir = road ? [road.x - cx, road.z - cz] : [0, 1]; const dl = Math.hypot(dir[0], dir[1]) || 1; dir = [dir[0] / dl, dir[1] / dl];
-  let fe = null, fs = -Infinity;
-  for (const e of E0) { if (e.len < 4) continue; const dt = e.n[0] * dir[0] + e.n[1] * dir[1]; const s = dt * Math.sqrt(e.len) + (dt > 0.35 ? 2 : 0); if (s > fs) { fs = s; fe = e; } }
-  if (!fe) fe = E0.reduce((a, e) => (e.len > a.len ? e : a), E0[0]);
+  const { road, fe, feRoad, dir } = pickFront(P, E0, cx, cz, b, IDX);
   // footprint extents in the front frame
   let minU = Infinity, maxU = -Infinity, minN = 0;
   for (const p of P) { const lu = (p[0] - fe.a[0]) * fe.d[0] + (p[1] - fe.a[1]) * fe.d[1], ln = (p[0] - fe.a[0]) * fe.n[0] + (p[1] - fe.a[1]) * fe.n[1]; minU = Math.min(minU, lu); maxU = Math.max(maxU, lu); minN = Math.min(minN, ln); }
@@ -654,8 +724,9 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   }
 
   // ---- lawn, walk, hedges, props
-  const roadD = road ? Math.max(0, (road.x - Fd.ox) * Fd.nx + (road.z - Fd.oz) * Fd.nz) : 20;
-  const lawnEnd = Math.max(stepEnd, Math.min(32, roadD - (road ? road.w / 2 : 3) - 2.2));
+  const fr = IDX.roadHit(Fd.ox, Fd.oz, Fd.nx, Fd.nz, 34) || feRoad;
+  const roadD = fr ? fr.d + fr.w / 2 : road ? Math.max(0, (road.x - Fd.ox) * Fd.nx + (road.z - Fd.oz) * Fd.nz) : 20;
+  const lawnEnd = Math.max(stepEnd, Math.min(32, roadD - (fr ? fr.w / 2 : road ? road.w / 2 : 3) - 2.2));
   const lawn = lawnEnd - stepEnd;
   const okAt = (lx, lz, rr = 0.6) => { const w = W3(Fd, lx, 0, lz); return IDX.free(w[0], w[2], rr, b); };
   if (lawn > 0.5) {
@@ -670,14 +741,19 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
     const z = (S === 'tudor' ? 0.55 : 0) + 0.65; const L = x1 - hx0;
     boxF(A.paint, Fd, sx * (hx0 + L / 2), 0.5, z, L, 1.0, 0.9, (pl.h >>> 9) & 1 ? HEDGE : HEDGE2, 3);
   }
-  const spot = (lx, lz, kind, y = 0, ry = 0) => { const w = W3(Fd, lx, 0, lz); greekSpots.push({ house: b.n, letters: b.g, x: +w[0].toFixed(2), z: +w[2].toFixed(2), y: +y.toFixed(2), ry: +ry.toFixed(3), kind }); };
+  const spot = (lx, lz, kind, y = 0, ry = 0, extra = null) => { const w = W3(Fd, lx, 0, lz); greekSpots.push({ house: b.n, letters: b.g, x: +w[0].toFixed(2), z: +w[2].toFixed(2), y: +y.toFixed(2), ry: +ry.toFixed(3), kind, ...extra }); };
   // ry convention (three.js rotation.y): an object facing local +z faces world (sin ry, cos ry)
   const ryOf = (ux, uz) => Math.atan2(ux, uz);
   const ryOut = ryOf(Fd.nx, Fd.nz), ryAlong = ryOf(Fd.ux, Fd.uz);
   // porch spot(s)
-  const pz = S === 'tudor' ? stepZ0 + 1.6 : Math.max(0.9, porchD * 0.6);
-  spot(S === 'tudor' ? 1.0 : 0.9, pz, 'porch', S === 'tudor' ? 0 : porchH, ryOut);
-  if (porchW > 5) spot(-porchW / 2 + 1.2, porchD * 0.5, 'porch', porchH, ryOut);
+  // tudor houses have no porch floor, only the entry steps: the group stands on the lawn beside the walk
+  if (S === 'tudor' || porchD < 1.4) { if (lawn > 2.5 && okAt(2.4, stepEnd + 1.3, 1.0)) spot(2.4, stepEnd + 1.3, 'porch', 0, ryOut); }
+  else {
+    // on a porch floor the group stands in a shallow arc (porches are too shallow for a ring)
+    const couchOnPorch = pl.couch && porchW >= 4 && porchD >= 2.2;
+    spot(porchW > 3 ? Math.min(porchW / 2 - 1.1, 1.6) : 0.9, Math.max(0.75, porchD * 0.5), 'porch', porchH, ryOut, { arc: 1, depth: +porchD.toFixed(2) });
+    if (porchW > 5 && !couchOnPorch) spot(-porchW / 2 + 1.3, Math.max(0.75, porchD * 0.5), 'porch', porchH, ryOut, { arc: 1, depth: +porchD.toFixed(2) });
+  }
   // couch: on the porch (wide porches) or on the front lawn beside the steps
   if (pl.couch) {
     const onPorch = porchW >= 4 && porchD >= 2.2 && S !== 'tudor';
@@ -687,7 +763,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
       boxF(A.paint, Fd, x, y + 0.25, z, 2.0, 0.3, 0.85, cc2, 2); boxF(A.paint, Fd, x, y + 0.55, z - 0.35, 2.0, 0.55, 0.22, cc2, 2);
       for (const sx of [-1, 1]) boxF(A.paint, Fd, x + sx * 0.95, y + 0.42, z, 0.2, 0.42, 0.85, cc2, 2);
       boxF(A.paint, Fd, x - 0.4, y + 0.43, z + 0.05, 0.75, 0.08, 0.6, cc2.map((v) => v * 1.15), 2);
-      spot(x + 0.4, z + 0.9, 'porch', y, ryOut + Math.PI);
+      spot(x, z - 0.05, 'couch', y, ryOut); // seat centre; the couch front faces out
     }
   }
   // flag: yard pole near the walk, or a staff off a porch column

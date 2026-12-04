@@ -935,6 +935,24 @@ function buildCrowd(ctx, parent, helpers, o) {
       break;
     }
   }
+  // student-org tabling near the spawn (ctx.spawnSpots from world/infill.js): two members behind each table,
+  // a few students stopped in front of it
+  for (const t of ctx.spawnSpots || []) {
+    if (t.kind !== 'tent') continue;
+    const lx = -t.fz, lz = t.fx, face = Math.atan2(t.fx, t.fz);
+    for (let k = 0; k < 2; k++) {
+      const ag = mk(STAND, 3, { phone: 0.05, pack: 0.1 });
+      const o = (k - 0.5) * 1.1;
+      ag.x = t.x - t.fx * 0.75 + lx * o; ag.z = t.z - t.fz * 0.75 + lz * o; ag.ry = ag.ryS = face + (pr() - 0.5) * 0.3; ag.y = pathY; ag.act = 0.02 + pr() * 0.05;
+    }
+    const n = 1 + Math.floor(pr() * 3);
+    for (let k = 0; k < n; k++) {
+      const ag = mk(STAND, 3, { phone: 0.15, pack: 0.85 });
+      const o = (k - (n - 1) / 2) * 0.8 + (pr() - 0.5) * 0.3;
+      ag.x = t.x + t.fx * (1.25 + pr() * 0.3) + lx * o; ag.z = t.z + t.fz * (1.25 + pr() * 0.3) + lz * o;
+      ag.ry = ag.ryS = face + Math.PI + (pr() - 0.5) * 0.5; ag.y = pathY; ag.act = 0.05 + pr() * 0.1;
+    }
+  }
   // clusters outside the doors of busy buildings
   const doors = [];
   for (let i = 0; i < entrances.length; i += 2) { const pa = paths[entrances[i]]; if (pa.busy > 0.3) doors.push(entrances[i], entrances[i + 1], pa.busy); }
@@ -1064,11 +1082,32 @@ function buildCrowd(ctx, parent, helpers, o) {
     const face = (tx, tz, x, z) => Math.atan2(tx - x, tz - z);
     const act = Math.random() * 0.85, X = sp.x, Z = sp.z;
     if (sp.kind === 'porch') {
-      const n = 2 + Math.floor(Math.random() * 3), sit = Math.ceil(n / 2);
-      for (let i = 0; i < n; i++) {
-        if (i < sit) { const o = (i - (sit - 1) / 2) * 0.62; person(H, 2, X + ax * o, Z + az * o, Math.atan2(fx, fz), y, act + i * 0.03); }
-        else { const o = (i - sit - 0.5) * 0.9, x = X + fx * 1.1 + ax * o, z = Z + fz * 1.1 + az * o; person(H, 3, x, z, face(X, Z, x, z), y, act + 0.05); }
+      // standing chat group, never closer than ~0.75 m apart. Spots with a ry give the outward facing direction.
+      const ox = Number.isFinite(sp.ry) ? Math.sin(sp.ry) : fx, oz = Number.isFinite(sp.ry) ? Math.cos(sp.ry) : fz;
+      const lx = oz, lz = -ox;                                                                          // lateral axis
+      if (sp.arc) {                                                                                     // shallow arc on a porch floor
+        const n = 2 + Math.floor(Math.random() * 2), fx0 = X + ox * 1.4, fz0 = Z + oz * 1.4;
+        for (let i = 0; i < n; i++) {
+          const o = (i - (n - 1) / 2) * 0.8, back = -0.25 * Math.abs(o);
+          const x = X + lx * o + ox * back, z = Z + lz * o + oz * back;
+          person(H, 3, x, z, face(fx0, fz0, x, z) + (Math.random() - 0.5) * 0.5, y, act + i * 0.04);
+        }
+      } else {                                                                                          // loose ring on the lawn
+        const n = 3 + Math.floor(Math.random() * 2), a0 = Math.random() * 6.28;
+        for (let i = 0; i < n; i++) {
+          const ang = a0 + (i / n) * Math.PI * 2, rad = 0.62 + 0.12 * n / 4 + Math.random() * 0.08;
+          const x = X + Math.cos(ang) * rad, z = Z + Math.sin(ang) * rad;
+          person(H, 3, x, z, face(X, Z, x, z), y, act + i * 0.04);
+        }
       }
+    } else if (sp.kind === 'couch') {                                                                   // 2-3 on the couch, maybe a friend in front
+      const ox = Math.sin(sp.ry || 0), oz = Math.cos(sp.ry || 0), lx = oz, lz = -ox;
+      const n = 2 + (Math.random() < 0.4 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        const o = n === 3 ? (i - 1) * 0.56 : (i ? 0.38 : -0.38);
+        person(H, 2, X + lx * o, Z + lz * o, sp.ry || 0, y - 0.04, act + i * 0.03);
+      }
+      if (Math.random() < 0.6) { const x = X + ox * 1.35 + lx * 0.3, z = Z + oz * 1.35 + lz * 0.3; person(H, 3, x, z, face(X, Z, x, z), y, act + 0.05); }
     } else if (sp.kind === 'cornhole') {                                                                // 2 v 2, alternating underhand tosses
       for (let i = 0; i < 4; i++) {
         const end = i % 2 ? 1 : -1, side = i < 2 ? 0.45 : -0.45;
@@ -1270,7 +1309,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       if (!a.inView) return 0;
       // never overlap the player: smooth push-out (sitters stay on their bench)
       let x = a.x, z = a.z;
-      if (a.dist < 3 && a.type !== BENCH && a.type !== LAWN) {
+      if (a.dist < 3 && a.type !== BENCH && a.type !== LAWN && !(a.type === GREEK && a.pose === 2)) {
         const ex = x - px, ez = z - pz, d = Math.hypot(ex, ez), MIN = 0.64;
         let tx = 0, tz = 0;
         if (d < MIN) { const f = (MIN - d) / (d || 1); tx = ex * f; tz = ez * f; if (d < 1e-3) tx = MIN; }
