@@ -2,6 +2,7 @@
 const KEYS = [
   'bellTower', 'engineeringFountain', 'blockP', 'loebFountain', 'johnPurdue', 'boilermakerSpecial',
   'memorialUnion', 'hovde', 'elliott', 'armstrong', 'mackey', 'rossAde', 'gateway', 'bookstore', 'greek',
+  'gameday',
 ];
 
 export async function buildLandmarks(ctx) {

@@ -125,10 +125,9 @@ function oq(R, a, b, c, d, n, uv = [[0, 0], [1, 0], [1, 1], [0, 1]], col) {
   if (dot(fn, n) >= 0) R.quad(a, b, c, d, n, uv, col); else R.quad(a, d, c, b, n, [uv[0], uv[3], uv[2], uv[1]], col);
 }
 
-export function build(ctx, lm) {
-  const M = getMats(ctx);
-  const data = ctx.data;
-  // ---- field frame from the Rohrman Field pitch polygon (fallback: anchor + typical orientation)
+// ---- field frame from the Rohrman Field pitch polygon (fallback: anchor + typical orientation).
+// Exported so gameday.js (the live game inside the bowl) uses exactly the same frame.
+export function rossAdeFrame(data, lm) {
   let F = null;
   for (const ar of data.areas || []) if (ar.t === 'pitch' && /rohrman/i.test(ar.n || '')) { F = ar.p; break; }
   if (!F && lm) { // nearest pitch to the anchor
@@ -143,15 +142,11 @@ export function build(ctx, lm) {
     const j = (bi + 1) % 4; let ux = F[j * 2] - F[bi * 2], uz = F[j * 2 + 1] - F[bi * 2 + 1]; if (uz > 0) { ux = -ux; uz = -uz; }
     AF = Math.atan2(uz, ux);
   } else { CX = lm ? lm.x + 6 : -368; CZ = lm ? lm.z + 12 : -789; AF = -1.8334; }
+  return { CX, CZ, AF };
+}
 
-  const group = new THREE.Group(); group.name = 'Ross–Ade Stadium';
-  group.position.set(CX, 0, CZ); group.rotation.y = -AF;
-  const b = new Bucket(); const rnd = rng(1924);
-  const add = (k, gs) => b.add(k, gs);
-  const W2L = (flat) => toLocal(flat, CX, CZ, AF);
-  const L2W = (P) => toWorld(P, CX, CZ, AF);
-
-  // ---- bowl parameters (fitted to the OSM stand outlines in this frame)
+// ---- bowl / stand layout in the field frame (pure numbers, no geometry). Exported for gameday.js (crowd seating).
+export function rossAdeLayout() {
   const XS = -64, XC = 44.5, WI = 33.5, D = 45.5, FW = 3.2;
   const Lstr = XC - XS, Lcur = Math.PI * WI, Ltot = 2 * Lstr + Lcur;
   const bowl = (sig, d) => {
@@ -166,7 +161,6 @@ export function build(ctx, lm) {
     for (let k = 0; k < 24; k++) { rows.push({ d0: d, d1: d + 0.85, y, seat: true }); d += 0.85; y += 0.34; }
     rows.push({ d0: d, d1: D, y: y - 0.34 + 0.34, top: true }); }
   const YTOP = rows[rows.length - 1].y; const YRAIL = YTOP + 1.15;
-  // samples along the inner line (include aisle edges and tunnel edges)
   const sigT = Lstr + Lcur / 2; const TW = 3.0; const TWB = Math.asin(TW / (WI + D)) * WI;
   const aisles = [];
   for (let s = 7; s < Lstr - 3; s += 13) aisles.push(s);
@@ -174,13 +168,38 @@ export function build(ctx, lm) {
   for (let s = 7; s < Lstr - 3; s += 13) aisles.push(Ltot - s);
   aisles.sort((p, q) => p - q);
   const AW = 0.65;
+  const inAisle = (s) => aisles.some((a) => Math.abs(s - a) < AW - 1e-6);
+  const sectionOf = (s) => aisles.filter((a) => a < s).length;
+  // south end-zone stand (rows rising southward), trapezoid in plan
+  const SS = { x0: -62, x1: -93, zl0: -27.2, zl1: -33, zr0: 25.3, zr1: 30.5, fw: 2.0 };
+  const srows = []; { let d = 0.4, y = SS.fw; while (d + 0.85 <= Math.abs(SS.x1 - SS.x0) - 0.6) { srows.push({ d0: d, d1: d + 0.85, y }); d += 0.85; y += 0.4; } }
+  const SD = Math.abs(SS.x1 - SS.x0), SYT = srows[srows.length - 1].y + 0.4, SYR = SYT + 1.1;
+  const sx = (d) => SS.x0 - d; const zl = (d) => SS.zl0 + (SS.zl1 - SS.zl0) * (d / SD), zr = (d) => SS.zr0 + (SS.zr1 - SS.zr0) * (d / SD);
+  const zcuts = []; for (let z = -24; z < 24; z += 10.5) zcuts.push(z);
+  return { XS, XC, WI, D, FW, Lstr, Lcur, Ltot, bowl, rows, YTOP, YRAIL, sigT, TW, TWB, aisles, AW, inAisle, sectionOf, SS, srows, SD, SYT, SYR, sx, zl, zr, zcuts };
+}
+
+export function build(ctx, lm) {
+  const M = getMats(ctx);
+  const data = ctx.data;
+  const { CX, CZ, AF } = rossAdeFrame(data, lm);
+  const LAY = rossAdeLayout();
+
+  const group = new THREE.Group(); group.name = 'Ross–Ade Stadium';
+  group.position.set(CX, 0, CZ); group.rotation.y = -AF;
+  const b = new Bucket(); const rnd = rng(1924);
+  const add = (k, gs) => b.add(k, gs);
+  const W2L = (flat) => toLocal(flat, CX, CZ, AF);
+  const L2W = (P) => toWorld(P, CX, CZ, AF);
+
+  // ---- bowl parameters (fitted to the OSM stand outlines in this frame; see rossAdeLayout)
+  const { XS, XC, WI, D, FW, Lstr, Lcur, Ltot, bowl, rows, YTOP, YRAIL, sigT, TW, TWB, aisles, AW, inAisle, sectionOf } = LAY;
+  // samples along the inner line (include aisle edges and tunnel edges)
   const samp = new Set([0, Lstr, Lstr + Lcur, Ltot, sigT - TW, sigT + TW, sigT - TWB, sigT + TWB]);
   for (let s = 0; s < Lstr; s += 9) { samp.add(s); samp.add(Ltot - s); }
   for (let k = 0; k <= 36; k++) samp.add(Lstr + (k / 36) * Lcur);
   for (const a of aisles) { samp.add(a - AW); samp.add(a + AW); }
   const S = [...samp].filter((s) => s >= 0 && s <= Ltot).sort((p, q) => p - q).filter((s, i, arr) => i === 0 || s - arr[i - 1] > 0.05);
-  const inAisle = (s) => aisles.some((a) => Math.abs(s - a) < AW - 1e-6);
-  const sectionOf = (s) => aisles.filter((a) => a < s).length;
   const P3 = (sig, d, y) => { const [x, z] = bowl(sig, d); return [x, y, z]; };
 
   // ---- steps, seats, walls
@@ -263,13 +282,10 @@ export function build(ctx, lm) {
   }
 
   // ---- south end-zone stand (rows rising southward), trapezoid in plan
-  const SS = { x0: -62, x1: -93, zl0: -27.2, zl1: -33, zr0: 25.3, zr1: 30.5, fw: 2.0 };
-  const srows = []; { let d = 0.4, y = SS.fw; while (d + 0.85 <= Math.abs(SS.x1 - SS.x0) - 0.6) { srows.push({ d0: d, d1: d + 0.85, y }); d += 0.85; y += 0.4; } }
-  const SD = Math.abs(SS.x1 - SS.x0), SYT = srows[srows.length - 1].y + 0.4, SYR = SYT + 1.1;
-  const sx = (d) => SS.x0 - d; const zl = (d) => SS.zl0 + (SS.zl1 - SS.zl0) * (d / SD), zr = (d) => SS.zr0 + (SS.zr1 - SS.zr0) * (d / SD);
+  const { SS, srows, SD, SYT, SYR, sx, zl, zr } = LAY;
   {
     const inward = [1, 0, 0];
-    const zcuts = []; for (let z = -24; z < 24; z += 10.5) zcuts.push(z);
+    const zcuts = LAY.zcuts;
     // front wall + cap
     oq(black, [SS.x0, 0, zl(0)], [SS.x0, 0, zr(0)], [SS.x0, SS.fw, zr(0)], [SS.x0, SS.fw, zl(0)], inward, [[0, 0], [zr(0) - zl(0), 0], [zr(0) - zl(0), SS.fw], [0, SS.fw]]);
     oq(steps, [SS.x0, SS.fw, zl(0)], [SS.x0, SS.fw, zr(0)], [sx(0.4), SS.fw, zr(0.4)], [sx(0.4), SS.fw, zl(0.4)], [0, 1, 0]);
