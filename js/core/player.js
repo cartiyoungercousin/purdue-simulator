@@ -81,6 +81,7 @@ export class Player {
   setGadget(id) {
     if (this.driving && GADGETS.includes(id)) this.vehicle?.exit(true); // picking a gadget gets you out of the train
     if (!GADGETS.includes(id) || id === this.gadget) return;
+    if (id !== 'walk' && this.ctx.interiors?.current) return; // indoors: on foot only
     const wasJetFlying = this.gadget === 'jetpack' && !this.grounded;
     this.gadget = id;
     if (id !== 'glider' && this.gliding) this._stow();

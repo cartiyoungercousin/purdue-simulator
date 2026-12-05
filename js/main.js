@@ -106,7 +106,7 @@ async function loadData() {
   return JSON.parse(new TextDecoder().decode(buf));
 }
 
-let sky, player, post, weather, collectibles, audio, liveWeather, worldRes, landmarksRes, surface, traffic = null;
+let sky, player, post, weather, collectibles, audio, liveWeather, worldRes, landmarksRes, surface, traffic = null, interiors = null;
 let ready = false, playing = false, cinematic = null, photo = false, captureNext = false;
 
 async function boot() {
@@ -177,6 +177,12 @@ async function boot() {
 
   post = new Post(ctx);
   Object.assign(ctx, { player, sky, post, weather, collectibles, collision }); // debugging handles
+  // walk-in interiors of major buildings (built lazily on first entry) — optional module
+  try {
+    const { initInteriors } = await import('./interiors/index.js');
+    interiors = await initInteriors(ctx, { player, collision, weather, sky, ui });
+    ui.setDestinations?.(DEST.map(([id, name, sub]) => ({ id, name, sub })).concat(interiors.list.map((it) => ({ id: '@in:' + it.key, name: 'Inside: ' + it.name, sub: 'Walk-in interior' }))));
+  } catch (e) { console.warn('[interiors] unavailable', e); }
   // moving traffic, cyclists, scooters, squirrels — optional module
   try { const { buildTraffic } = await import('./world/traffic.js'); traffic = ctx.traffic = buildTraffic(ctx); } catch (e) { console.warn('[traffic] unavailable', e); }
 
@@ -293,6 +299,8 @@ function pause() {
 }
 // ---------- travel / respawn ----------
 function travelTo(id) {
+  if (typeof id === 'string' && id.startsWith('@in:')) { interiors?.enter(id.slice(4), 0); return; }
+  interiors?.leaveSilently();
   const L = ctx.data.landmarks, bt = L.bellTower || { x: 0, z: 0 };
   if (photo) togglePhoto();
   player.gliding = false; player.vel.set(0, 0, 0);
@@ -323,6 +331,7 @@ addEventListener('ui:travel', (e) => {
 
 // go to a searched address / building: nearest open ground, facing the target
 function gotoPoint(x, z, name) {
+  interiors?.leaveSilently();
   if (photo) togglePhoto();
   const free = (px, pz) => !collision.solidAt(px, 1.0, pz) && !collision.solidAt(px, 1.8, pz) && collision.groundAt(px, pz, 2) < 0.6;
   // open = free here and in a ring around, so you don't arrive wedged against a wall or in a hedge
@@ -491,6 +500,7 @@ function frame() {
   if (ctx.debugCam) { ctx.debugCam(camera); env.player.set(camera.position.x, 0, camera.position.z); } // console debugging hook
   weather.update(dt, env);
   sky.update(dt, env, simDate(), weather.state);
+  interiors?.update(dt, env);
   worldRes?.update?.(dt, env);
   if (traffic) {
     traffic.update(dt, env);
@@ -545,7 +555,8 @@ function frame() {
     const name = l ? l.name : null;
     if (name !== currentLabel) { currentLabel = name; ui.setLabel(name); }
     let it = null;
-    for (const i of ctx.interact.list) if ((i.x - player.pos.x) ** 2 + (i.z - player.pos.z) ** 2 < i.r * i.r) { it = i; break; }
+    const zone = interiors?.current || null;
+    for (const i of ctx.interact.list) if ((i.zone || null) === zone && (i.x - player.pos.x) ** 2 + (i.z - player.pos.z) ** 2 < i.r * i.r) { it = i; break; }
     if (it !== currentInteract) { currentInteract = it; ui.setPrompt(it ? it.prompt : null); }
   }
 
