@@ -808,6 +808,7 @@ export async function build(ctx, K) {
   // ================================================================================= CROWD
   const crowd = buildCrowd(ctx, seats, people);
   for (const m of crowd.meshes) K.extra.push(m);
+  K.onUpdate(() => { const c = ctx.camera.position, [cx, cz] = K.toLocal(c.x, c.z); crowd.sort(cx, c.y - K.oy, cz, false); });
   // follow-spot beams + pools of light on the soloists
   {
     const bm = new THREE.MeshBasicMaterial({ color: 0xfff0d0, transparent: true, opacity: 0.022, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });

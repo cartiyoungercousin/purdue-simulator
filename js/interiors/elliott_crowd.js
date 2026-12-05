@@ -20,7 +20,7 @@ void ePose(inout vec3 p, inout vec3 n) {
       float L = aPart < 3.5 ? 1.0 : -1.0;
       vec3 sh = vec3(0.24 * L, 1.06, -0.05);
       float c = sin(t * (13.0 + r4 * 5.0) + r1 * 6.283);
-      float pitch = -1.25 * clap;
+      float pitch = -0.62 * clap;
       float yaw = -L * clap * (0.42 + 0.2 * c);
       p = eRY(eRX(p - sh, pitch), yaw) + sh; n = eRY(eRX(n, pitch), yaw);
     }
@@ -124,6 +124,86 @@ function seatGeometry() {
   const g = mergeGeometries(P, false); g.computeBoundingSphere(); return g;
 }
 
+// ---- detailed (near) versions: same part ids / colour slots / pivots as the box people, rounded forms
+function tag(g, p, slot, slotFn = null) {
+  if (!g.index) g = mergeGeometries([g]);
+  g.deleteAttribute('uv');
+  const n = g.attributes.position.count, sl = new Float32Array(n);
+  if (slotFn) { const pos = g.attributes.position, nr = g.attributes.normal; for (let i = 0; i < n; i++) sl[i] = slotFn(pos.getX(i), pos.getY(i), pos.getZ(i), nr.getX(i), nr.getY(i), nr.getZ(i)); }
+  else sl.fill(slot);
+  g.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(n).fill(p), 1));
+  g.setAttribute('aSlot', new THREE.Float32BufferAttribute(sl, 1));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+  return g;
+}
+// limb: tapered cylinder from point a to point b
+function limb(a, b, r0, r1, p, slot, seg = 7) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length();
+  const g = new THREE.CylinderGeometry(r1, r0, L, seg, 1, false);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+  g.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
+  return tag(g, p, slot);
+}
+function blob(rx, ry, rz, x, y, z, p, slot, ws = 9, hs = 7, slotFn = null) {
+  const g = new THREE.SphereGeometry(1, ws, hs); g.scale(rx, ry, rz); g.translate(x, y, z);
+  return tag(g, p, slot, slotFn ? (px, py, pz, nx, ny, nz) => slotFn(nx, ny, nz) : null);
+}
+// head: skin face, hair on top / back / sides-back (face is +z)
+const headSlot = (nx, ny, nz) => (ny > 0.32 || nz < -0.25 || (ny > 0.0 && nz < 0.15) ? 3 : 2);
+function headParts(y, z, p = 2) {
+  return [
+    blob(0.092, 0.118, 0.104, 0, y, z, p, 2, 12, 9, headSlot),
+    blob(0.016, 0.026, 0.012, 0.0, y - 0.01, z + 0.104, p, 2, 5, 4),          // nose
+    blob(0.016, 0.028, 0.02, 0.091, y - 0.005, z, p, 2, 5, 4), blob(0.016, 0.028, 0.02, -0.091, y - 0.005, z, p, 2, 5, 4), // ears
+    limb([0, y - 0.17, z - 0.02], [0, y - 0.08, z - 0.01], 0.05, 0.045, p, 2, 6),   // neck
+  ];
+}
+// seated audience member, +z faces the stage, seat top 0.45 (matches seatedGeometry pivots)
+function seatedGeometryHi() {
+  const P = [];
+  for (const L of [1, -1]) {
+    const x = 0.1 * L;
+    P.push(limb([x, 0.52, -0.12], [x * 1.05, 0.5, 0.3], 0.085, 0.07, 0, 0));          // thigh
+    P.push(limb([x * 1.05, 0.5, 0.3], [x * 1.1, 0.08, 0.36], 0.062, 0.05, 0, 0));      // shin
+    P.push(blob(0.055, 0.04, 0.12, x * 1.1, 0.045, 0.42, 0, 5, 7, 5));                 // shoe
+  }
+  P.push(blob(0.19, 0.12, 0.13, 0, 0.56, -0.1, 0, 0, 9, 6));                            // seat / hips
+  P.push(tag(new THREE.CylinderGeometry(0.205, 0.17, 0.5, 10, 1).scale(1, 1, 0.62).translate(0, 0.83, -0.07), 1, 1)); // torso
+  P.push(blob(0.215, 0.085, 0.13, 0, 1.06, -0.07, 1, 1, 10, 6));                        // shoulders
+  P.push(...headParts(1.25, -0.04));
+  for (const L of [1, -1]) {
+    const p = L > 0 ? 3 : 4, sx = 0.215 * L;
+    P.push(blob(0.065, 0.07, 0.07, sx, 1.03, -0.06, p, 4, 7, 5));                       // deltoid
+    P.push(limb([sx, 1.03, -0.06], [sx * 1.05, 0.79, 0.02], 0.055, 0.047, p, 4));       // upper arm
+    P.push(limb([sx * 1.05, 0.79, 0.02], [0.12 * L, 0.63, 0.24], 0.045, 0.038, p, 4));  // forearm
+    P.push(blob(0.04, 0.026, 0.06, 0.11 * L, 0.61, 0.28, p, 2, 6, 4));                  // hand
+  }
+  const g = mergeGeometries(P, false); g.computeBoundingSphere(); return g;
+}
+// standing chorister with folder (matches choirGeometry pivots: hip 0.92, neck 1.48)
+function choirGeometryHi() {
+  const P = [];
+  for (const L of [1, -1]) {
+    const x = 0.095 * L;
+    P.push(limb([x, 0.92, 0], [x, 0.48, 0.01], 0.085, 0.065, 0, 0));
+    P.push(limb([x, 0.48, 0.01], [x, 0.07, 0], 0.062, 0.05, 0, 0));
+    P.push(blob(0.055, 0.04, 0.12, x, 0.04, 0.05, 0, 5, 7, 5));
+  }
+  P.push(blob(0.19, 0.11, 0.12, 0, 0.92, 0, 0, 0, 9, 6));
+  P.push(tag(new THREE.CylinderGeometry(0.205, 0.17, 0.56, 10, 1).scale(1, 1, 0.62).translate(0, 1.17, 0), 1, 1));
+  P.push(tag(new THREE.PlaneGeometry(0.12, 0.36).translate(0, 1.22, 0.128), 1, 6));     // shirt front / bib
+  P.push(blob(0.215, 0.085, 0.13, 0, 1.42, 0, 1, 1, 10, 6));
+  P.push(...headParts(1.6, 0.0));
+  for (const L of [1, -1]) {
+    const p = L > 0 ? 3 : 4, sx = 0.215 * L;
+    P.push(limb([sx, 1.4, 0], [sx * 1.04, 1.13, 0.06], 0.055, 0.047, p, 4));
+    P.push(limb([sx * 1.04, 1.13, 0.06], [0.13 * L, 1.1, 0.3], 0.045, 0.038, p, 4));
+    P.push(blob(0.04, 0.026, 0.06, 0.12 * L, 1.1, 0.33, p, 2, 6, 4));
+  }
+  P.push(tag(new THREE.BoxGeometry(0.34, 0.25, 0.02).rotateX(-0.9).translate(0, 1.12, 0.3), 5, 5)); // folder
+  const g = mergeGeometries(P, false); g.computeBoundingSphere(); return g;
+}
+
 function writeMatrix(M, k, x, y, z, yaw, s) {
   const c = Math.cos(yaw) * s, sn = Math.sin(yaw) * s, m = k * 16;
   M[m] = c; M[m + 1] = 0; M[m + 2] = -sn; M[m + 3] = 0; M[m + 4] = 0; M[m + 5] = s; M[m + 6] = 0; M[m + 7] = 0;
@@ -150,7 +230,7 @@ export function buildCrowd(ctx, seats, people) {
   }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
   mat.name = 'elliottCrowd';
-  mat.customProgramCacheKey = () => 'elliott-crowd-v1';
+  mat.customProgramCacheKey = () => 'elliott-crowd-v2';
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
@@ -159,20 +239,44 @@ export function buildCrowd(ctx, seats, people) {
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vec3 eP_ = position; ePose(eP_, objectNormal);')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed = eP_;');
   };
-  for (const [geo, list] of [[seatedGeometry(), people.filter((p) => !p.kind)], [choirGeometry(), people.filter((p) => p.kind)]]) {
-    const n = list.length; if (!n) continue;
+  // near (rounded) + far (boxes) mesh per group; re-sorted by camera distance when the camera moves
+  const groups = [];
+  const mkMesh = (geo, n, name) => {
     const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), mat, n);
-    const M = mesh.instanceMatrix.array, col = new Float32Array(n * 3), sd = new Float32Array(n * 2);
-    list.forEach((p, k) => {
-      writeMatrix(M, k, p.x, p.y, p.z, p.yaw, p.s || 1);
-      col[k * 3] = p.col[0]; col[k * 3 + 1] = p.col[1]; col[k * 3 + 2] = p.col[2];
-      sd[k * 2] = p.seed; sd[k * 2 + 1] = p.kind || 0;
-    });
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(col, 3);
     const g = new THREE.BufferGeometry(); g.index = geo.index; for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
-    g.setAttribute('iSeed', new THREE.InstancedBufferAttribute(sd, 2)); g.boundingSphere = geo.boundingSphere;
-    mesh.geometry = g; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'elliottPeople';
+    const sd = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iSeed', sd); g.boundingSphere = geo.boundingSphere;
+    mesh.geometry = g; mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = name; mesh.count = 0;
     meshes.push(mesh);
+    return { mesh, sd };
+  };
+  for (const [lo, hi, list] of [[seatedGeometry(), seatedGeometryHi(), people.filter((p) => !p.kind)], [choirGeometry(), choirGeometryHi(), people.filter((p) => p.kind)]]) {
+    const n = list.length; if (!n) continue;
+    groups.push({ list, near: mkMesh(hi, n, 'elliottPeopleNear'), far: mkMesh(lo, n, 'elliottPeople') });
   }
-  return { meshes, U };
+  const NEAR = 22, NEAR2 = NEAR * NEAR;
+  let lx = 1e9, ly = 1e9, lz = 1e9;
+  function sort(cx, cy, cz, force) {
+    if (!force && (cx - lx) ** 2 + (cy - ly) ** 2 + (cz - lz) ** 2 < 2.25) return;
+    lx = cx; ly = cy; lz = cz;
+    for (const G of groups) {
+      let kn = 0, kf = 0;
+      const Mn = G.near.mesh.instanceMatrix.array, Mf = G.far.mesh.instanceMatrix.array;
+      const Cn = G.near.mesh.instanceColor.array, Cf = G.far.mesh.instanceColor.array, Sn = G.near.sd.array, Sf = G.far.sd.array;
+      for (const p of G.list) {
+        const d2 = (p.x - cx) ** 2 + (p.y + 1 - cy) ** 2 + (p.z - cz) ** 2;
+        const nr = d2 < NEAR2, k = nr ? kn++ : kf++, M = nr ? Mn : Mf, C = nr ? Cn : Cf, S = nr ? Sn : Sf;
+        writeMatrix(M, k, p.x, p.y, p.z, p.yaw, p.s || 1);
+        C[k * 3] = p.col[0]; C[k * 3 + 1] = p.col[1]; C[k * 3 + 2] = p.col[2];
+        S[k * 2] = p.seed; S[k * 2 + 1] = p.kind || 0;
+      }
+      for (const [T, c] of [[G.near, kn], [G.far, kf]]) {
+        T.mesh.count = c; T.mesh.instanceMatrix.needsUpdate = true; T.mesh.instanceColor.needsUpdate = true; T.sd.needsUpdate = true;
+      }
+    }
+  }
+  sort(0, 1e6, 0, true);
+  return { meshes, U, sort };
 }

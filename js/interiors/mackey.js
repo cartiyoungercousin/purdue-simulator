@@ -770,7 +770,8 @@ export async function build(ctx, K) {
   // ================================================================================================ geometry flush, crowd, game
   flushQuads();
   const crowd = buildFans(ctx, fans, 2024);
-  K.extra.push(crowd.mesh);
+  K.extra.push(crowd.mesh, crowd.meshNear);
+  K.onUpdate(() => { const c = ctx.camera.position, [cx, cz] = K.toLocal(c.x, c.z); crowd.sort(cx, c.y - K.oy, cz, false); });
   const game = createGame(K, {
     onEvent: (type, team, pts) => {
       if (type === 'score') {

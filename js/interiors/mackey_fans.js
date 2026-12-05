@@ -40,14 +40,15 @@ void fanPose(inout vec3 p, inout vec3 n) {
   float sit = 1.0 - stand;
   float jump = stu * 0.09 * max(0.0, sin(t * 6.5 + r1 * 6.283)) * (0.4 + ex) + (1.0 - stu) * stand * up * 0.12 * max(0.0, sin(t * 8.0 + r1 * 6.283));
   vec3 q = p, m = n;
-  if (aPart < 1.5) { vec3 hip = vec3(0.0, 0.88, 0.0); float th = sit * 1.5708; q = fRX(q - hip, th) + hip; m = fRX(m, th); }
+  if (aPart > 5.5) { q += vec3(0.0, 0.48 * sit, 0.48 * sit); }                 // shins hang from the knee
+  else if (aPart < 1.5) { vec3 hip = vec3(0.0, 0.88, 0.0); float th = sit * 1.5708; q = fRX(q - hip, th) + hip; m = fRX(m, th); }
   else if (aPart > 3.5) {
     bool L = aPart < 4.5;
     vec3 sh = vec3(L ? 0.265 : -0.265, 1.40, 0.0);
     float f_ = L ? flL : flR, a_ = L ? ab : -ab;
     q = fRX(fRZ(q - sh, a_), f_) + sh; m = fRX(fRZ(m, a_), f_);
   }
-  if (aPart > 1.5) { vec3 piv = vec3(0.0, 0.88, 0.0); float lean = 0.1 * stand * clap + 0.05 * sit + 0.08 * band * sin(t * 4.5 + r1 * 6.0); q = fRX(q - piv, -lean) + piv; m = fRX(m, -lean); }
+  if (aPart > 1.5 && aPart < 5.5) { vec3 piv = vec3(0.0, 0.88, 0.0); float lean = 0.1 * stand * clap + 0.05 * sit + 0.08 * band * sin(t * 4.5 + r1 * 6.0); q = fRX(q - piv, -lean) + piv; m = fRX(m, -lean); }
   q += vec3(0.0, -0.46 * sit + jump, -0.38 * sit);
   p = q; n = m;
 }
@@ -92,6 +93,47 @@ function fanGeometry() {
   return g;
 }
 
+// rounded near version with the same parts / pivots / colour slots (thighs 1, torso 2, head 3, arms 4 L / 5 R)
+function tagF(g, part, slot, slotFn = null) {
+  g.deleteAttribute('uv'); g.clearGroups();
+  const n = g.attributes.position.count, sl = new Float32Array(n);
+  if (slotFn) { const nr = g.attributes.normal; for (let i = 0; i < n; i++) sl[i] = slotFn(nr.getX(i), nr.getY(i), nr.getZ(i)); } else sl.fill(slot);
+  g.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(n).fill(part), 1));
+  g.setAttribute('aSlot', new THREE.Float32BufferAttribute(sl, 1));
+  return g;
+}
+function limbF(a, b, r0, r1, part, slot, seg = 7) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length();
+  const g = new THREE.CylinderGeometry(r1, r0, L, seg, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+  g.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
+  return tagF(g, part, slot);
+}
+function blobF(rx, ry, rz, x, y, z, part, slot, ws = 9, hs = 7, slotFn = null) {
+  const g = new THREE.SphereGeometry(1, ws, hs); g.scale(rx, ry, rz); g.translate(x, y, z);
+  return tagF(g, part, slot, slotFn);
+}
+function fanGeometryHi() {
+  const P = [];
+  for (const L of [1, -1]) P.push(limbF([0.095 * L, 0.88, 0], [0.1 * L, 0.4, 0.01], 0.088, 0.068, 1, 0));   // thighs
+  for (const L of [1, -1]) { P.push(limbF([0.1 * L, 0.41, 0.01], [0.105 * L, 0.06, 0.0], 0.062, 0.05, 6, 0)); P.push(blobF(0.055, 0.04, 0.12, 0.105 * L, 0.045, 0.05, 6, 0, 7, 5)); } // shins + shoes
+  P.push(blobF(0.19, 0.11, 0.12, 0, 0.88, 0, 1, 0, 9, 6));                                              // hips
+  P.push(tagF(new THREE.CylinderGeometry(0.205, 0.17, 0.52, 10, 1).scale(1, 1, 0.62).translate(0, 1.14, 0), 2, 1)); // torso
+  P.push(blobF(0.22, 0.085, 0.13, 0, 1.38, 0, 2, 1, 10, 6));                                           // shoulders
+  P.push(limbF([0, 1.38, 0], [0, 1.47, 0.01], 0.05, 0.045, 3, 2, 6));                                     // neck
+  const hs = (nx, ny, nz) => (ny > 0.32 || nz < -0.25 || (ny > 0.0 && nz < 0.15) ? 3 : 2);
+  P.push(blobF(0.092, 0.118, 0.104, 0, 1.56, 0.0, 3, 2, 12, 9, hs));                                    // head (+z = face)
+  P.push(blobF(0.016, 0.026, 0.012, 0, 1.55, 0.104, 3, 2, 5, 4));                                         // nose
+  for (const L of [1, -1]) {
+    const part = L > 0 ? 4 : 5, x = 0.24 * L;
+    P.push(blobF(0.065, 0.07, 0.07, x, 1.37, 0, part, 4, 7, 5));
+    P.push(limbF([x, 1.37, 0], [x * 1.04, 1.1, 0.0], 0.055, 0.047, part, 4));
+    P.push(limbF([x * 1.04, 1.1, 0.0], [x * 1.06, 0.88, 0.02], 0.045, 0.038, part, 4));
+    P.push(blobF(0.035, 0.06, 0.028, x * 1.06, 0.84, 0.02, part, 2, 6, 4));
+  }
+  const g = mergeGeometries(P, false); g.computeBoundingSphere(); return g;
+}
+
 /**
  * fans: flat array of [x, y, z, yaw, team] (team 0 home, 1 student, 2 away, 3 band); colours picked here.
  * Returns { mesh, U } where U holds the shader uniforms to animate (uHome, uAway, uWaveOn, uWavePos).
@@ -100,7 +142,7 @@ export function buildFans(ctx, list, seed = 99) {
   let s = seed >>> 0; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   const U = { uTime: ctx.uniforms?.uTime || { value: 0 }, uHome: { value: 0.3 }, uAway: { value: 0.15 }, uWaveOn: { value: 0 }, uWavePos: { value: 0 } };
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0 });
-  mat.customProgramCacheKey = () => 'mackey-fans-v1';
+  mat.customProgramCacheKey = () => 'mackey-fans-v3';
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
@@ -116,25 +158,46 @@ export function buildFans(ctx, list, seed = 99) {
   const BAND = pal([['#c99a1e', 0.55], ['#111111', 0.45]]);
   const pick = (P, x) => { for (const [c, w] of P) { if (x < w) return c; x -= w; } return P[0][0]; };
   const n = list.length / 5;
-  const geo0 = fanGeometry();
-  const g = new THREE.BufferGeometry();
-  g.index = geo0.index; for (const k in geo0.attributes) g.setAttribute(k, geo0.attributes[k]);
-  const fan = new Float32Array(n * 4);
-  const mesh = new THREE.InstancedMesh(g, mat, n);
-  const M = mesh.instanceMatrix.array, col = new Float32Array(n * 3);
+  // per-fan data, written into a near (rounded) or far (box) InstancedMesh by camera distance
+  const D = new Float32Array(n * 8); // x, y, z, yaw, sc, r, g, b
+  const F = new Float32Array(n * 4);
   for (let k = 0; k < n; k++) {
     const o = k * 5, x = list[o], y = list[o + 1], z = list[o + 2], yaw = list[o + 3], team = list[o + 4];
-    const kid = r() < 0.04, sc = kid ? 0.76 : 0.9 + r() * 0.15, c = Math.cos(yaw) * sc, sn = Math.sin(yaw) * sc, m = k * 16;
-    M[m] = c; M[m + 1] = 0; M[m + 2] = -sn; M[m + 3] = 0; M[m + 4] = 0; M[m + 5] = sc; M[m + 6] = 0; M[m + 7] = 0;
-    M[m + 8] = sn; M[m + 9] = 0; M[m + 10] = c; M[m + 11] = 0; M[m + 12] = x; M[m + 13] = y; M[m + 14] = z; M[m + 15] = 1;
+    const kid = r() < 0.04, sc = kid ? 0.76 : 0.9 + r() * 0.15;
     const cc = pick(team === 1 ? STU : team === 2 ? AWAY : team === 3 ? BAND : HOME, r());
-    col[k * 3] = cc.r; col[k * 3 + 1] = cc.g; col[k * 3 + 2] = cc.b;
-    fan[k * 4] = r(); fan[k * 4 + 1] = team; fan[k * 4 + 2] = ((Math.atan2(z, x) / (Math.PI * 2)) + 1) % 1; fan[k * 4 + 3] = 0;
+    D.set([x, y, z, yaw, sc, cc.r, cc.g, cc.b], k * 8);
+    F[k * 4] = r(); F[k * 4 + 1] = team; F[k * 4 + 2] = ((Math.atan2(z, x) / (Math.PI * 2)) + 1) % 1; F[k * 4 + 3] = 0;
   }
-  mesh.instanceColor = new THREE.InstancedBufferAttribute(col, 3);
-  g.setAttribute('iFan', new THREE.InstancedBufferAttribute(fan, 4));
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 6, 0), 60);
-  mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
-  mesh.name = 'mackeyFans';
-  return { mesh, U, count: n, tris: n * 50 };
+  const mk = (geo0, name, cap) => {
+    const g = new THREE.BufferGeometry();
+    g.index = geo0.index; for (const k in geo0.attributes) g.setAttribute(k, geo0.attributes[k]);
+    const iFan = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iFan', iFan);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 6, 0), 60);
+    const m = new THREE.InstancedMesh(g, mat, cap);
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.name = name; m.count = 0;
+    return { m, iFan };
+  };
+  const far = mk(fanGeometry(), 'mackeyFans', n), near = mk(fanGeometryHi(), 'mackeyFansNear', n);
+  const mesh = far.m, meshNear = near.m;
+  const NEAR2 = 24 * 24; let lx = 1e9, ly = 1e9, lz = 1e9;
+  function sort(cx, cy, cz, force) {
+    if (!force && (cx - lx) ** 2 + (cy - ly) ** 2 + (cz - lz) ** 2 < 2.25) return;
+    lx = cx; ly = cy; lz = cz;
+    let kn = 0, kf = 0;
+    for (let k = 0; k < n; k++) {
+      const o = k * 8, x = D[o], y = D[o + 1], z = D[o + 2];
+      const isN = (x - cx) ** 2 + (y + 1 - cy) ** 2 + (z - cz) ** 2 < NEAR2, T = isN ? near : far, j = isN ? kn++ : kf++;
+      const M = T.m.instanceMatrix.array, sc = D[o + 4], c = Math.cos(D[o + 3]) * sc, sn = Math.sin(D[o + 3]) * sc, m = j * 16;
+      M[m] = c; M[m + 1] = 0; M[m + 2] = -sn; M[m + 3] = 0; M[m + 4] = 0; M[m + 5] = sc; M[m + 6] = 0; M[m + 7] = 0;
+      M[m + 8] = sn; M[m + 9] = 0; M[m + 10] = c; M[m + 11] = 0; M[m + 12] = x; M[m + 13] = y; M[m + 14] = z; M[m + 15] = 1;
+      const C = T.m.instanceColor.array; C[j * 3] = D[o + 5]; C[j * 3 + 1] = D[o + 6]; C[j * 3 + 2] = D[o + 7];
+      T.iFan.array.set(F.subarray(k * 4, k * 4 + 4), j * 4);
+    }
+    for (const [T, c] of [[near, kn], [far, kf]]) { T.m.count = c; T.m.instanceMatrix.needsUpdate = true; T.m.instanceColor.needsUpdate = true; T.iFan.needsUpdate = true; }
+  }
+  sort(0, 1e6, 0, true);
+  return { mesh, meshNear, sort, U, count: n, tris: n * 50 };
 }
