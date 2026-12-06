@@ -57,6 +57,7 @@ export function createHUD(minimapEl) {
     ['jetpack', '2', 'JETPACK', '<rect x="6" y="4" width="5" height="11" rx="2.5"/><rect x="13" y="4" width="5" height="11" rx="2.5"/><path d="M11 7 H13 M7.5 15 L8.5 19.5 L9.5 15 M14.5 15 L15.5 19.5 L16.5 15"/>'],
     ['glider', '3', 'GLIDER', '<path d="M2 14 L12 6 L22 14 L12 11.5 Z"/><path d="M12 11.5 V17 M9.5 19 L12 17 L14.5 19"/>'],
     ['board', '4', 'SKATEBOARD', '<path d="M2.5 12.5 Q3 14.5 5.5 14.5 H18.5 Q21 14.5 21.5 12.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>'],
+    ['plane', '5', 'PLANE', '<path d="M12 2.5 C12.9 2.5 13.2 3.6 13.2 5 V9.5 L21.5 12.5 V14 L13.2 12.6 V17.5 L15.8 19.3 V20.6 L12 19.8 L8.2 20.6 V19.3 L10.8 17.5 V12.6 L2.5 14 V12.5 L10.8 9.5 V5 C10.8 3.6 11.1 2.5 12 2.5 Z"/>'],
   ];
   const slots = {};
   const fuelBar = h('i');

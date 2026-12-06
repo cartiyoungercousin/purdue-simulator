@@ -13,7 +13,7 @@ const GLIDE_SPEED = 15, GLIDE_FAST = 23, GLIDE_SLOW = 9.5, GLIDE_SINK = 1.7, GLI
 // skateboard
 const BOARD_MAX = 11.5, BOARD_BOOST = 16, BOARD_ACCEL = 5.5, BOARD_TURN = 2.6, BOARD_JUMP = 7.8;
 
-export const GADGETS = ['walk', 'jetpack', 'glider', 'board'];
+export const GADGETS = ['walk', 'jetpack', 'glider', 'board', 'plane'];
 
 const clamp = THREE.MathUtils.clamp;
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -50,6 +50,8 @@ export class Player {
     this.gadgets = null;          // models from gadgets.js (attached later)
     this.driving = false;         // in the Boilermaker Special (vehicle.js sets these)
     this.vehicle = null;
+    this.flying = false;          // in the plane (plane.js sets these)
+    this.plane = null;
     this.events = [];             // 'jump' | 'land:<strength>' | 'deploy' | 'stow' | 'updraft' (drained by main for sounds)
     this._lastVy = 0;
     // photo mode
@@ -78,10 +80,20 @@ export class Player {
     this._syncGadgetVisibility();
   }
 
-  setGadget(id) {
+  setGadget(id, opt) {
     if (this.driving && GADGETS.includes(id)) this.vehicle?.exit(true); // picking a gadget gets you out of the train
-    if (!GADGETS.includes(id) || id === this.gadget) return;
-    if (id !== 'walk' && this.ctx.interiors?.current) return; // indoors: on foot only
+    if (!GADGETS.includes(id) || (id === this.gadget && !(id === 'plane' && opt))) return;
+    if (id !== 'walk' && this.ctx.interiors?.current && !(id === 'plane' && opt)) return; // indoors: on foot only
+    if (this.flying && id !== 'plane') this.plane?.exit({ silent: true }); // bail out of the plane into the chosen gadget
+    if (id === 'plane') {
+      if (!this.plane) return;
+      if (this.gliding) this._stow();
+      this.gadget = 'plane';
+      this._syncGadgetVisibility();
+      this.plane.enter(opt || {});
+      this.onGadgetChange?.(id);
+      return;
+    }
     const wasJetFlying = this.gadget === 'jetpack' && !this.grounded;
     this.gadget = id;
     if (id !== 'glider' && this.gliding) this._stow();
@@ -133,6 +145,8 @@ export class Player {
       if (e.code === 'Digit2') this.setGadget('jetpack');
       if (e.code === 'Digit3') this.setGadget('glider');
       if (e.code === 'Digit4') this.setGadget('board');
+      if (e.code === 'Digit5') this.setGadget('plane');
+      if (e.code === 'KeyE' && this.flying) this.plane?.tryExit();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -195,6 +209,7 @@ export class Player {
 
   spawn(x, z, yaw = 0, pitch = null) {
     if (this.driving) this.vehicle?.exit(false); // respawn / fast travel leaves the train parked where it is
+    if (this.flying) this.plane?.exit({ silent: true });
     const p = this.pos.set(x, 0, z);
     for (let r = 0; r < 60; r += 1.5) {
       let ok = false;
@@ -223,6 +238,13 @@ export class Player {
     const k = this.keys;
     if (this.photo) { this._updatePhoto(dt); this._animate(dt, env); return; }
     if (this.driving && this.vehicle) { this.vehicle.update(dt, env, true); this._animate(dt, env); return; }
+    if (this.flying && this.plane) {
+      this.plane.update(dt, env);
+      if (this.vehicle) this.vehicle.update(dt, env, false);
+      this._shakeKick *= Math.exp(-dt * 5); this._shakeAmp *= Math.exp(-dt * 5); this._shakeT = (this._shakeT + dt) % 1000;
+      this._animate(dt, env); return;
+    }
+    this.plane?.idle();
 
     // input in camera space
     let fx = 0, fz = 0;
@@ -416,6 +438,12 @@ export class Player {
 
   _animate(dt, env) {
     const ch = this.character;
+    if (this.flying) { // in the plane: the plane model has its own pilot
+      ch.root.visible = false;
+      const sl = this.gadgets?.speedLines;
+      if (sl) { sl.setAmount(this.photo ? 0 : clamp((this.speed - 60) / 40, 0, 0.25)); sl.update(dt, env, env.camera); }
+      return;
+    }
     if (this.driving) { // seated out of sight in the cab; gadgets are stowed (setGadget('walk') on entry)
       ch.root.visible = false;
       const sl = this.gadgets?.speedLines;
@@ -469,6 +497,7 @@ export class Player {
       return;
     }
     if (this.driving && this.vehicle) { this.vehicle.updateCamera(camera, dt); return; }
+    if (this.flying && this.plane) { this.plane.updateCamera(camera, dt); return; }
     const sp3 = Math.hypot(this.speed, this.vel.y);
     const fov = baseFov + clamp((sp3 - 8) / 20, 0, 1) * 12;
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }

@@ -17,39 +17,46 @@ export const INTERIOR_KEYS = ['memorialUnion', 'elliott', 'mackey', 'armstrong',
 export async function initInteriors(ctx, sys) {
   const { player, collision, weather, sky, ui } = sys;
   const L = {
-    hemi: new THREE.HemisphereLight(0xfff4e6, 0x6a5a48, 0),
-    dir: new THREE.DirectionalLight(0xfff1dc, 0),
+    hemi: ctx.reservedLights?.inHemi || new THREE.HemisphereLight(0xfff4e6, 0xcbbba2, 0),
+    dir: ctx.reservedLights?.inDir || new THREE.DirectionalLight(0xfff1dc, 0),
   };
   L.dir.position.set(0.3, 1, 0.45); L.dir.target.position.set(0, 0, 0);
   ctx.scene.add(L.hemi, L.dir, L.dir.target);
 
-  const list = [], markers = [];
-  for (const key of INTERIOR_KEYS) {
-    try {
-      const mod = await import(`./${key}.js`);
-      const m = mod.meta(ctx);
-      if (!m) continue;
-      const it = { key, mod, m, K: null, building: null };
-      list.push(it);
-      m.doors.forEach((d, i) => {
-        const tmp = new Kit(ctx, { key, origin: m.origin, rot: m.rot });
-        const [x, z] = tmp.toWorld(d.out[0], d.out[1]);
-        ctx.interact.add({ x, z, r: d.r || 3.2, zone: null, prompt: `[E] Enter ${m.name}${d.label ? ' · ' + d.label : ''}`, action: () => api.enter(key, i) });
-        markers.push(x, z);
-      });
-    } catch (e) { console.warn(`[interiors] ${key} unavailable:`, e); }
-  }
+  const list = [];
   // glowing gold rings on the pavement at every enterable door (pulse gently; hidden while indoors)
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xe8c66a, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false });
   const ringGroup = new THREE.Group(); ringGroup.name = 'interior-door-markers';
-  {
-    const g = new THREE.RingGeometry(0.85, 1.0, 40); g.rotateX(-Math.PI / 2);
-    const g2 = new THREE.CircleGeometry(0.16, 16); g2.rotateX(-Math.PI / 2);
-    for (let i = 0; i < markers.length; i += 2) {
-      const r = new THREE.Mesh(g, ringMat); r.position.set(markers[i], 0.06, markers[i + 1]); r.renderOrder = 2; ringGroup.add(r);
-      const c = new THREE.Mesh(g2, ringMat); c.position.set(markers[i], 0.06, markers[i + 1]); c.renderOrder = 2; ringGroup.add(c);
-    }
-    ctx.scene.add(ringGroup);
+  const ringGeo = new THREE.RingGeometry(0.85, 1.0, 40).rotateX(-Math.PI / 2);
+  const dotGeo = new THREE.CircleGeometry(0.16, 16).rotateX(-Math.PI / 2);
+  ctx.scene.add(ringGroup);
+
+  // Interior modules (~600 KB) are fetched in parallel in the background after the world is ready (loadAll), not
+  // during boot; entering an interior waits for them if needed.
+  let loading = null;
+  function loadAll() {
+    if (loading) return loading;
+    loading = (async () => {
+      const mods = await Promise.all(INTERIOR_KEYS.map((key) => import(`./${key}.js`).then((mod) => ({ key, mod }), (e) => { console.warn(`[interiors] ${key} unavailable:`, e); return null; })));
+      for (const r of mods) {
+        if (!r) continue;
+        const { key, mod } = r;
+        try {
+          const m = mod.meta(ctx);
+          if (!m) continue;
+          const it = { key, mod, m, K: null, building: null };
+          list.push(it);
+          m.doors.forEach((d, i) => {
+            const tmp = new Kit(ctx, { key, origin: m.origin, rot: m.rot });
+            const [x, z] = tmp.toWorld(d.out[0], d.out[1]);
+            ctx.interact.add({ x, z, r: d.r || 3.2, zone: null, prompt: `[E] Enter ${m.name}${d.label ? ' · ' + d.label : ''}`, action: () => api.enter(key, i) });
+            for (const g of [ringGeo, dotGeo]) { const ring = new THREE.Mesh(g, ringMat); ring.position.set(x, 0.06, z); ring.renderOrder = 2; ringGroup.add(ring); }
+          });
+        } catch (e) { console.warn(`[interiors] ${key} unavailable:`, e); }
+      }
+      sys.onList?.(api.list);
+    })();
+    return loading;
   }
 
   const fadeEl = document.getElementById('fade');
@@ -86,12 +93,15 @@ export async function initInteriors(ctx, sys) {
 
   let cur = null, busy = false;
   const api = {
-    list: list.map((it) => ({ key: it.key, name: it.m.name })),
+    get list() { return list.map((it) => ({ key: it.key, name: it.m.name })); },
+    loadAll,
     get current() { return cur ? cur.key : null; },
     get kit() { return cur ? cur.K : null; },
     async enter(key, door = 0) {
-      if (busy) return; const it = list.find((x) => x.key === key); if (!it) return;
+      if (busy) return;
       busy = true;
+      await loadAll();
+      const it = list.find((x) => x.key === key); if (!it) { busy = false; return; }
       try {
         await fade(1);
         if (cur && cur !== it) api.leaveSilently();

@@ -6,8 +6,8 @@ const BOX = 70, HALF = BOX / 2, TOP = 40;
 export class WeatherFX {
   constructor(ctx) {
     this.ctx = ctx;
-    this.state = { kind: 'clear', cover: 0.3, overcast: 0, intensity: 0 };
-    this.target = { kind: 'clear', cover: 0.3, overcast: 0, intensity: 0 };
+    this.state = { kind: 'clear', cover: 0.16, overcast: 0, intensity: 0 };
+    this.target = { kind: 'clear', cover: 0.16, overcast: 0, intensity: 0 };
 
     // rain: instanced thin quads stretched vertically
     const RN = 9000;
@@ -77,7 +77,7 @@ export class WeatherFX {
   setTarget(kind, cloud = null) {
     const t = this.target;
     t.kind = kind;
-    t.cover = cloud ?? ({ clear: 0.34, cloudy: 0.75, rain: 0.95, storm: 1, snow: 0.95, fog: 0.8 }[kind] ?? 0.3);
+    t.cover = cloud ?? ({ clear: 0.16, cloudy: 0.75, rain: 0.95, storm: 1, snow: 0.95, fog: 0.8 }[kind] ?? 0.3);
     t.overcast = { clear: 0, cloudy: 0.25, rain: 0.85, storm: 0.95, snow: 0.75, fog: 0.7 }[kind] ?? 0;
     t.intensity = kind === 'rain' || kind === 'snow' || kind === 'storm' ? 1 : 0;
   }

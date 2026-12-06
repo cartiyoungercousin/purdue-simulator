@@ -18,8 +18,8 @@ export const DEFAULTS = {
   invertY: false,
   fov: 70,                    // 50 .. 100
   camera: 'third',            // 'first' | 'third'
-  timeMode: 'golden',         // 'golden' (today's golden hour, default) | 'live' (West Lafayette clock) | 'fixed'
-  fixedHour: 14,              // 0..24 when timeMode = 'fixed'
+  timeMode: 'fixed',          // 'fixed' (default: clear sunny early afternoon) | 'golden' (today's golden hour) | 'live' (West Lafayette clock)
+  fixedHour: 13,             // 0..24 when timeMode = 'fixed'
   timeSpeed: 1,               // time-lapse multiplier (1, 60, 600)
   weather: 'clear',           // 'live' | 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog'
   season: 'live',             // 'live' (real date) | 'spring' | 'summer' | 'autumn' | 'winter'
@@ -55,6 +55,12 @@ class Settings {
     if (!this.values.goldenDefault) {
       if (saved.timeMode === undefined || (saved.timeMode === 'live' && (saved.weather ?? 'live') === 'live')) { this.values.timeMode = 'golden'; this.values.weather = 'clear'; }
       this.values.goldenDefault = true;
+      try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch { /* private mode */ }
+    }
+    // one-time move to the clear & sunny early-afternoon default for everyone
+    if (!this.values.sunnyDefault) {
+      this.values.timeMode = 'fixed'; this.values.fixedHour = 13; this.values.weather = 'clear';
+      this.values.sunnyDefault = true;
       try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch { /* private mode */ }
     }
   }

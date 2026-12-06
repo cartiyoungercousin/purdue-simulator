@@ -293,7 +293,7 @@ export function createVehicle(ctx, player) {
   body.add(beam);
   let spot = null;
   if (hiFx) {
-    spot = new THREE_.SpotLight(0xfff0d0, 0, 55, 0.48, 0.55, 1.4);
+    spot = ctx.reservedLights?.spot || new THREE_.SpotLight(0xfff0d0, 0, 55, 0.48, 0.55, 1.4);
     spot.castShadow = false;
     spot.position.copy(LAMP);
     spot.target.position.set(LAMP.x + 12, 0.4, 0);

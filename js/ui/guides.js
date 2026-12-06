@@ -24,7 +24,7 @@ function chips(items, { sep = true } = {}) {
 
 // ------------------------------------------------------------------------ controls card
 const CARD_KEYS = [
-  ['WASD', 'Move'], ['SHIFT', 'Sprint'], ['SPACE', 'Jump'], ['MOUSE', 'Look'], ['1–4', 'Gadgets'], ['E', 'Interact'],
+  ['WASD', 'Move'], ['SHIFT', 'Sprint'], ['SPACE', 'Jump'], ['MOUSE', 'Look'], ['1–5', 'Gadgets'], ['E', 'Interact'],
   ['M', 'Map'], ['J', 'Travel'], ['O', 'Weather & time'], ['R', 'Spawn'], ['V', 'Camera'], ['P', 'Photo'], ['ESC', 'Menu'],
 ];
 const CARD_TOUCH = [['LEFT', 'Move'], ['RIGHT', 'Look'], ['2× TAP', 'Jump / thrust'], ['☰', 'Menu']];
@@ -147,6 +147,6 @@ export function createHintStrip() {
 // ------------------------------------------------------------------------ landing key strip
 export function landingKeyStrip() {
   const touch = isCoarsePointer();
-  const items = touch ? TOUCH_LINE : [['WASD', 'move'], ['MOUSE', 'look'], ['1–4', 'gadgets'], ['M', 'map'], ['J', 'travel'], ['O', 'weather'], ['H', 'all controls']];
+  const items = touch ? TOUCH_LINE : [['WASD', 'move'], ['MOUSE', 'look'], ['1–5', 'gadgets'], ['M', 'map'], ['J', 'travel'], ['O', 'weather'], ['H', 'all controls']];
   return h('div', { class: 'pu-keystrip', 'aria-label': 'Key controls' }, chips(items));
 }

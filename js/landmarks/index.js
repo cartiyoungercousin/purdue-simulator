@@ -2,16 +2,20 @@
 const KEYS = [
   'bellTower', 'engineeringFountain', 'blockP', 'loebFountain', 'johnPurdue', 'boilermakerSpecial',
   'memorialUnion', 'hovde', 'elliott', 'armstrong', 'mackey', 'rossAde', 'gateway', 'bookstore', 'greek',
-  'gameday',
+  'gameday', 'airport',
 ];
 
 export async function buildLandmarks(ctx) {
   const updaters = [];
+  // fetch every module at once (one network round trip instead of one per landmark), then build in order
+  const mods = KEYS.map((key) => import(`./${key}.js`).catch((e) => ({ __err: e })));
   let i = 0;
   for (const key of KEYS) {
+    const idx = i;
     ctx.progress(i++ / KEYS.length, `Landmarks: ${key}`);
     try {
-      const mod = await import(`./${key}.js`);
+      const mod = await mods[idx];
+      if (mod.__err) throw mod.__err;
       // module picks its own anchor(s) out of ctx.data.landmarks; we pass the primary one if it exists
       const res = mod.build(ctx, ctx.data.landmarks[key] || null);
       if (res?.group && !res.group.parent) ctx.scene.add(res.group);

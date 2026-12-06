@@ -343,7 +343,7 @@ function buildJetpack(ctx, hi) {
   // so equipping / hiding the jetpack never changes the light count (which would recompile every shader).
   let light = null;
   if (ctx.quality?.detail === 'high' && ctx.scene) {
-    light = new THREE.PointLight(0xff9a48, 0, 6, 2);
+    light = ctx.reservedLights?.jet || new THREE.PointLight(0xff9a48, 0, 6, 2);
     light.castShadow = false; light.name = 'jetpack-light';
     ctx.scene.add(light);
   }

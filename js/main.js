@@ -25,6 +25,10 @@ function fatal(msg) {
   el.innerHTML = `<div><div style="font-size:28px;font-family:Georgia,serif;margin-bottom:12px">PURDUE SIMULATOR</div>${msg}</div>`;
 }
 
+// start downloading the campus data right away, in parallel with the UI / three.js modules
+const campusFetch = fetch('data/campus.json');
+campusFetch.catch(() => {});
+
 // ---------- UI (menu is visible immediately) ----------
 let ui;
 try {
@@ -52,6 +56,8 @@ renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
+// skip the blocking shader-log queries in production (keeps detailed shader errors on localhost)
+if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) renderer.debug.checkShaderErrors = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 container.appendChild(renderer.domElement);
 renderer.domElement.tabIndex = 0;
@@ -89,7 +95,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 async function loadData() {
   stage(0, 0.15);
   ctx.progress(0, 'Surveying campus');
-  const res = await fetch('data/campus.json');
+  const res = await campusFetch.catch(() => fetch('data/campus.json'));
   if (!res.ok) throw new Error(`campus.json: HTTP ${res.status}`);
   const total = +res.headers.get('content-length') || 0;
   if (!res.body || !total) return res.json();
@@ -111,10 +117,21 @@ let ready = false, playing = false, cinematic = null, photo = false, captureNext
 
 async function boot() {
   ctx.data = await loadData();
+  performance.mark('boot:data');
   ui.setData?.(ctx.data);
 
   audio = ctx.audio = new Audio(settings);
   sky = new SkySystem(ctx);
+  // Every light that will ever exist is created now (intensity 0 until used) so the shader program keys are final
+  // early and shaders can be compiled while the landmarks are still being built (see earlyCompile below).
+  {
+    const inHemi = new THREE.HemisphereLight(0xfff4e6, 0xcbbba2, 0), inDir = new THREE.DirectionalLight(0xfff1dc, 0);
+    const hi = ctx.quality?.detail === 'high';
+    const jet = hi ? new THREE.PointLight(0xff9a48, 0, 6, 2) : null;       // jetpack flame glow (gadgets.js)
+    const spot = hi ? new THREE.SpotLight(0xfff0d0, 0, 55, 0.48, 0.55, 1.4) : null; // train headlight (vehicle.js re-parents it)
+    scene.add(inHemi, inDir, inDir.target); if (jet) scene.add(jet); if (spot) scene.add(spot, spot.target);
+    ctx.reservedLights = { inHemi, inDir, jet, spot };
+  }
   weather = new WeatherFX(ctx);
   liveWeather = new LiveWeather();
   liveWeather.onUpdate = () => applyWeatherSetting();
@@ -124,6 +141,7 @@ async function boot() {
     const { buildWorld } = await import('./world/world.js');
     worldRes = await buildWorld(ctx);
   } catch (e) { console.error('[world] build failed', e); }
+  performance.mark('boot:world');
 
   stage(0.7, 0.25);
   let createModel = null;
@@ -132,6 +150,16 @@ async function boot() {
     landmarksRes = await buildLandmarks(ctx);
     createModel = (await import('./landmarks/boilermakerSpecial.js')).createBoilermakerSpecial;
   } catch (e) { console.error('[landmarks] failed', e); }
+  performance.mark('boot:landmarks');
+  // start compiling the world's + landmarks' shaders now; the GPU process works on them while the rest of boot runs
+  let earlyCompile = Promise.resolve();
+  try {
+    updateEnv(0); sky.update(0.016, env, simDate(), weather.state);
+    const warmRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }); // any target = Post's linear, untonemapped variants
+    renderer.setRenderTarget(warmRT);
+    if (renderer.compileAsync) earlyCompile = renderer.compileAsync(scene, camera).catch(() => {}).finally(() => warmRT.dispose());
+    renderer.setRenderTarget(null);
+  } catch (e) { renderer.setRenderTarget(null); console.warn('[boot] early compile skipped', e); }
 
   stage(0.95, 0.05);
   ctx.progress(0, 'Hiding the trains');
@@ -157,6 +185,9 @@ async function boot() {
   ui.setGadget?.({ active: 'walk', fuel: 1, flying: false });
   // drivable Boilermaker Special — optional module
   try { const { createVehicle } = await import('./core/vehicle.js'); createVehicle(ctx, player); } catch (e) { console.warn('[vehicle] unavailable', e); }
+  // flyable plane (gadget 5 / KLAF fly-out) — optional module
+  ctx.ui = ui;
+  try { const { createPlane } = await import('./core/plane.js'); createPlane(ctx, player); } catch (e) { console.warn('[plane] unavailable', e); }
   cinematic = new Cinematic(ctx, document.getElementById('fade'));
   weather.onLightning = (delay, strength) => setTimeout(() => audio.thunder(strength * 0.7), delay * 1000);
 
@@ -171,6 +202,7 @@ async function boot() {
     ['johnPurdueStatue', 'John Purdue Statue', 'Memorial Mall'], ['armstrong', 'Neil Armstrong Hall', 'Engineering'],
     ['mackey', 'Mackey Arena', 'Basketball'], ['rossAde', 'Ross–Ade Stadium', 'Football'],
     ['greek', 'Greek Houses', 'Waldron St · fraternities & sororities'],
+    ['airport', 'Purdue University Airport (KLAF)', 'Fly out with Purdue Aviation'],
     ['@sky', 'Sky View', '250 m above campus — bring a glider'],
   ].filter(([id]) => id === 'spawn' || id === 'boilermaker' || id === '@sky' || L[id]);
   ui.setDestinations?.(DEST.map(([id, name, sub]) => ({ id, name, sub })));
@@ -180,8 +212,8 @@ async function boot() {
   // walk-in interiors of major buildings (built lazily on first entry) — optional module
   try {
     const { initInteriors } = await import('./interiors/index.js');
-    interiors = await initInteriors(ctx, { player, collision, weather, sky, ui });
-    ui.setDestinations?.(DEST.map(([id, name, sub]) => ({ id, name, sub })).concat(interiors.list.map((it) => ({ id: '@in:' + it.key, name: 'Inside: ' + it.name, sub: 'Walk-in interior' }))));
+    // interior modules load in the background after 'ready' (see loadAll below); the board gains 'Inside:' rows then
+    interiors = await initInteriors(ctx, { player, collision, weather, sky, ui, onList: (list) => ui.setDestinations?.(DEST.map(([id, name, sub]) => ({ id, name, sub })).concat(list.map((it) => ({ id: '@in:' + it.key, name: 'Inside: ' + it.name, sub: 'Walk-in interior' })))) });
   } catch (e) { console.warn('[interiors] unavailable', e); }
   // moving traffic, cyclists, scooters, squirrels — optional module
   try { const { buildTraffic } = await import('./world/traffic.js'); traffic = ctx.traffic = buildTraffic(ctx); } catch (e) { console.warn('[traffic] unavailable', e); }
@@ -194,10 +226,26 @@ async function boot() {
   updateEnv(0);
   sky.update(0.016, env, simDate(), weather.state);
   player.updateCamera(camera, 0.016);
-  try { renderer.compile(scene, camera); } catch { /* ignore */ }
+  performance.mark('boot:objects');
+  // Compile shaders behind the loading screen. Post renders the scene into its HDR target, so compile for that target
+  // (linear output, no tone mapping): compiling for the canvas built the wrong variants and the first frame then froze
+  // for seconds compiling the right ones. compileAsync lets the driver compile in parallel (KHR_parallel_shader_compile).
+  try {
+    const rt = post?.scenePass?.sceneRT || null;
+    renderer.setRenderTarget(rt);
+    const p = renderer.compileAsync ? renderer.compileAsync(scene, camera) : (renderer.compile(scene, camera), Promise.resolve());
+    renderer.setRenderTarget(null);
+    ctx.progress(0.7, 'Polishing limestone');
+    await Promise.race([Promise.all([p, earlyCompile]), new Promise((r) => setTimeout(r, 10000))]);
+  } catch { /* ignore */ }
+  performance.mark('boot:compiled');
+  // one real frame (shadow maps, bloom, post) so those programs are compiled before play starts too
+  try { ctx.progress(0.9, 'Raising the flags'); await tick(); post.render(0.016, env); } catch { /* ignore */ }
   ctx.progress(1, 'Ready');
   ready = true;
   ui.setReady();
+  performance.mark('purdue-ready');
+  setTimeout(() => interiors?.loadAll?.(), 1500); // fetch walk-in interiors in the background
   cinematic.start();
 }
 
@@ -321,7 +369,7 @@ function travelTo(id) {
   player.spawn(x, z, look);
   ui.toast?.(`Arrived: ${DEST_NAMES[id] || id}`, 2.2);
 }
-const DEST_NAMES = { greek: 'Greek houses · Waldron St', gateway: 'Gateway to the Future', bookstore: 'University Book Store', engineeringFountain: 'Engineering Fountain', hovde: 'Hovde Hall', elliott: 'Elliott Hall of Music', memorialUnion: 'Purdue Memorial Union', boilermaker: 'Boilermaker Special', blockP: 'Unfinished Block P', loebFountain: 'Loeb Fountain', johnPurdueStatue: 'John Purdue Statue', armstrong: 'Neil Armstrong Hall', mackey: 'Mackey Arena', rossAde: 'Ross–Ade Stadium' };
+const DEST_NAMES = { airport: 'Purdue University Airport (KLAF)', greek: 'Greek houses · Waldron St', gateway: 'Gateway to the Future', bookstore: 'University Book Store', engineeringFountain: 'Engineering Fountain', hovde: 'Hovde Hall', elliott: 'Elliott Hall of Music', memorialUnion: 'Purdue Memorial Union', boilermaker: 'Boilermaker Special', blockP: 'Unfinished Block P', loebFountain: 'Loeb Fountain', johnPurdueStatue: 'John Purdue Statue', armstrong: 'Neil Armstrong Hall', mackey: 'Mackey Arena', rossAde: 'Ross–Ade Stadium' };
 addEventListener('ui:travel', (e) => {
   if (!ready) return;
   travelTo(e.detail?.id);
@@ -395,7 +443,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyP') togglePhoto();
   if (e.code === 'KeyR' && !photo) travelTo('spawn');
   if (e.code === 'Enter' && photo) captureNext = true;
-  if (e.code === 'KeyE' && currentInteract && !player.driving) currentInteract.action();
+  if (e.code === 'KeyE' && currentInteract && !player.driving && !player.flying) currentInteract.action();
 });
 
 addEventListener('ui:mapchange', (e) => {
@@ -487,7 +535,7 @@ function frame() {
   env.overcast = weather.state.overcast;
   if (playing) {
     player.update(dt, env);
-    if (traffic && !player.driving) traffic.pushOut(player.pos, 0.32);
+    if (traffic && !player.driving && !player.flying) traffic.pushOut(player.pos, 0.32);
     player.updateCamera(camera, dt);
     env.player.copy(player.pos);
     drainPlayerEvents();
@@ -556,7 +604,7 @@ function frame() {
     if (name !== currentLabel) { currentLabel = name; ui.setLabel(name); }
     let it = null;
     const zone = interiors?.current || null;
-    for (const i of ctx.interact.list) if ((i.zone || null) === zone && (i.x - player.pos.x) ** 2 + (i.z - player.pos.z) ** 2 < i.r * i.r) { it = i; break; }
+    if (!player.flying) for (const i of ctx.interact.list) if ((i.zone || null) === zone && (i.x - player.pos.x) ** 2 + (i.z - player.pos.z) ** 2 < i.r * i.r) { it = i; break; }
     if (it !== currentInteract) { currentInteract = it; ui.setPrompt(it ? it.prompt : null); }
   }
 
@@ -581,12 +629,13 @@ function frame() {
   ui.updateHUD({ x: player.pos.x, z: player.pos.z, heading: player.yaw, hour: env.hour, weather: env.weather, tempC: liveWeather.tempC, fps, firstPerson: player.mode === 'first' && !photo,
     altitude: player.pos.y + (player.grounded ? 0 : 0), speed: Math.hypot(player.speed, player.vel.y) });
   post.render(dt, env);
+  if (!frame.marked) { frame.marked = true; performance.mark('purdue-first-frame'); }
   if (captureNext) { captureNext = false; savePhoto(); }
 }
 
 let stepByCallback = -1e9, wasDriving = false;
 function playStep(foot, k = 1) {
-  if (!playing || softPaused || !player.grounded || player.gadget === 'board' || player.driving) return;
+  if (!playing || softPaused || !player.grounded || player.gadget === 'board' || player.driving || player.flying) return;
   const run = Math.max(0, Math.min(1, (player.speed - 3) / 4));
   let s = surface ? surface.at(player.pos.x, player.pos.z, player.pos.y) : 'concrete';
   if (env.snow > 0.3 && s !== 'stone') s = 'snow';
