@@ -208,6 +208,47 @@ async function boot() {
   ui.setDestinations?.(DEST.map(([id, name, sub]) => ({ id, name, sub })));
 
   post = new Post(ctx);
+  // Compile the shaders of something built after boot (lazy scenes, interiors) in the background, for Post's HDR
+  // target, so it doesn't stall the frame it first appears in. Keep the object hidden until the promise resolves.
+  // compileAsync only covers the colour pass, so shadow casters also get their shadow-map depth variant compiled: their
+  // materials are briefly swapped for the depth material WebGLShadowMap would pick (same program cache key).
+  const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+  const depthBase = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), depthVariants = new Map();
+  const depthFor = (o, m) => {
+    const side = m.shadowSide ?? SHADOW_SIDE[m.side];
+    let d = o.customDepthMaterial;
+    if (!d) {
+      const key = `${side}|${!!m.map}|${!!m.alphaMap}|${m.alphaTest > 0}|${!!(m.displacementMap && m.displacementScale)}`;
+      d = depthVariants.get(key);
+      if (!d) { d = depthBase.clone(); depthVariants.set(key, d); }
+    }
+    d.side = side; d.map = m.map; d.alphaMap = m.alphaMap; d.alphaTest = m.alphaTest;
+    d.displacementMap = m.displacementMap; d.displacementScale = m.displacementScale;
+    return d;
+  };
+  ctx.warmShaders = (obj) => {
+    if (!renderer.compileAsync) return Promise.resolve();
+    const swapped = [];
+    try {
+      renderer.setRenderTarget(post?.scenePass?.sceneRT || null);
+      const p1 = renderer.compileAsync(obj, camera, scene);
+      let p2 = Promise.resolve();
+      if (renderer.shadowMap.enabled) {
+        obj.traverse((o) => {
+          if (!o.castShadow || !o.material || !(o.isMesh || o.isPoints || o.isLine)) return;
+          swapped.push([o, o.material]);
+          o.material = Array.isArray(o.material) ? o.material.map((m) => depthFor(o, m)) : depthFor(o, o.material);
+        });
+        // the shadow pass renders with no scene (so no fog): match that or the program key differs
+        const fog = scene.fog; scene.fog = null;
+        // and only visit the swapped casters (a fog-less compile of everything else would add useless variants)
+        const casters = { traverse: (cb) => { for (const [o] of swapped) cb(o); }, traverseVisible() {} };
+        try { if (swapped.length) p2 = renderer.compileAsync(casters, camera, scene); } finally { scene.fog = fog; }
+      }
+      return Promise.race([Promise.all([p1, p2]).catch(() => {}), new Promise((r) => setTimeout(r, 6000))]);
+    } catch (e) { return Promise.resolve(); }
+    finally { for (const [o, m] of swapped) o.material = m; renderer.setRenderTarget(null); }
+  };
   Object.assign(ctx, { player, sky, post, weather, collectibles, collision }); // debugging handles
   // walk-in interiors of major buildings (built lazily on first entry) — optional module
   try {
@@ -231,10 +272,8 @@ async function boot() {
   // (linear output, no tone mapping): compiling for the canvas built the wrong variants and the first frame then froze
   // for seconds compiling the right ones. compileAsync lets the driver compile in parallel (KHR_parallel_shader_compile).
   try {
-    const rt = post?.scenePass?.sceneRT || null;
-    renderer.setRenderTarget(rt);
-    const p = renderer.compileAsync ? renderer.compileAsync(scene, camera) : (renderer.compile(scene, camera), Promise.resolve());
-    renderer.setRenderTarget(null);
+    // colour pass + every shadow caster's depth variant (not just what the spawn's shadow frustum happens to cover)
+    const p = ctx.warmShaders(scene);
     ctx.progress(0.7, 'Polishing limestone');
     await Promise.race([Promise.all([p, earlyCompile]), new Promise((r) => setTimeout(r, 10000))]);
   } catch { /* ignore */ }
@@ -523,14 +562,24 @@ function autoTune() {
 function frame() {
   requestAnimationFrame(frame);
   const rawDt = clock.getDelta();
-  const dt = Math.min(0.05, rawDt);
   adaptResolution(rawDt);
+  gameTick(Math.min(0.05, rawDt));
+}
+// Debugging/profiling: ctx.debugTick(dt) runs one frame synchronously; with ctx.profile = {} each frame adds per-section
+// milliseconds to it (ctx.profileSync = true also waits for the GPU after rendering, counted as 'gpu').
+ctx.debugTick = (dt = 1 / 60) => gameTick(dt);
+let _pt = 0;
+const P0 = () => { if (ctx.profile) _pt = performance.now(); };
+const P1 = (k) => { if (ctx.profile) { const t = performance.now(); ctx.profile[k] = (ctx.profile[k] || 0) + t - _pt; _pt = t; } };
+const _px = new Uint8Array(4);
+function gameTick(dt) {
   env.elapsed += dt;
   ctx.uniforms.uTime.value = env.elapsed;
   fpsAcc += dt; fpsFrames++;
   if (fpsAcc > 0.5) { fps = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0; }
   if (!ready) return;
 
+  P0();
   updateEnv(dt);
   env.overcast = weather.state.overcast;
   if (playing) {
@@ -546,10 +595,13 @@ function frame() {
     player.updateCamera(camera, dt);
   }
   if (ctx.debugCam) { ctx.debugCam(camera); env.player.set(camera.position.x, 0, camera.position.z); } // console debugging hook
+  P1('player');
   weather.update(dt, env);
   sky.update(dt, env, simDate(), weather.state);
+  P1('sky');
   interiors?.update(dt, env);
   worldRes?.update?.(dt, env);
+  P1('world');
   if (traffic) {
     traffic.update(dt, env);
     const ev = ctx.trafficEvents;
@@ -559,8 +611,11 @@ function frame() {
       ev.length = 0;
     }
   }
+  P1('traffic');
   landmarksRes?.update?.(dt, env);
+  P1('landmarks');
   for (const u of updaters) u(dt, env);
+  P1('updaters');
 
   if (playing) autoTune();
   if (playing) {
@@ -628,7 +683,10 @@ function frame() {
 
   ui.updateHUD({ x: player.pos.x, z: player.pos.z, heading: player.yaw, hour: env.hour, weather: env.weather, tempC: liveWeather.tempC, fps, firstPerson: player.mode === 'first' && !photo,
     altitude: player.pos.y + (player.grounded ? 0 : 0), speed: Math.hypot(player.speed, player.vel.y) });
+  P1('misc');
   post.render(dt, env);
+  P1('render');
+  if (ctx.profile && ctx.profileSync) { const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, _px); P1('gpu'); }
   if (!frame.marked) { frame.marked = true; performance.mark('purdue-first-frame'); }
   if (captureNext) { captureNext = false; savePhoto(); }
 }

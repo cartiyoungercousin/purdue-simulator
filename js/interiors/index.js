@@ -83,7 +83,8 @@ export async function initInteriors(ctx, sys) {
         const [x, z] = K.toWorld(ex.x, ex.z);
         ctx.interact.add({ x, z, r: ex.r || 2.4, zone: it.key, prompt: `[E] Exit ${it.m.name}`, action: () => api.exit(ex.door || 0) });
       }
-      try { ctx.renderer.compile(K.group, ctx.camera); } catch { /* */ }
+      // background-compile for Post's HDR target (the variant actually drawn), so entering doesn't stall a frame
+      try { if (ctx.warmShaders) await ctx.warmShaders(K.group); else ctx.renderer.compile(K.group, ctx.camera); } catch { /* */ }
       console.info(`[interiors] ${it.key} built in ${Math.round(performance.now() - t0)} ms (${K.people.length} people)`);
       it.K = K;
       return K;

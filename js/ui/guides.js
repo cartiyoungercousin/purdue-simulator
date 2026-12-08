@@ -72,6 +72,7 @@ const HINTS = {
   gliding: [[['A', 'D'], 'Bank'], ['W', 'Dive'], ['S', 'Flare'], ['SPACE', 'Release']],
   drive: [[['W', 'S'], 'Throttle / brake'], [['A', 'D'], 'Steer'], ['G', 'Whistle'], ['B', 'Bell'], ['C', 'Camera'], ['E', 'Get out']],
   board: [['W', 'Push'], [['A', 'D'], 'Carve'], ['S', 'Brake'], ['SPACE', 'Ollie']],
+  plane: [['MOUSE', 'Aim'], [['W', 'S'], 'Throttle'], [['A', 'D'], 'Bank'], ['SHIFT', 'Boost'], ['SPACE', 'Brakes'], ['E', 'Exit'], ['3', 'Bail out']],
   photo: [['WASD', 'Fly'], [['SPACE', 'Q'], 'Up / down'], ['SCROLL', 'Zoom'], ['ENTER', 'Save photo'], ['P', 'Exit']],
 };
 
@@ -93,6 +94,7 @@ export function createHintStrip() {
       case 'glider': return (st.gliding || (st.flying && !st.grounded)) ? 'gliding' : 'gliderGround';
       case 'board': return 'board';
       case 'drive': return 'drive';
+      case 'plane': return 'plane';
       default: return st.intro ? 'walk' : null;
     }
   }

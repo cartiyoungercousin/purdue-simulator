@@ -123,7 +123,18 @@ export class EnvProbe {
         /^(traffic|character|drivableBoilermaker|gadget|jetpack|glider|board|bs-beam|bs-smoke|pedestrians)/.test(n) ||
         (o.material && !Array.isArray(o.material) && o.material.blending === THREE.AdditiveBlending)) out.push(o);
     });
-    this.hidden = out.filter(Boolean);
+    // Never hide a light (or a group holding one): a different light set during the capture gives every material a
+    // different shader variant, so three.js would swap (and destroy + recompile) programs on capture frames -> hitches.
+    const final = [];
+    for (const o of out) {
+      if (!o) continue;
+      if (o.isLight) continue;
+      let hasLight = false;
+      o.traverse((c) => { if (c.isLight) hasLight = true; });
+      if (!hasLight) { final.push(o); continue; }
+      o.traverse((c) => { if (c !== o && !c.isLight && (c.isMesh || c.isPoints || c.isLine || c.isSprite)) final.push(c); });
+    }
+    this.hidden = final;
   }
 
   // called once per frame before the main render. pos = eye position, moved = distance since last capture
@@ -147,7 +158,7 @@ export class EnvProbe {
           this.stats.captures++;
           this.dirty = true;
         }
-        if (!this.dirty) return; // don't do the PMREM on the same frame as a face capture
+        return; // never do the PMREM refresh on a face-capture frame (it runs alone on the next one)
       }
     }
     if (this.dirty && this.face < 0) this._refresh(r);

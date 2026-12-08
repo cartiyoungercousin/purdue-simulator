@@ -545,12 +545,18 @@ export function build(ctx, lm) {
   const group = new THREE.Group(); group.name = 'Gameday';
   group.position.set(CX, 0, CZ); group.rotation.y = -AF; group.visible = false;
   group.updateMatrix(); group.updateMatrixWorld(true);
-  let scene = null;
+  let scene = null, warming = null;
   const update = (dt, env) => {
     const cam = env.camera || ctx.camera;
     let d = Math.hypot(cam.position.x - CX, cam.position.z - CZ);
     if (env.player) d = Math.min(d, Math.hypot(env.player.x - CX, env.player.z - CZ));
-    if (!scene) { if (d > BUILD_R) return; scene = createScene(ctx, group, LAY); }
+    if (!scene) {
+      if (d > BUILD_R) return;
+      scene = createScene(ctx, group, LAY);
+      // compile the crowd/band shaders in the background; the game appears once they're ready (no frame stall)
+      if (ctx.warmShaders) { warming = ctx.warmShaders(group).then(() => { warming = null; }); }
+    }
+    if (warming) return;
     if (d > HIDE_R) { if (group.visible) { group.visible = false; scene.audio.mute(); } return; }
     group.visible = true;
     scene.update(Math.min(dt, 0.1), env, d);
@@ -1435,9 +1441,12 @@ function createScene(ctx, group, LAY) {
   const update = (dt, env, camD) => {
     G.camD = camD;
     // detail changes at runtime rebuild the crowd
-    if ((detailCheck += dt) > 2) { detailCheck = 0; const d = ctx.quality?.detail || 'high'; if (d !== fansDetail) buildFans(d); pplMesh.castShadow = !!ctx.quality?.shadows; }
+    if ((detailCheck += dt) > 2) { detailCheck = 0; const d = ctx.quality?.detail || 'high'; if (d !== fansDetail) buildFans(d); }
+    // field people (~2.7k tris each): no shadows beyond the bowl, hidden when they'd be a few pixels tall
+    pplMesh.castShadow = !!ctx.quality?.shadows && camD < 170;
+    pplMesh.visible = camD < 560;
     // thin the crowd with distance (instances are shuffled, so the first N are a uniform sample)
-    const thin = camD < 180 ? 1 : clamp(1 - (camD - 180) / 700, 0.4, 1);
+    const thin = camD < 140 ? 1 : clamp(1 - (camD - 140) / 560, 0.2, 1);
     for (const m of fans.meshes) m.count = Math.max(1, Math.floor(m.userData.total * thin));
     if (camD > SIM_R) { audio.update(camD, U.uHome.value, U.uJump.value, false); simAccum += dt; return; }
     const sdt = Math.min(0.1, dt + simAccum); simAccum = 0;

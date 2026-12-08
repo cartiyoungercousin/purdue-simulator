@@ -575,7 +575,11 @@ export function build(ctx, _anchor) {
     .catch((e) => { console.warn('[airport] airport.json unavailable, using built-in runway data only', e); return null; })
     .then(async (data) => {
       try {
-        const stats = await buildField(ctx, group, data, RW, night, st);
+        // build into a hidden sub-group, compile its shaders in the background, then reveal it (no frame stalls)
+        const field = new THREE.Group(); field.name = 'airport-field'; field.visible = false; group.add(field);
+        const stats = await buildField(ctx, field, data, RW, night, st);
+        if (ctx.warmShaders) await ctx.warmShaders(field);
+        field.visible = true;
         st.ready = true;
         const ms = stats.ms;
         console.info(`[airport] KLAF built: sync ${tSync.toFixed(1)} ms + field ${ms} ms main-thread in ${Object.keys(stats.stages).length} yielding chunks ${JSON.stringify(stats.stages)}; ${stats.meshes} meshes / ${stats.draws} draw calls, ` +
