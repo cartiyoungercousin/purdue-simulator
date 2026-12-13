@@ -20,6 +20,12 @@ Every path inside the site is **relative** (GitHub Pages serves it under `/purdu
   * `h` height (m) of the top, `mh` min height (bottom, for overhangs/parts), `k` kind:
     `univ | house | apt | dorm | garage | shed | roof | church | retail | parking | greenhouse | industrial | stadium`
   * `n` name, `roof` OSM roof shape (gabled/hipped/pyramidal/dome...), `c` colour, `m` material.
+  * Researched real-world facts (`data/building_facts.json`, baked in by `node tools/apply_facts.mjs [raw_osm.json]`,
+    re-run after `tools/preprocess.py`): `st` exterior material (`red-brick | buff-brick | limestone | brick+limestone |
+    brick+glass | glass-metal | concrete | siding | metal`), `rf` roof (`flat | red-tile-hipped | red-tile-gabled |
+    slate-gabled | shingle-* | metal-gabled | dome | barrel | mixed`), `ho` = height came from an OSM tag (kept),
+    `fx` = facts applied (`n` by name, `p` by point, `a` footprint added from Purdue's GIS layer). `h` is then the
+    real floor count x the facade's floor height, so window rows match the real floors.
   * `lm` = landmark key. **Generic world code must not mesh or collide `lm` buildings** — the landmark module
     for that key replaces them. (Still label them and draw them on the minimap.)
 * `roads[]`: `{t, w, p, n?, br?, fw?, ow?}` — `t` = OSM highway type (primary, secondary, tertiary, residential,

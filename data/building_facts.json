@@ -1,0 +1,2184 @@
+{
+ "_doc": "Researched real-world facts for Purdue / West Lafayette buildings, baked into campus.json by tools/apply_facts.mjs. f = above-ground floors of the main mass, tf = taller tower part, h = roof height (m, overrides f), m = exterior material, r = roof, conf = confidence, src = source. Floor counts mostly from purdue.edu/operations/emergency-preparedness/<code>/ building pages and Purdue's campus-map GIS layer.",
+ "named": {
+  "Purdue Football Performance Complex": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://purduesports.com/news/2017/09/08/fb-performance-complex-dedicated (3 levels, 110k sq ft)"
+  },
+  "France A. Córdova Recreational Sports Center": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/crec/ + street view/photo knowledge"
+  },
+  "Charles J. Lynn Hall of Veterinary Medicine": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/lynn/ (Basement, Ground, Main, 2nd)"
+  },
+  "3rd and West": {
+   "f": 5,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://stories.prf.org/3rd-and-west-ribbon-cutting/ (five stories, 984 beds)"
+  },
+  "Continuum Apartments": {
+   "f": 4,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge (249 units + retail, 100 Foundry Dr; story count not found)"
+  },
+  "Stewart Center (STEW)": {
+   "f": 4,
+   "m": "brick+limestone",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/stew/ (basement, ground, first, second, third)"
+  },
+  "Birck Nanotechnology Center": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/brk/ (3-story)"
+  },
+  "Aspire at Discovery Park": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/adpa-adpb-adpc/ (three four-story buildings)"
+  },
+  "Lambert (Ward L.) Fieldhouse and Gymnasium": {
+   "f": 3,
+   "m": "brick+limestone",
+   "r": "mixed",
+   "conf": "low",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/lamb/ (5 floors, 2 underground); roof form from photo knowledge",
+   "h": 21,
+   "note": "clear-span hall: height estimated from photos"
+  },
+  "University Street Parking Garage (PGU)": {
+   "f": 5,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Lilly Hall": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/lily/ (two stories below ground, four above)"
+  },
+  "Grant Street Parking Garage (PGG)": {
+   "f": 5,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge (brick-clad facade on Grant St)"
+  },
+  "FUSE": {
+   "f": 5,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.apartments.com/fuse-apartments-west-lafayette-in/fekwhvr/ (229 units, 5 stories, 2014)"
+  },
+  "Parking Garage, McCutcheon Drive": {
+   "f": 5,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "k": "dorm"
+  },
+  "Walter W. Wade Utility Plant": {
+   "f": 5,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge (industrial co-gen plant with tall stacks; floors = equivalent height)"
+  },
+  "Wiley (Harvey W.) Residence Hall (WILY)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/wily/ (wings 4 stories, center 2)",
+   "k": "dorm"
+  },
+  "Tarkington (Newton Booth) Residence Hall (TARK)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/tark/ (4 floors each wing)",
+   "k": "dorm"
+  },
+  "Mechanical Engineering (ME)": {
+   "f": 4,
+   "m": "brick+limestone",
+   "r": "mixed",
+   "conf": "low",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/me/ (ground,1-3 plus isolated 3rd-floor segments; 2009 Gatewood glass wing)"
+  },
+  "Owen (Richard) Residence Hall (OWEN)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/owen/ (outer wings 4 floors, center 2)",
+   "k": "dorm"
+  },
+  "Hampton Hall of Civil Engineering (HAMP)": {
+   "f": 6,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hamp/ (six-story)"
+  },
+  "Creighton Hall of Animal Sciences (CRTN)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/crtn/ (three floors + 3/4 basement)"
+  },
+  "Verve": {
+   "f": 7,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.multihousingnews.com/standard-opens-student-housing-near-purdue/ (seven stories, 751 beds)"
+  },
+  "Physics Building (PHYS)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/phys/ (B-G-1-2-3, G-3 visible; windowless mech level 4)"
+  },
+  "Morgan J. Burke Boilermaker Aquatic Center": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/aqua/ (2 floors; tall natatorium volume)",
+   "h": 15,
+   "note": "clear-span hall: height estimated from photos"
+  },
+  "Windsor Halls": {
+   "f": 3,
+   "m": "brick+limestone",
+   "r": "slate-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge (1930s Tudor-style women's halls, attic dormers)",
+   "k": "dorm",
+   "note": "roof unified across Windsor"
+  },
+  "Electrical Engineering (EE)": {
+   "f": 4,
+   "m": "brick+limestone",
+   "r": "red-tile-hipped",
+   "conf": "low",
+   "src": "street view/photo knowledge (1925 building)"
+  },
+  "Yue-Kong Pao Hall": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/pao/ (3 above ground + basement)"
+  },
+  "Northwestern Parking Garage": {
+   "f": 5,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Wilmeth Active Learning Center (WALC)": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/walc/ (three above ground, one below)"
+  },
+  "Harrison Hall": {
+   "f": 8,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/harr/ (north/south wings 8 stories, center 2)",
+   "k": "dorm"
+  },
+  "R. B. Wetherill Laboratory of Chemistry (WTHR)": {
+   "f": 5,
+   "m": "brick+limestone",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/wthr/ (5 above-grade floors)"
+  },
+  "Harrison Street Parking Garage": {
+   "f": 5,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "River Market Apartments": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge (221 E State St, mixed-use; story count not found)"
+  },
+  "Armory (AR)": {
+   "f": 3,
+   "m": "brick+limestone",
+   "r": "barrel",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/ar/ (3rd floor offices, basement) + photo knowledge (arched drill-hall roof)",
+   "h": 17,
+   "note": "clear-span hall: height estimated from photos"
+  },
+  "Whistler Hall": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/uns/html3month/1997/970919.Whistler.build.html (3-story) ; https://www.purdue.edu/operations/emergency-preparedness/wslr/"
+  },
+  "Drew and Brittany Brees Student-Athletic Academic Center (BRES)": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/bres/ (study space 1st & 2nd floors; Holloway Gym attached)"
+  },
+  "Wood Street Garage (PGW)": {
+   "f": 5,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Meredith Hall": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/mrdh/ (4 floors + basement)",
+   "k": "dorm"
+  },
+  "Lyles-Porter Hall (LYLE)": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/lyle/ (3 story + partial basement)"
+  },
+  "Forney Hall of Chemical Engineering (FRNY)": {
+   "f": 4,
+   "m": "brick+limestone",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/frny/ (ground,1st,2nd,3rd; 1938 + 2005 addition)"
+  },
+  "Beering Hall (BRNG)": {
+   "f": 7,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/brng/ (seven floors + basement)"
+  },
+  "Agricultural and Biological Engineering (ABE)": {
+   "f": 5,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/abe/ (basement + 5 floors above ground)"
+  },
+  "Philip E. Nelson Hall of Food Science (NLSN)": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/nlsn/ (basement, 1st-3rd)"
+  },
+  "Smith Hall": {
+   "f": 2,
+   "m": "brick+limestone",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/smth/ (main + second floor, attic); roof from photo knowledge"
+  },
+  "Brown Laboratory of Chemistry (BRWN)": {
+   "f": 5,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/brwn/ (5 above-grade floors)"
+  },
+  "hub": {
+   "f": 11,
+   "m": "glass-metal",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.shielsexton.com/?p=7347 (11-story, 3-story podium, rooftop pool)"
+  },
+  "Wang Hall (WANG)": {
+   "f": 4,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://purdue.edu/newsroom/releases/2014/Q3/purdue,-prf-to-dedicate-wang-hall-as-engineering-grows-to-meet-demand.html (four-story, 147k sq ft)"
+  },
+  "Ford Dining Court": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "mixed",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/ford/ (2 floors + basement)"
+  },
+  "Turf Recreation Exercise Center": {
+   "f": 1,
+   "m": "metal",
+   "r": "metal-gabled",
+   "conf": "low",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/trec/ (indoor turf hall) + photo knowledge",
+   "h": 17,
+   "note": "clear-span hall: height estimated from photos"
+  },
+  "Cary Quadrangle South (CQS)": {
+   "f": 6,
+   "m": "brick+limestone",
+   "r": "red-tile-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/cary/ (Cary South 6 floors + basement); roof from photo knowledge",
+   "k": "dorm",
+   "note": "roof unified across the quad"
+  },
+  "Campus Edge": {
+   "f": 5,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge (Campus Edge on Pierce, 289 units; story count not found)"
+  },
+  "Earhart Hall": {
+   "f": 8,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/erht/ (two 8-story towers, 2-story center)",
+   "k": "dorm"
+  },
+  "Martin C. Jischke Hall of Biomedical Engineering": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/mjis/ (3 floors + basement)"
+  },
+  "Honors College and Residences North": {
+   "f": 6,
+   "m": "brick+limestone",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hcr/ (both buildings 6 stories + basement)",
+   "k": "dorm"
+  },
+  "Stanley Coulter Hall (SC)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/sc/ (three-story brick building)"
+  },
+  "Convergence Center for Innovation and Collaboration (CONV)": {
+   "f": 5,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/newsroom/releases/2018/Q4/discovery-park-district-lays-welcome-mat-with-construction-of-145,000-square-foot,-five-story-building.html"
+  },
+  "Wiley Dining Court (WDCT)": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "David and Bonnie Brunner Farm Animal Hospital": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "metal-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge (opened ~2023 as part of vet hospital complex)"
+  },
+  "Hi Vine": {
+   "f": 5,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.apartments.com/hi-vine-west-lafayette-in/3ts9czf/ (73 units, 5 stories, 2019)"
+  },
+  "Provenance Apartments": {
+   "f": 4,
+   "m": "siding",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge (Discovery Park District, Old Town Design Group)"
+  },
+  "Meredith Hall South": {
+   "f": 6,
+   "tf": 8,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/mrds/ (section A 8 floors, B/C 6)",
+   "k": "dorm"
+  },
+  "Bindley Bioscience Center": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/bind/ (2-story + basement)"
+  },
+  "Potter Engineering Center (POTR)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge (1977 building)"
+  },
+  "Hillenbrand Hall": {
+   "f": 8,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hill/ (8 student-room floors per tower + central area)",
+   "k": "dorm"
+  },
+  "Materials Science and Electrical Engineering (MSEE)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/msee/ (5 floors, 2 underground)"
+  },
+  "Chaney-Hale Hall of Science (CHAS)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/chas/ (4 above-grade floors)"
+  },
+  "Ray W. Herrick Laboratories": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hlab/ (basement + 3 floors)"
+  },
+  "Heine Pharmacy (RHPH)": {
+   "f": 5,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/rhph/ (five stories above ground)"
+  },
+  "Knoy Hall (KNOY)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "https://archives.lib.purdue.edu/repositories/2/resources/1490 (1984, 126,698 sq ft); floors estimated"
+  },
+  "Flex Lab (FLEX)": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/flex/ (three story brick and glass)"
+  },
+  "National Soil Erosion Laboratory (SOIL)": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Rawls Hall": {
+   "f": 4,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/rawl/ (4 floors + basement)"
+  },
+  "Dudley Hall (DUDL)": {
+   "f": 4,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://purdue.edu/newsroom/releases/2019/Q2/board-approves-commencement-of-engineering-and-polytechnic-gateway,-vet-med-construction.html (four stories + basement; architect says five-story)"
+  },
+  "Lawson Hall (LWSN)": {
+   "f": 4,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/lwsn/ (1st-3rd occupied, 4th floor mechanical)"
+  },
+  "Purdue Village Administration Building": {
+   "f": 1,
+   "m": "concrete",
+   "r": "metal-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/pvab/ (metal roof, cinder block walls)"
+  },
+  "Frieda Parker Hall": {
+   "f": 6,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "low",
+   "src": "https://www.purdue.edu/newsroom/releases/2020/Q3/student-housing-facilities-open-on-purdues-west-lafayette-campus.html (148k sq ft, 570 beds; floors estimated)",
+   "k": "dorm"
+  },
+  "Union Club Hotel": {
+   "f": 5,
+   "m": "brick+limestone",
+   "r": "red-tile-hipped",
+   "conf": "low",
+   "src": "https://www.hotels.com/ho1824175200/union-club-hotel-at-purdue-university-west-lafayette-united-states-of-america/ (182 rooms over 5 floors)"
+  },
+  "Animal Disease Diagnostic Laboratory": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/addl/ (3 floors + basement)"
+  },
+  "Animal Holding Facility": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/ahf/ (single floor)"
+  },
+  "Hawkins Hall": {
+   "f": 10,
+   "tf": 13,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hawk/ (east wing 13 floors, west wing 10)",
+   "k": "dorm"
+  },
+  "Rise on Chauncey": {
+   "f": 16,
+   "h": 51.1,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.skyscrapercenter.com/building/rise-at-chauncey/33287"
+  },
+  "Stone Hall (STON)": {
+   "f": 4,
+   "m": "brick+limestone",
+   "r": "red-tile-hipped",
+   "conf": "low",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/ston/ ('six story' incl. basement/attic); roof from photo knowledge"
+  },
+  "Marriot Hall": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/mrrt/ (two-story, no basement)"
+  },
+  "Hall of Data Science and AI (DSAI)": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/dsai/ (3-story + basement)"
+  },
+  "Psychological Sciences Building (PSYC)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/psyc/ (four stories + basement)"
+  },
+  "Hansen Hall": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hans/ (five occupied floors incl. basement vivarium)"
+  },
+  "Krannert School of Management": {
+   "f": 8,
+   "m": "brick+limestone",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/kran/ (ground + 1st-7th floors); facade from photo knowledge"
+  },
+  "Biochemistry Building": {
+   "f": 3,
+   "m": "brick+limestone",
+   "r": "red-tile-hipped",
+   "conf": "low",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/bchm/ (4 floors incl. basement + full attic)"
+  },
+  "St. Thomas Aquinas": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "h": 9,
+   "k": "church"
+  },
+  "Winifred Parker Hall": {
+   "f": 6,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge (former Griffin Hall South)",
+   "k": "dorm"
+  },
+  "Grissom Hall": {
+   "f": 3,
+   "m": "brick+limestone",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/gris/ (3 floors above ground + basement); roof from photo knowledge"
+  },
+  "Hockmeyer Hall of Structural Biology (HOCK)": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hock/ (three floors + penthouse + basement)"
+  },
+  "West Lafayette Public Library": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Hall for Discovery and Learning Research (DLR)": {
+   "f": 4,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/dlr/ (4-floor facility)"
+  },
+  "Young Hall (YONG)": {
+   "f": 10,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "archives.lib.purdue.edu/agents/corporate_entities/656 (10 stories; emergency page says 11 incl. ground)"
+  },
+  "Purdue Police Department": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Honors College And Residences South": {
+   "f": 6,
+   "m": "brick+limestone",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hcr/",
+   "k": "dorm"
+  },
+  "Fowler Memorial House": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/fwlr/ (ground + 2 floors; 1924 poultry bldg)"
+  },
+  "Dauch Alumni Center": {
+   "f": 3,
+   "m": "brick+limestone",
+   "r": "red-tile-hipped",
+   "conf": "low",
+   "src": "purdue.edu/uns/html3month/2001/010927.Preo.alumnicenter.html (planned 3-story; 2004 release says 2-story)"
+  },
+  "Lambertus Hall (LMBS)": {
+   "f": 5,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "polytechnic.purdue.edu dedication article (NE on 5th floor); ennead.com/work/purdue-university-dudley-and-lambertus-hall/"
+  },
+  "Matthews Hall (MTHW)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/mthw/"
+  },
+  "Haas (Felix) Hall (HAAS)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/haas/ (former 1909 Memorial Gym)"
+  },
+  "Mann Hall": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/mann/ (2 floors + full basement; 2007 release said 3-story)"
+  },
+  "Purdue Drug Discovery Facility": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "purdue.edu/discoverypark/facilities/drug-discovery.php"
+  },
+  "First Street Towers, Central (FSTC)": {
+   "f": 10,
+   "m": "brick+limestone",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "k": "dorm"
+  },
+  "Agricultural Administration Building": {
+   "f": 2,
+   "m": "brick+limestone",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/agad/ (basement, 1, 2, attic)"
+  },
+  "Margerum City Hall": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "wbaa.org (former 1929 Morton School); stories from photo knowledge"
+  },
+  "Horticulture": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "purdue.edu/hla/sites/hla-happenings (three-story brick, 1926)"
+  },
+  "Purdue University Early Care and Education Center": {
+   "f": 1,
+   "m": "brick+glass",
+   "r": "mixed",
+   "conf": "low",
+   "src": "purdue.edu/newsroom 2015 (16,400 gsf); stories from photo knowledge"
+  },
+  "Life Science Ranges (Greenhouse and Service Building)": {
+   "f": 1,
+   "m": "glass-metal",
+   "r": "mixed",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Herrick Laboratories": {
+   "f": 3,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "low",
+   "src": "purdue.edu/newsroom/archive/releases/2013/Q4/purdues-new-herrick-labs-building-open-for-business.html (68,000 sf)"
+  },
+  "Krach Leadership Center (KRCH)": {
+   "f": 4,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/krch/"
+  },
+  "Unitarian Universalist Church of Tippecanoe County": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "mixed",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "h": 9,
+   "k": "church"
+  },
+  "Class of 1950 Lecture Hall (CL50)": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/cl50/"
+  },
+  "State Street Towers": {
+   "f": 5,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Mathematical Sciences Building (MATH)": {
+   "f": 9,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/math/ (10 above-ground levels, 10th stair-only/mech)"
+  },
+  "Hanley Hall": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hnly/"
+  },
+  "Northwest Chiller Plant (NWCP)": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "archives.lib.purdue.edu/agents/corporate_entities/873 (built 2001); form from photo knowledge"
+  },
+  "University Church": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "slate-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "h": 9,
+   "k": "church"
+  },
+  "First Street Towers, West (FSTW)": {
+   "f": 10,
+   "m": "brick+limestone",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "k": "dorm"
+  },
+  "First Street Towers, East (FSTE)": {
+   "f": 10,
+   "m": "brick+limestone",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "k": "dorm"
+  },
+  "Student Health Center (PUSH)": {
+   "f": 5,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/push/"
+  },
+  "Slayter Center for Performing Arts": {
+   "f": 1,
+   "m": "concrete",
+   "r": "mixed",
+   "conf": "low",
+   "src": "street view/photo knowledge (open-air amphitheater with steel canopy, ~15 m)",
+   "h": 13,
+   "note": "open-air stage under a tall canopy; height estimated from photos"
+  },
+  "Schleman Hall (SCHM)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/schm/"
+  },
+  "Smalley Center": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/smly/"
+  },
+  "Riverbend Apartments": {
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Morgan Center for Entrepreneurship (MRGN)": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/mrgn/"
+  },
+  "Grounds Service Building": {
+   "f": 1,
+   "m": "metal",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Bechtel Innovation Design Center (BIDC)": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/bidc/ (basement + 2; tall high-bay ground floor)"
+  },
+  "Crossing At Chauncey Hill": {
+   "f": 5,
+   "m": "siding",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Cary Quadrangle West (CQW)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/cary/ (3 floors + attic)",
+   "k": "dorm",
+   "note": "roof unified across the quad"
+  },
+  "Veterinary Pathology Building": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/vpth/ (basement,1,2,3 + attic)"
+  },
+  "Cary Quadrangle East (CQE)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/cary/ (3 floors + attic)",
+   "k": "dorm",
+   "note": "roof unified across the quad"
+  },
+  "Shealy (Frances M.) Residence Hall": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "slate-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/shly/",
+   "k": "dorm",
+   "note": "roof unified across Windsor"
+  },
+  "Duhme (Ophelia) Residence Hall": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "slate-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/duhm/",
+   "k": "dorm",
+   "note": "roof unified across Windsor"
+  },
+  "Crosswalk Commons": {
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "wbaa.org/general-news/2012-08-06/final-plans-for-crosswalk-commons-approved (three-floor)"
+  },
+  "Von's": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Johnson Hall of Nursing (JNSN)": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/jnsn/ (basement + 2)"
+  },
+  "Life Science Plant and Soils Laboratory": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/lsps/"
+  },
+  "Equine Health Sciences Annex": {
+   "f": 1,
+   "m": "metal",
+   "r": "metal-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Ralph & Bettye Bailey Hall": {
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/baly/ (rooms 2xx + lower level; 15,300 sf)"
+  },
+  "Marc and Sharon Hagle Hall (HAGL)": {
+   "f": 4,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "purdue.edu/newsroom/2022/Q3/purdue-dedicates-new-building-for-bands-orchestras-program"
+  },
+  "Pierce Hall (PRCE)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/prce/"
+  },
+  "Black Cultural Center (BCC)": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "mixed",
+   "conf": "med",
+   "src": "purdue.edu/bcc/facility/index.php (18,500 sf, round+rect forms)"
+  },
+  "Cary Quadrangle Northwest (CQNW)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/cary/ (3 floors + attic)",
+   "k": "dorm",
+   "note": "roof unified across the quad"
+  },
+  "Granite Student Living": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "University Hall (UNIV)": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "slate-gabled",
+   "conf": "high",
+   "src": "purdue.edu/newsroom/purduetoday/2025/Q4 rededication (four-story); roof is actually hipped w/ dormers"
+  },
+  "Cary Quadrangle Northeast (CQNE)": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "red-tile-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/cary/ (3 floors + attic)",
+   "k": "dorm",
+   "note": "roof unified across the quad"
+  },
+  "McCutcheon Hall": {
+   "f": 8,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/mcut/ (two 8-story towers, 2-story center)",
+   "k": "dorm"
+  },
+  "Purdue Fire Department": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "The Arches": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "apartments.com/arches-apartments-west-lafayette-in/7tdzgtx (1986, 4 stories)"
+  },
+  "Hillel": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "indianahistory.org Hillel finding aid (912 State St since 1951); form from photo knowledge"
+  },
+  "Veterinary Medicine Isolation Facility": {
+   "f": 1,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "The Arches II": {
+   "f": 4,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge (assumed same as The Arches)"
+  },
+  "Our Saviour Lutheran Church": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "h": 9,
+   "k": "church"
+  },
+  "Telecommunications Building (TEL)": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/tel/"
+  },
+  "The Church of Jesus Christ of Latter-day Saints": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "h": 9,
+   "k": "church"
+  },
+  "University Lutheran Church": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "h": 9,
+   "k": "church"
+  },
+  "McDonald's": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Veterinary Animal Isolation Building 2": {
+   "f": 1,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Utility Plant Storage Building": {
+   "f": 1,
+   "m": "metal",
+   "r": "metal-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Islamic Societyof Greater Lafayette": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "mixed",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "h": 9,
+   "k": "church"
+  },
+  "Hicks Undergraduate Library (HIKS)": {
+   "f": 1,
+   "h": 4,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/hiks/ (underground; only small entrance foyer above grade, ~4 m)"
+  },
+  "Chapel of the Good Shepherd": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "h": 9,
+   "k": "church"
+  },
+  "Utility Plant Office Facility": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Baptist Student Foundation": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "MRI Modular Facility (MRI1)": {
+   "f": 1,
+   "m": "metal",
+   "r": "flat",
+   "conf": "med",
+   "src": "street view/photo knowledge (modular unit)"
+  },
+  "Chase": {
+   "f": 1,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Marstellar": {
+   "f": 3,
+   "m": "siding",
+   "r": "flat",
+   "conf": "low",
+   "src": "apartments.com 234 Marsteller St listing (2020, 3 stories)"
+  },
+  "Shoemaker Cooperative": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Hull \"All-American\" Marching Band Complex": {
+   "f": 1,
+   "m": "metal",
+   "r": "flat",
+   "conf": "low",
+   "src": "purdue.edu/newsroom 2021 naming release (addition to TREC); form from photo knowledge"
+  },
+  "Phi Kappa Tau": {
+   "f": 3,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Latino Cultural Center": {
+   "f": 2,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Chipotle": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Panda Express": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Circle K": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Latino Cultural Center (LCC)": {
+   "f": 2,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Jimmy John's": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Purdue Graduate Student Center": {
+   "f": 2,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Shreve Hall": {
+   "f": 8,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/shrv/ (two 8-story towers, 2-story center)",
+   "k": "dorm"
+  },
+  "American Railway Building (RAIL)": {
+   "f": 2,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "https://www.purdue.edu/operations/emergency-preparedness/rail/"
+  },
+  "Native American Educational and Cultural Center (NACC)": {
+   "f": 2,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Rolling Bowl": {
+   "f": 1,
+   "m": "siding",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Triple XXX Family Restaurant": {
+   "f": 1,
+   "m": "siding",
+   "r": "flat",
+   "conf": "med",
+   "src": "street view/photo knowledge"
+  },
+  "Asian American and Asian Resource and Cultural Center (AACC)": {
+   "f": 2,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  },
+  "Purdue Lutheran Ministry": {
+   "f": 1,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "street view/photo knowledge",
+   "h": 9,
+   "k": "church"
+  },
+  "Henni's Hair Shop": {
+   "f": 1,
+   "m": "siding",
+   "r": "flat",
+   "conf": "low",
+   "src": "street view/photo knowledge"
+  }
+ },
+ "points": [
+  {
+   "n": "Brunner Veterinary Hospital",
+   "lat": 40.41911,
+   "lon": -86.91306,
+   "f": 2,
+   "m": "brick+glass",
+   "r": "mixed",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)",
+   "note": "Single OSM footprint covers both hospitals; equine wing has pitched metal roofs, small-animal wing mostly flat."
+  },
+  {
+   "n": "Horticulture Greenhouses",
+   "lat": 40.42099,
+   "lon": -86.91414,
+   "f": 1,
+   "h": 6,
+   "m": "glass-metal",
+   "r": "metal-gabled",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)",
+   "note": "Glass ridge-and-furrow greenhouse roofs; current 19.4 m guess is far too tall."
+  },
+  {
+   "n": "McCutcheon Drive Parking Garage",
+   "lat": 40.42684,
+   "lon": -86.92823,
+   "f": 4,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)",
+   "note": "Duplicate/extra polygon of the named \"Parking Garage, McCutcheon Drive\"."
+  },
+  {
+   "n": "Purdue West, Building B",
+   "lat": 40.42479,
+   "lon": -86.9296,
+   "f": 1,
+   "h": 5,
+   "m": "buff-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)"
+  },
+  {
+   "n": "Northwestern Avenue Parking Garage",
+   "lat": 40.42942,
+   "lon": -86.91113,
+   "f": 5,
+   "h": 15.2,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer); OSM height tag 15.2",
+   "note": "Purdue GIS lists 7 levels; OSM height 15.2 m suggests ~5 parking decks."
+  },
+  {
+   "n": "West Lafayette Wastewater Treatment Plant",
+   "lat": 40.41781,
+   "lon": -86.90388,
+   "f": 1,
+   "h": 8,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "med",
+   "src": "Google Maps labels (photo/map knowledge)"
+  },
+  {
+   "n": "Veterinary Pathobiology Research Building",
+   "lat": 40.41967,
+   "lon": -86.91608,
+   "f": 3,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer); Nominatim reverse -> Lynn Hall relation"
+  },
+  {
+   "lat": 40.41874,
+   "lon": -86.91528,
+   "f": 1,
+   "h": 5,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)"
+  },
+  {
+   "n": "Purdue West, Building D",
+   "lat": 40.42529,
+   "lon": -86.92994,
+   "f": 1,
+   "h": 5,
+   "m": "buff-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)"
+  },
+  {
+   "lat": 40.42423,
+   "lon": -86.9075,
+   "f": 2,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "low",
+   "src": "OSM POIs inside footprint; Google Maps labels (photo/map knowledge)",
+   "note": "Off-campus; floors not verified."
+  },
+  {
+   "n": "Delta Zeta",
+   "lat": 40.43401,
+   "lon": -86.92347,
+   "f": 3,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)",
+   "note": "Identity high; floors/roof are typical-Greek-house guesses."
+  },
+  {
+   "n": "Linwood Apartments",
+   "lat": 40.4211,
+   "lon": -86.90545,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "Google Maps labels (photo/map knowledge)"
+  },
+  {
+   "n": "West Lafayette Wastewater Treatment Plant",
+   "lat": 40.41715,
+   "lon": -86.90475,
+   "f": 1,
+   "h": 6,
+   "m": "concrete",
+   "r": "flat",
+   "conf": "med",
+   "src": "Google Maps labels (photo/map knowledge)"
+  },
+  {
+   "n": "Entomology Environmental Laboratory",
+   "lat": 40.42295,
+   "lon": -86.91476,
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)",
+   "note": "GIS says 3 levels (likely incl. basement)."
+  },
+  {
+   "n": "Chauncey Pointe Apartments",
+   "lat": 40.42067,
+   "lon": -86.90865,
+   "f": 4,
+   "m": "siding",
+   "r": "flat",
+   "conf": "low",
+   "src": "Google Maps labels (photo/map knowledge); Nominatim reverse building=apartments 232 Pierce St"
+  },
+  {
+   "n": "Forestry Building",
+   "lat": 40.42277,
+   "lon": -86.91415,
+   "f": 3,
+   "m": "brick+limestone",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)",
+   "note": "GIS 3 levels; roof style from photo knowledge (low)."
+  },
+  {
+   "n": "Purdue West, Building F",
+   "lat": 40.426,
+   "lon": -86.92942,
+   "f": 2,
+   "h": 8,
+   "m": "buff-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)"
+  },
+  {
+   "lat": 40.41712,
+   "lon": -86.90862,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "Google Maps labels (photo/map knowledge)",
+   "note": "Exact complex name not confirmed."
+  },
+  {
+   "n": "University Terrace Apartments",
+   "lat": 40.42222,
+   "lon": -86.90533,
+   "f": 3,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "OSM current name tag via Nominatim reverse"
+  },
+  {
+   "n": "Purdue West, Building C",
+   "lat": 40.42538,
+   "lon": -86.92941,
+   "f": 1,
+   "h": 6,
+   "m": "buff-brick",
+   "r": "flat",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)"
+  },
+  {
+   "n": "Hillenbrand Hall",
+   "lat": 40.427,
+   "lon": -86.92706,
+   "f": 8,
+   "m": "brick+limestone",
+   "r": "mixed",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer); OSM building:levels=8",
+   "note": "GIS lists 10 levels for Hillenbrand (tallest part).",
+   "k": "dorm"
+  },
+  {
+   "lat": 40.43158,
+   "lon": -86.91343,
+   "f": 1,
+   "h": 5,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "med",
+   "src": "OSM addr + POIs"
+  },
+  {
+   "lat": 40.4207,
+   "lon": -86.9124,
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)",
+   "note": "Use not confirmed."
+  },
+  {
+   "lat": 40.42527,
+   "lon": -86.90904,
+   "f": 3,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "Nominatim reverse",
+   "note": "Use/floors not confirmed."
+  },
+  {
+   "lat": 40.42197,
+   "lon": -86.90563,
+   "f": 3,
+   "m": "siding",
+   "r": "flat",
+   "conf": "low",
+   "src": "Google Maps labels (photo/map knowledge)",
+   "note": "Unlabelled apartment-type building between S Salisbury St and S River Rd just north of E Wood St (off campus)."
+  },
+  {
+   "n": "Crestview III Apartments",
+   "lat": 40.41786,
+   "lon": -86.90759,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "Google Maps labels (photo/map knowledge)"
+  },
+  {
+   "n": "Alpha Chi Omega",
+   "lat": 40.43481,
+   "lon": -86.92659,
+   "f": 3,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)"
+  },
+  {
+   "lat": 40.42423,
+   "lon": -86.9082,
+   "f": 4,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "low",
+   "src": "Google Maps labels (photo/map knowledge); Nominatim reverse -> Target",
+   "note": "Your footprint is not in current OSM there; floors unverified."
+  },
+  {
+   "lat": 40.42163,
+   "lon": -86.91341,
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "Google Maps labels (photo/map knowledge)",
+   "note": "Unlabelled Purdue-owned (building=university) structure in the Marsteller St - Sheetz St block south of Wood St; not in Purdue GIS list."
+  },
+  {
+   "lat": 40.42005,
+   "lon": -86.90796,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "Google Maps labels (photo/map knowledge)",
+   "note": "Unlabelled apartment building between S Chauncey Ave and S Salisbury St (between Muinzer Close to Campus and Kylee Kove), off campus."
+  },
+  {
+   "n": "Nichols Apartments",
+   "lat": 40.41803,
+   "lon": -86.90839,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "Google Maps labels (photo/map knowledge)"
+  },
+  {
+   "n": "Morningside Apartments",
+   "lat": 40.41753,
+   "lon": -86.90935,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "Google Maps labels (photo/map knowledge)"
+  },
+  {
+   "n": "Forest Products Building",
+   "lat": 40.42319,
+   "lon": -86.91513,
+   "f": 2,
+   "m": "red-brick",
+   "r": "red-tile-hipped",
+   "conf": "med",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)",
+   "note": "Roof style from photo knowledge (low)."
+  },
+  {
+   "n": "Kappa Kappa Gamma",
+   "lat": 40.42796,
+   "lon": -86.91829,
+   "f": 3,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)"
+  },
+  {
+   "lat": 40.43024,
+   "lon": -86.92606,
+   "f": 1,
+   "h": 7,
+   "m": "metal",
+   "r": "metal-gabled",
+   "conf": "med",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)",
+   "note": "GIS says 2 levels."
+  },
+  {
+   "lat": 40.41886,
+   "lon": -86.90794,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "Google Maps labels (photo/map knowledge)"
+  },
+  {
+   "n": "Chaunbury Apartments",
+   "lat": 40.4193,
+   "lon": -86.90801,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "Google Maps labels (photo/map knowledge)"
+  },
+  {
+   "n": "Alpha Phi",
+   "lat": 40.43419,
+   "lon": -86.92688,
+   "f": 3,
+   "m": "red-brick",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer)"
+  },
+  {
+   "n": "Kylee Kove Apartments",
+   "lat": 40.4196,
+   "lon": -86.90771,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "med",
+   "src": "Google Maps labels (photo/map knowledge)"
+  },
+  {
+   "n": "Hillenbrand Hall",
+   "lat": 40.42646,
+   "lon": -86.9264,
+   "f": 8,
+   "m": "brick+limestone",
+   "r": "mixed",
+   "conf": "high",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer); OSM way 128487952 named Hillenbrand Hall",
+   "note": "Hillenbrand is already named elsewhere; this is an extra wing polygon.",
+   "k": "dorm"
+  },
+  {
+   "lat": 40.41814,
+   "lon": -86.90939,
+   "f": 3,
+   "m": "siding",
+   "r": "shingle-gabled",
+   "conf": "low",
+   "src": "Google Maps labels (photo/map knowledge)",
+   "note": "Possibly part of Nichols Apartments."
+  },
+  {
+   "lat": 40.42864,
+   "lon": -86.91084,
+   "f": 2,
+   "m": "red-brick",
+   "r": "flat",
+   "conf": "low",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer); Nominatim",
+   "note": "Purdue GIS names the 460 Northwestern building \"Old Purdue Exponent Building\" (4 levels); OSM calls the adjacent way University Lutheran Church."
+  },
+  {
+   "n": "Ross-Ade Dining",
+   "lat": 40.43572,
+   "lon": -86.91817,
+   "f": 1,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "med",
+   "src": "https://services1.arcgis.com/mLNdQKiKsj5Z5YMN/arcgis/rest/services/BuildingShapesZip4/FeatureServer (Purdue campus-map building layer); unnamed OSM way 1095763310 (~1,770 m2)"
+  }
+ ],
+ "add": [
+  {
+   "n": "South Hall",
+   "k": "dorm",
+   "f": 8,
+   "m": "brick+glass",
+   "r": "flat",
+   "conf": "high",
+   "src": "Purdue campus-map building layer (BuildingShapesZip4, NUM_LEVELS 8); opened 2026",
+   "ll": [
+    [
+     40.4264295,
+     -86.9267317
+    ],
+    [
+     40.4263696,
+     -86.9266536
+    ],
+    [
+     40.4263696,
+     -86.9266159
+    ],
+    [
+     40.4262666,
+     -86.9266161
+    ],
+    [
+     40.4262667,
+     -86.9266568
+    ],
+    [
+     40.4260551,
+     -86.9266573
+    ],
+    [
+     40.4260549,
+     -86.9265675
+    ],
+    [
+     40.4260826,
+     -86.9265674
+    ],
+    [
+     40.4260825,
+     -86.9264917
+    ],
+    [
+     40.4260548,
+     -86.9264918
+    ],
+    [
+     40.4260547,
+     -86.9264154
+    ],
+    [
+     40.4260419,
+     -86.9264155
+    ],
+    [
+     40.4260419,
+     -86.9263795
+    ],
+    [
+     40.4259202,
+     -86.9263798
+    ],
+    [
+     40.4259197,
+     -86.9260458
+    ],
+    [
+     40.4259069,
+     -86.9260458
+    ],
+    [
+     40.4259069,
+     -86.9260027
+    ],
+    [
+     40.4258442,
+     -86.9260029
+    ],
+    [
+     40.4258442,
+     -86.9260039
+    ],
+    [
+     40.4258438,
+     -86.9260039
+    ],
+    [
+     40.4258438,
+     -86.9260029
+    ],
+    [
+     40.4257339,
+     -86.9260031
+    ],
+    [
+     40.4257346,
+     -86.9265275
+    ],
+    [
+     40.4257474,
+     -86.9265275
+    ],
+    [
+     40.4257475,
+     -86.9265634
+    ],
+    [
+     40.4258564,
+     -86.9265632
+    ],
+    [
+     40.4258564,
+     -86.9265494
+    ],
+    [
+     40.4258692,
+     -86.9265494
+    ],
+    [
+     40.4258692,
+     -86.9265913
+    ],
+    [
+     40.4258555,
+     -86.9265913
+    ],
+    [
+     40.4258555,
+     -86.9266284
+    ],
+    [
+     40.4258693,
+     -86.9266284
+    ],
+    [
+     40.4258694,
+     -86.9267104
+    ],
+    [
+     40.4258639,
+     -86.9267104
+    ],
+    [
+     40.4258639,
+     -86.9267212
+    ],
+    [
+     40.4258694,
+     -86.9267212
+    ],
+    [
+     40.4258696,
+     -86.9268589
+    ],
+    [
+     40.4258641,
+     -86.9268589
+    ],
+    [
+     40.4258641,
+     -86.9268697
+    ],
+    [
+     40.4258696,
+     -86.9268696
+    ],
+    [
+     40.4258696,
+     -86.9268966
+    ],
+    [
+     40.4258557,
+     -86.9268966
+    ],
+    [
+     40.4258558,
+     -86.9269532
+    ],
+    [
+     40.4258697,
+     -86.9269532
+    ],
+    [
+     40.4258699,
+     -86.9270983
+    ],
+    [
+     40.425766,
+     -86.9272347
+    ],
+    [
+     40.4257751,
+     -86.9272465
+    ],
+    [
+     40.4257519,
+     -86.9272771
+    ],
+    [
+     40.4258005,
+     -86.9273405
+    ],
+    [
+     40.4258014,
+     -86.9273393
+    ],
+    [
+     40.4258017,
+     -86.9273397
+    ],
+    [
+     40.4258008,
+     -86.9273409
+    ],
+    [
+     40.4258744,
+     -86.9274368
+    ],
+    [
+     40.4260558,
+     -86.9271986
+    ],
+    [
+     40.4260554,
+     -86.9268836
+    ],
+    [
+     40.4262223,
+     -86.9268832
+    ],
+    [
+     40.4262223,
+     -86.9268778
+    ],
+    [
+     40.4262255,
+     -86.9268736
+    ],
+    [
+     40.42623,
+     -86.9268736
+    ],
+    [
+     40.4262305,
+     -86.9268741
+    ],
+    [
+     40.4262612,
+     -86.9268337
+    ],
+    [
+     40.4262608,
+     -86.9268332
+    ],
+    [
+     40.4262608,
+     -86.9268272
+    ],
+    [
+     40.426264,
+     -86.926823
+    ],
+    [
+     40.4262686,
+     -86.926823
+    ],
+    [
+     40.4262718,
+     -86.9268272
+    ],
+    [
+     40.4262718,
+     -86.9268282
+    ],
+    [
+     40.4262849,
+     -86.9268282
+    ],
+    [
+     40.4262849,
+     -86.9268294
+    ],
+    [
+     40.4262853,
+     -86.9268294
+    ],
+    [
+     40.4262853,
+     -86.9268301
+    ],
+    [
+     40.4263023,
+     -86.9268301
+    ],
+    [
+     40.4263023,
+     -86.9268281
+    ],
+    [
+     40.4263154,
+     -86.9268281
+    ],
+    [
+     40.4263154,
+     -86.9268271
+    ],
+    [
+     40.4263186,
+     -86.9268229
+    ],
+    [
+     40.4263231,
+     -86.9268229
+    ],
+    [
+     40.4263256,
+     -86.926826
+    ],
+    [
+     40.4263349,
+     -86.9268137
+    ],
+    [
+     40.4263521,
+     -86.9268361
+    ],
+    [
+     40.4264181,
+     -86.9267495
+    ],
+    [
+     40.426417,
+     -86.9267481
+    ],
+    [
+     40.4264295,
+     -86.9267317
+    ]
+   ]
+  }
+ ],
+ "areas": [
+  {
+   "n": "South Hall",
+   "t": "grass"
+  }
+ ]
+}

@@ -590,7 +590,6 @@ export function buildDetail(ctx, parent, helpers) {
       mg.computeBoundingSphere();
       const iuv = new Float32Array(list.length * 4);
       list.forEach((it, i) => iuv.set(it.uv, i * 4));
-      mg.setAttribute('iUV', new THREE.InstancedBufferAttribute(iuv, 4));
       const mm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75, metalness: 0 });
       patch(mm, {
         key: 'world-monument-v1', world: true, clouds: true,
@@ -601,6 +600,7 @@ export function buildDetail(ctx, parent, helpers) {
         frag: { map_fragment: { replace: 'vec3 st_ = texture2D(tStone, vWPos.xz * 0.3 + vWPos.y * 0.3).rgb; diffuseColor.rgb = vSign > 0.5 ? texture2D(map, vSUv).rgb : (vWPos.y > 0.9 || vWPos.y < 0.3 ? st_ : vec3(0.12, 0.12, 0.13));' } },
       });
       monuments = new InstanceSet(mg, null, mm, list.length);
+      monuments.setInstanceAttr('iUV', 4, iuv); // follows the distance-culled instance order (else signs show other names)
       for (const it of list) { pv.set(it.x, 0, it.z); q.setFromAxisAngle(Y, it.ry); monuments.add(m4.compose(pv, q, sc), W, it.x, it.z); }
       monuments.finalize(parent, false);
       monCount = list.length;

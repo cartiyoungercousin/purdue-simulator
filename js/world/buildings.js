@@ -20,6 +20,8 @@ const BRICKS = ['#b25b3a', '#a9512f', '#bb6640', '#a04a31', '#c4714a', '#a85640'
 const SIDING = ['#ece8de', '#ddd0b2', '#b5b9b9', '#8d9ca8', '#e3d7a2', '#a9b292', '#f2efe8', '#c9bfae', '#8a4234', '#5f7186'];
 const SHINGLE = ['#3c3c3e', '#4b4541', '#5b5751', '#30333a', '#6b5547', '#4f3b34', '#606368', '#46484c'];
 const TILES = ['#a8553c', '#b5603f', '#9e4b33', '#b8684a', '#a4583f'];
+const BUFF = ['#c9ad85', '#cdb48f', '#bfa27c', '#d4bd98'];   // tan / cream brick
+const SLATE = ['#4a4d52', '#53565b', '#45474b'];
 const FLATROOF = ['#8e8d88', '#a3a29d', '#7a7974', '#b4b2ab', '#6e6d69', '#99938a'];
 const MODERN_RE = /Data Science|Lawson|Wang|Seng-Liang|Flex Lab|Innovation|Bechtel|Convergence|Birck|Bindley|Discovery|Aspire|Hilton|Chaney|Hockmeyer|Krach|Wilmeth|Gateway|Dudley|Lambertus|Herrick|Pao|Niswonger|Neil Armstrong|Drug Discovery|Burton Morgan|Hall for Discovery|Rawls|Agricultural and Biological Eng|Continuum|Hub|Lodge|Rise|Fowler/;
 const STONE_RE = /Stewart Center|Loeb|Memorial|Purdue Memorial Union|Fowler Hall|Krannert Center|Rawls Hall|Hicks|Lilly Hall/;
@@ -584,6 +586,17 @@ function pickStyle(b, seed, area, r) {
   if (k === 'greenhouse' || /Greenhouse/i.test(n)) return S.GREEN;
   if (k === 'industrial') return S.INDUS;
   if (k === 'stadium') return S.CONC;
+  // researched exterior material (data/building_facts.json via tools/apply_facts.mjs); keep in sync with family()
+  if (b.st) {
+    const res = k === 'dorm' || k === 'apt';
+    switch (b.st) {
+      case 'limestone': case 'concrete': return S.STONE;
+      case 'glass-metal': return S.MODERN;
+      case 'siding': return S.SIDING;
+      case 'metal': return S.INDUS;
+      default: return res ? S.RESBRICK : S.BRICK; // red / buff brick, brick+limestone, brick+glass (brick-dominant)
+    }
+  }
   if (k === 'house') return b.m === 'brick' || seed < 0.28 ? S.BRICKHOUSE : S.SIDING;
   if (k === 'garage' || k === 'shed') return seed < 0.2 ? S.BRICKHOUSE : S.SIDING;
   if (k === 'apt') return b.m === 'brick' ? S.RESBRICK : seed < 0.55 ? S.RESBRICK : seed < 0.8 ? S.SIDING : S.MODERN;
@@ -605,6 +618,8 @@ function pickStyle(b, seed, area, r) {
 
 function wallTint(style, b, r) {
   if (b.c && style === S.MODERN) return lin(b.c, 0.06, r);
+  if (b.st === 'buff-brick' && style !== S.MODERN) return lin(BUFF[Math.floor(r() * BUFF.length)], 0.06, r);
+  if (b.st === 'concrete') return lin('#d9d4ca', 0.04, r);
   switch (style) {
     case S.BRICK: case S.RESBRICK: case S.RETAIL: case S.BRICKHOUSE: return lin(BRICKS[Math.floor(r() * BRICKS.length)], 0.1, r);
     case S.STONE: return lin('#ffffff', 0.06, r);
@@ -796,7 +811,11 @@ export async function buildBuildings(ctx, tex, parent, lod) {
 
     // ---- flat roof buildings
     const H = top - base;
-    const tileRoof = detail !== 'low' && (style === S.BRICK || style === S.STONE) && H > 6 && area > 250 && !holes.length && hash2(cz * 1.37, cx * 0.71) < 0.45;
+    // researched roof type wins; otherwise ~45% of older brick/stone academic buildings get the classic red tile roof
+    const rf = b.rf || '';
+    const tileRoof = detail !== 'low' && H > 6 && !holes.length && (rf
+      ? /tile|slate|shingle|metal-gabled/.test(rf) && area > 120
+      : (style === S.BRICK || style === S.STONE) && area > 250 && hash2(cz * 1.37, cx * 0.71) < 0.45);
     const parapet = !tileRoof && (style === S.BRICK || style === S.STONE || style === S.RESBRICK || style === S.RETAIL || style === S.MODERN || style === S.PARKING || style === S.INDUS) && H > 4 && area > 60;
     const roofY = parapet ? top - (style === S.PARKING ? 1.1 : style === S.MODERN ? 0.6 : 0.9) : top;
     const o = { base, H, sw, tint, bayW };
@@ -821,7 +840,8 @@ export async function buildBuildings(ctx, tex, parent, lod) {
       const d = Math.max(2, Math.min(5.5, hw * 0.7));
       const rise = d * 0.42;
       const to = { base, H, sw: encSW(S.TRIM, seed), tint: TRIM_TINT, bayW: 0 };
-      const tc = lin(TILES[Math.floor(r() * TILES.length)], 0.08, r);
+      const pal = /slate/.test(rf) ? SLATE : /shingle/.test(rf) ? SHINGLE : /metal/.test(rf) ? ['#6d7379'] : TILES;
+      const tc = lin(pal[Math.floor(r() * pal.length)], 0.08, r);
       const y0 = top + 0.1, y1 = y0 + rise;
       const inners = [];
       for (const rg of rings) {

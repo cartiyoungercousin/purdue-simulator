@@ -21,7 +21,10 @@ export class InstanceSet {
     this.xs = new Float32Array(cap); this.zs = new Float32Array(cap);
     this.mats = new Float32Array(cap * 16); this.cols = new Float32Array(cap * 3);
     this.cap = cap;
+    this.attrs = [];
   }
+  /** extra per-instance attribute (src indexed like add() order); reordered along with the visible subset */
+  setInstanceAttr(name, size, src) { this.attrs.push({ name, size, src, dst: null }); }
   add(m4, color, x, z) {
     if (this.n >= this.cap) return;
     const i = this.n++;
@@ -44,6 +47,11 @@ export class InstanceSet {
     this.hi = this.n ? mk(this.hiGeo) : null;
     this.lo = this.n && this.loGeo ? mk(this.loGeo) : null;
     if (this.hi) this.hi.castShadow = castHi;
+    if (this.hi) for (const a of this.attrs) {
+      a.dst = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, this.n) * a.size), a.size);
+      a.dst.setUsage(THREE.DynamicDrawUsage);
+      this.hiGeo.setAttribute(a.name, a.dst);
+    }
   }
   update(px, pz, hiD, loD) {
     if (!this.hi) return;
@@ -58,6 +66,7 @@ export class InstanceSet {
       if (d2 < hi2) {
         for (let k = 0; k < 16; k++) hm[nh * 16 + k] = M[i * 16 + k];
         hc[nh * 3] = C[i * 3]; hc[nh * 3 + 1] = C[i * 3 + 1]; hc[nh * 3 + 2] = C[i * 3 + 2];
+        for (const a of this.attrs) for (let k = 0; k < a.size; k++) a.dst.array[nh * a.size + k] = a.src[i * a.size + k];
         nh++;
       } else if (lm && d2 < lo2) {
         for (let k = 0; k < 16; k++) lm[nl * 16 + k] = M[i * 16 + k];
@@ -67,6 +76,7 @@ export class InstanceSet {
     }
     this.hi.count = nh;
     this.hi.instanceMatrix.needsUpdate = true; this.hi.instanceColor.needsUpdate = true;
+    for (const a of this.attrs) a.dst.needsUpdate = true;
     if (this.lo) { this.lo.count = nl; this.lo.instanceMatrix.needsUpdate = true; this.lo.instanceColor.needsUpdate = true; }
   }
 }
