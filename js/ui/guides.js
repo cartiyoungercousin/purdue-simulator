@@ -24,7 +24,7 @@ function chips(items, { sep = true } = {}) {
 
 // ------------------------------------------------------------------------ controls card
 const CARD_KEYS = [
-  ['WASD', 'Move'], ['SHIFT', 'Sprint'], ['SPACE', 'Jump'], ['MOUSE', 'Look'], ['1–5', 'Gadgets'], ['E', 'Interact'],
+  ['WASD', 'Move'], ['SHIFT', 'Sprint'], ['SPACE', 'Jump'], ['MOUSE', 'Look'], ['1–7', 'Gadgets'], ['E', 'Interact'],
   ['M', 'Map'], ['J', 'Travel'], ['O', 'Weather & time'], ['R', 'Spawn'], ['V', 'Camera'], ['P', 'Photo'], ['ESC', 'Menu'],
 ];
 const CARD_TOUCH = [['LEFT', 'Move'], ['RIGHT', 'Look'], ['2× TAP', 'Jump / thrust'], ['☰', 'Menu']];
@@ -71,8 +71,10 @@ const HINTS = {
   gliderGround: [['SPACE', 'Updraft launch · then glide']],
   gliding: [[['A', 'D'], 'Bank'], ['W', 'Dive'], ['S', 'Flare'], ['SPACE', 'Release']],
   drive: [[['W', 'S'], 'Throttle / brake'], [['A', 'D'], 'Steer'], ['G', 'Whistle'], ['B', 'Bell'], ['C', 'Camera'], ['E', 'Get out']],
-  board: [['W', 'Push'], [['A', 'D'], 'Carve'], ['S', 'Brake'], ['SPACE', 'Ollie']],
-  plane: [['MOUSE', 'Aim'], [['W', 'S'], 'Throttle'], [['A', 'D'], 'Bank'], ['SHIFT', 'Boost'], ['SPACE', 'Brakes'], ['E', 'Exit'], ['3', 'Bail out']],
+  board: [['W', 'Push'], [['A', 'D'], 'Carve'], ['S', 'Brake'], ['SHIFT', 'Bomb it'], ['SPACE', 'Ollie']],
+  bike: [['W', 'Pedal'], [['A', 'D'], 'Steer'], ['S', 'Brake'], ['SHIFT', 'Sprint'], ['SPACE', 'Hop'], ['B', 'Bell']],
+  scooter: [['W', 'Kick · throttle'], [['A', 'D'], 'Steer'], ['S', 'Brake'], ['SHIFT', 'Tuck'], ['SPACE', 'Hop'], ['B', 'Beep']],
+  plane: [['MOUSE', 'Aim'], [['W', 'S'], 'Throttle'], [['A', 'D'], 'Bank'], ['SHIFT', 'Turbo'], ['SPACE', 'Brakes'], ['E', 'Exit'], ['3', 'Bail out']],
   photo: [['WASD', 'Fly'], [['SPACE', 'Q'], 'Up / down'], ['SCROLL', 'Zoom'], ['ENTER', 'Save photo'], ['P', 'Exit']],
 };
 
@@ -93,6 +95,8 @@ export function createHintStrip() {
       case 'jetpack': return 'jetpack';
       case 'glider': return (st.gliding || (st.flying && !st.grounded)) ? 'gliding' : 'gliderGround';
       case 'board': return 'board';
+      case 'bike': return 'bike';
+      case 'scooter': return 'scooter';
       case 'drive': return 'drive';
       case 'plane': return 'plane';
       default: return st.intro ? 'walk' : null;
@@ -149,6 +153,6 @@ export function createHintStrip() {
 // ------------------------------------------------------------------------ landing key strip
 export function landingKeyStrip() {
   const touch = isCoarsePointer();
-  const items = touch ? TOUCH_LINE : [['WASD', 'move'], ['MOUSE', 'look'], ['1–5', 'gadgets'], ['M', 'map'], ['J', 'travel'], ['O', 'weather'], ['H', 'all controls']];
+  const items = touch ? TOUCH_LINE : [['WASD', 'move'], ['MOUSE', 'look'], ['1–7', 'gadgets'], ['M', 'map'], ['J', 'travel'], ['O', 'weather'], ['H', 'all controls']];
   return h('div', { class: 'pu-keystrip', 'aria-label': 'Key controls' }, chips(items));
 }

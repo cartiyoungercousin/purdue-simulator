@@ -67,6 +67,8 @@ function buildMask(data, footprints) {
     const w = Math.min(r.w || 3, r.t === 'footway' && r.fw === 'crossing' ? 4 : 24);
     for (let i = 0; i < r.p.length / 2 - 1; i++) clearSeg(r.p[2 * i], r.p[2 * i + 1], r.p[2 * i + 2], r.p[2 * i + 3], w / 2 + 0.5);
   }
+  // landmark plazas the landmark modules pave themselves (no lawn under them in the area data)
+  for (const [k, R] of [['engineeringFountain', 15.6], ['loebFountain', 15]]) { const l = data.landmarks?.[k]; if (l) clearSeg(l.x, l.z, l.x, l.z, R); }
   for (const rl of data.rails || []) for (let i = 0; i < rl.length / 2 - 1; i++) clearSeg(rl[2 * i], rl[2 * i + 1], rl[2 * i + 2], rl[2 * i + 3], 2.2);
   // ---- worn channel (G): desire lines where people cut lawn corners between paths + bare patches under trees
   const wn = new Uint8Array(N * N);

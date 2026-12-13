@@ -44,6 +44,31 @@ function motionPTex() {
   TEX.set('P', t); return t;
 }
 
+// prop blur: three smeared blade sweeps (dark, fading behind each blade) + the yellow tips blurred into a ring
+function discTex() {
+  if (TEX.has('disc')) return TEX.get('disc');
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d');
+  if (g) {
+    const img = g.createImageData(N, N), d = img.data;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const dx = (x + 0.5) / N * 2 - 1, dy = (y + 0.5) / N * 2 - 1, r = Math.hypot(dx, dy), i = (y * N + x) * 4;
+      if (r > 1) { d[i + 3] = 0; continue; }
+      const a = Math.atan2(dy, dx), ph = ((a / (Math.PI * 2 / 3)) % 1 + 1) % 1;   // 0..1 between blades
+      const sweep = Math.pow(1 - ph, 3);                                           // dense at the blade, fading behind
+      const hub = Math.min(1, Math.max(0, (r - 0.18) / 0.1));
+      const tip = Math.exp(-Math.pow((r - 0.93) / 0.045, 2));
+      let al = hub * (0.25 + 0.75 * sweep) * (0.55 + 0.45 * r) * (r > 0.985 ? 0.4 : 1);
+      let R = 26, G = 26, B = 28;
+      if (tip > 0.05) { const k = tip * (0.6 + 0.4 * sweep); R = R + (232 - R) * k; G = G + (195 - G) * k; B = B + (58 - B) * k; al = Math.max(al, k * 0.9); }
+      d[i] = R; d[i + 1] = G; d[i + 2] = B; d[i + 3] = Math.round(Math.min(1, al) * 255);
+    }
+    g.putImageData(img, 0, 0);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  TEX.set('disc', t); return t;
+}
+
 const SCHEMES = {
   purdue: { body: '#f4f3ef', stripeA: '#111111', stripeB: '#c8a95a', spinner: '#c8a95a' },
   white: { body: '#f2f2f0', stripeA: '#2b4f8a', stripeB: '#9aa7b8', spinner: '#e8e8e8' },
@@ -217,8 +242,10 @@ export function createPlaneModel(o = {}) {
   add(G.get('spinner'), M.spinner, true, prop);
   const blades = add(G.get('blades'), M.prop, true, prop);
   const btips = add(G.get('propTips'), M.propTip, false, prop);
+  // (no map until setProp runs: airport.js bakes parked planes and skips the invisible, map-less disc)
   const discMat = new THREE.MeshBasicMaterial({ color: '#202022', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
   const disc = new THREE.Mesh(G.get('disc'), discMat); disc.position.z = -0.02; prop.add(disc);
+  disc.renderOrder = 3; disc.rotation.order = 'XYZ';
   // pilot
   const pilot = new THREE.Group(); body.add(pilot);
   add(G.get('pilotBody'), M.pilot, false, pilot); add(G.get('pilotHead'), M.skin, false, pilot); add(G.get('headset'), M.dark, false, pilot);
@@ -230,12 +257,17 @@ export function createPlaneModel(o = {}) {
   const pl = {
     group, body, gear, prop, pilot,
     dims: { length: 7.9, span: 11.7, height: 2.7, gearY: GEAR_Y, noseZ: -4.2, tailZ: 3.95, wingZ: -0.5 },
-    setProp(rpm01, dt) {
-      ang += dt * (8 + rpm01 * 140);
+    // rpm01 0..1 (+ boost 0..1: faster, denser blur with a bright tip ring). The disc's streak texture turns at an
+    // aliased "camera shutter" rate so the blur visibly speeds up instead of freezing.
+    setProp(rpm01, dt, boost = 0) {
+      if (!discMat.map) { discMat.map = discTex(); discMat.needsUpdate = true; }
+      ang += dt * (8 + rpm01 * 140 * (1 + 0.35 * boost));
       prop.rotation.z = ang;
       const fast = rpm01 > 0.25;
       blades.visible = !fast || rpm01 < 0.35; btips.visible = blades.visible;
-      discMat.opacity = fast ? 0.12 + 0.12 * rpm01 : 0;
+      discMat.opacity = fast ? Math.min(0.62, 0.16 + 0.2 * rpm01 + 0.26 * boost) : 0;
+      disc.rotation.z = -ang * 0.994 + ang * 0.006 * (1 + 2.5 * boost); // net slow drift relative to the hub
+      discMat.color.setScalar(1 + 0.6 * boost);
     },
     update(dt, t) {
       strobe.material.opacity = (t % 1.2) < 0.06 ? 1 : 0;

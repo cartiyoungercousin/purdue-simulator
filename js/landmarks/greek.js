@@ -42,7 +42,8 @@ const CHAPTER = { // [primary, secondary] chapter colours (approximate)
 const BANNERS = ['BOILER UP!', 'WELCOME HOME', 'BID DAY', 'HOMECOMING', 'BEAT IU', 'HAMMER DOWN'];
 const BRICKS = [[1, 1, 1], [1.12, 0.9, 0.76], [0.86, 0.76, 0.72], [1.05, 0.96, 0.9], [1.18, 0.98, 0.84]];
 const ROOFS = [[1.4, 1.43, 1.48], [1.6, 1.4, 1.18], [1.15, 1.2, 1.26], [1.5, 1.5, 1.5], [1.7, 1.2, 0.92]]; // multipliers on the slate texture
-const SHUTTERS = [lin('#1d2a22'), lin('#141414'), lin('#23324a'), lin('#3a2a22'), lin('#2c3d2c')];
+// painted shutters: dark green, black-green, charcoal, navy, deep oxblood (semi-gloss paint, never pure black)
+const SHUTTERS = [lin('#2f4a38'), lin('#283830'), lin('#3d4245'), lin('#2c3a56'), lin('#53302a')];
 const DOORS = [lin('#2a1810'), lin('#6e1a1a'), lin('#1b2b1e'), lin('#141414'), lin('#1e2a44')];
 const TRIM_W = lin('#f1eee6'), LIME = lin('#e2dccb'), STONE = lin('#d6d0c2'), CONC = lin('#c9c4b9'), TIMBER = lin('#3a2a1e'),
   STUCCO = lin('#e9e0c8'), HEDGE = lin('#2f4a24'), HEDGE2 = lin('#3a5a2a'), SAND = lin('#d9c69a'), DARK = lin('#222426'),
@@ -117,6 +118,12 @@ function quadUV(A, F, cx, cy, cz, w, h, r, col) {
   const n = N3(F, 0, 0, 1);
   tri(A, p[0], p[1], p[2], n, [r[0], r[1]], [r[2], r[1]], [r[2], r[3]], col); tri(A, p[0], p[2], p[3], n, [r[0], r[1]], [r[2], r[3]], [r[0], r[3]], col);
 }
+// same, with the texture lying on its side (shutter cells): u runs up the quad, v across; mirror flips left/right
+function quadUVrot(A, F, cx, cy, cz, w, h, r, col, mirror = false) {
+  const p = [W3(F, cx - w / 2, cy - h / 2, cz), W3(F, cx + w / 2, cy - h / 2, cz), W3(F, cx + w / 2, cy + h / 2, cz), W3(F, cx - w / 2, cy + h / 2, cz)];
+  const n = N3(F, 0, 0, 1), vl = mirror ? r[1] : r[3], vr = mirror ? r[3] : r[1];
+  tri(A, p[0], p[1], p[2], n, [r[0], vl], [r[0], vr], [r[2], vr], col); tri(A, p[0], p[2], p[3], n, [r[0], vl], [r[2], vr], [r[2], vl], col);
+}
 // import a (non-indexed) three geometry into the frame with scale + rotation about local y
 function geoF(A, F, g, lx, ly, lz, col, sx = 1, sy = 1, sz = 1, ry = 0, uvPin = null) {
   const P = g.attributes.position.array, Nn = g.attributes.normal.array, Uv = g.attributes.uv.array;
@@ -170,34 +177,138 @@ function insetOK(P, I) {
 
 // ------------------------------------------------------------------ textures
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+// window atlas 2048 x 1024 (emissive at half resolution, same layout):
+//   y    0..512  8 double-hung 6-over-6 sash cells 256 x 512: variants 0..3 lit (x 0..1024), 0..3 dark (x 1024..2048)
+//                variants: 0 blind part-way down, 1 curtains, 2 open view of the room (lamp, poster), 3 blinds closed
+//   y  512..896  4 Tudor leaded casement cells 256 x 384 (stone mullion + transom): 2 variants lit, 2 dark
+//   y  512..640  x 1024.. transom lights 256 x 128 (lit, dark), x 1536 a lamp-glow cell 128 x 128
+// Glass reads as glass: a room tone behind it, window treatments, sky / tree reflections and a sheen on top,
+// white sash frames with a meeting rail and a heavier bottom rail. Lit cells glow through the treatments.
+const WA_W = 2048, WA_H = 1024;
+const waRect = (x, y, w, h, m = 2) => [(x + m) / WA_W, 1 - (y + h - m) / WA_H, (x + w - m) / WA_W, 1 - (y + m) / WA_H];
+const sashUV = (v, lit) => waRect(((lit ? 0 : 4) + (v & 3)) * 256, 0, 256, 512);
+const caseUV = (v, lit) => waRect(((lit ? 0 : 2) + (v & 1)) * 256, 512, 256, 384);
+const TRANSOM = { lit: waRect(1024, 512, 256, 128), dim: waRect(1280, 512, 256, 128) };
+const GLOWR = waRect(1536, 512, 128, 128, 16);
+const GLOW = [(1536 + 64) / WA_W, 1 - (512 + 64) / WA_H]; // uv pin: lamps and string-light bulbs glow with the windows
 function windowAtlas() {
-  const S = 512, c = canvas(S, S), g = c.getContext('2d'), e = canvas(S, S), eg = e.getContext('2d'); const r = rng(77);
-  g.fillStyle = '#ece8de'; g.fillRect(0, 0, S, S); eg.fillStyle = '#000'; eg.fillRect(0, 0, S, S);
-  const pane = (x, y, w, h, lit) => {
-    const gr = g.createLinearGradient(x, y, x + w * 0.4, y + h); gr.addColorStop(0, '#9ab0c0'); gr.addColorStop(0.5, '#4f6576'); gr.addColorStop(1, '#27323c');
-    g.fillStyle = gr; g.fillRect(x, y, w, h);
-    if (lit) { const k = 0.75 + r() * 0.25; eg.fillStyle = `rgb(${255 * k | 0},${205 * k | 0},${140 * k | 0})`; eg.fillRect(x, y, w, h); }
+  const W = WA_W, H = WA_H, c = canvas(W, H), g = c.getContext('2d'), e = canvas(W / 2, H / 2), eg = e.getContext('2d');
+  eg.scale(0.5, 0.5);
+  g.fillStyle = '#e9e5dc'; g.fillRect(0, 0, W, H); eg.fillStyle = '#000'; eg.fillRect(0, 0, W, H);
+  const FABRIC = ['#e6dcc6', '#7a2b2b', '#2f3e5c', '#c4ad84', '#56643f', '#efeae0', '#8a6d9e', '#b8c4cf'];
+  const POSTER = ['#c8a24a', '#9b1b30', '#2b5fae', '#3d6b3a', '#d9d2c0', '#5d2a8a'];
+  const lg = (x0, y0, x1, y1, stops) => { const gr = g.createLinearGradient(x0, y0, x1, y1); for (const [t, col] of stops) gr.addColorStop(t, col); return gr; };
+  const blob = (ctx2, x, y, rr, col) => { const gr = ctx2.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); ctx2.fillStyle = gr; ctx2.fillRect(x - rr, y - rr, 2 * rr, 2 * rr); };
+  // blinds: cream slats with shadow lines; in the emissive map they diffuse the room light
+  const blinds = (x, y, w, h, lit, k) => {
+    for (let yy = y; yy < y + h - 5; yy += 7) { g.fillStyle = '#ddd5c5'; g.fillRect(x, yy, w, 5); g.fillStyle = '#a39887'; g.fillRect(x, yy + 5, w, 2); }
+    g.fillStyle = '#cfc6b4'; g.fillRect(x, y + h - 6, w, 6); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, y + h, w, 3);
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x + w * 0.5 - 1, y, 2, h); // lift cord
+    if (lit) for (let yy = y; yy < y + h - 5; yy += 7) { eg.fillStyle = `rgba(255,214,160,${0.78 * k})`; eg.fillRect(x, yy, w, 5); eg.fillStyle = `rgba(150,105,60,${0.8 * k})`; eg.fillRect(x, yy + 5, w, 2); }
   };
-  for (const [qx, lit] of [[0, true], [256, false]]) {
-    // top half: 6-over-6 sash, white muntins
-    const f = 12, m = 5, pw = (256 - 2 * f - 2 * m) / 3, ph = (256 - 2 * f - 3 * m - 6) / 4;
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) pane(qx + f + i * (pw + m), f + j * (ph + m) + (j > 1 ? 6 : 0), pw, ph, lit);
-    if (lit) { eg.fillStyle = 'rgba(0,0,0,0.45)'; eg.fillRect(qx + f, f, 256 - 2 * f, 30); g.fillStyle = 'rgba(230,220,195,0.6)'; g.fillRect(qx + f, f, 256 - 2 * f, 30); }
-    // bottom half: leaded casement pair (stone mullion)
-    g.fillStyle = '#cfc6b0'; g.fillRect(qx, 256, 256, 256);
-    for (const x0 of [qx + 10, qx + 134]) {
-      pane(x0, 266, 112, 236, lit);
-      g.strokeStyle = 'rgba(25,25,25,0.8)'; g.lineWidth = 1.5; g.save(); g.beginPath(); g.rect(x0, 266, 112, 236); g.clip();
-      for (let k = -236; k < 112 + 236; k += 18) { g.beginPath(); g.moveTo(x0 + k, 266); g.lineTo(x0 + k + 140, 502); g.moveTo(x0 + k, 266); g.lineTo(x0 + k - 140, 502); g.stroke(); }
-      g.restore();
+  const drape = (x, y, w, h, col, lit, k) => {
+    const cc = new THREE.Color(col), dk = '#' + cc.clone().multiplyScalar(0.55).getHexString(), lt = '#' + cc.clone().lerp(new THREE.Color('#ffffff'), 0.18).getHexString();
+    const folds = Math.max(2, Math.round(w / 14)); const st = [];
+    for (let i = 0; i <= folds * 2; i++) st.push([i / (folds * 2), i % 2 ? lt : dk]);
+    g.fillStyle = lg(x, 0, x + w, 0, st); g.fillRect(x, y, w, h);
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, y, w, 5);
+    if (lit) { const tr = cc.r + cc.g + cc.b > 1.9 ? 0.55 : 0.18; eg.fillStyle = `rgba(255,190,120,${tr * k})`; eg.fillRect(x, y, w, h); }
+  };
+  // room tone + treatment for one glazed opening (x,y,w,h); returns nothing, draws into both maps
+  const interior = (x, y, w, h, v, lit, r) => {
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); eg.save(); eg.beginPath(); eg.rect(x, y, w, h); eg.clip();
+    const k = 0.75 + r() * 0.25;
+    g.fillStyle = lg(0, y, 0, y + h, [[0, '#2c2723'], [0.5, v === 2 ? '#5a4e42' : '#463d35'], [0.8, '#352e29'], [1, '#221e1b']]); g.fillRect(x, y, w, h);
+    if (lit) { // warm room light from a ceiling fixture
+      eg.fillStyle = `rgb(${120 * k | 0},${78 * k | 0},${40 * k | 0})`; eg.fillRect(x, y, w, h);
+      blob(eg, x + w * (0.3 + r() * 0.4), y + h * 0.12, h * 0.75, `rgba(255,${200 + 30 * r() | 0},140,${0.85 * k})`);
     }
+    if (v === 2) { // open: back wall with a poster, a dresser / desk line, a table lamp
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, y + h * 0.68, w, h * 0.32);
+      g.fillStyle = '#3a2c22'; g.fillRect(x, y + h * 0.7, w, 6);
+      const pw = w * (0.3 + r() * 0.15), px = x + w * (0.1 + r() * 0.4), py = y + h * (0.2 + r() * 0.1), ph = pw * 1.3;
+      g.fillStyle = '#1f1a16'; g.fillRect(px, py, pw, ph); g.fillStyle = POSTER[(r() * POSTER.length) | 0]; g.fillRect(px + 4, py + 4, pw - 8, ph - 8);
+      g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(px + 8, py + ph * 0.35, pw - 16, 5);
+      const lx = x + w * (r() < 0.5 ? 0.22 : 0.74), ly = y + h * 0.56;
+      g.fillStyle = '#2a2420'; g.fillRect(lx - 2, ly, 4, h * 0.14);
+      g.fillStyle = lit ? '#f4e3c0' : '#b9ad96'; g.beginPath(); g.moveTo(lx - 16, ly + 4); g.lineTo(lx + 16, ly + 4); g.lineTo(lx + 10, ly - 22); g.lineTo(lx - 10, ly - 22); g.fill();
+      if (lit) { blob(eg, lx, ly - 8, 70, 'rgba(255,215,150,0.95)'); eg.fillStyle = '#ffe9c2'; eg.beginPath(); eg.moveTo(lx - 16, ly + 4); eg.lineTo(lx + 16, ly + 4); eg.lineTo(lx + 10, ly - 22); eg.lineTo(lx - 10, ly - 22); eg.fill(); }
+    } else { // furniture silhouettes low in the room
+      g.fillStyle = 'rgba(15,12,10,0.45)'; g.fillRect(x + w * r() * 0.4, y + h * 0.72, w * (0.3 + r() * 0.3), h * 0.28);
+    }
+    if (v === 0) blinds(x, y, w, h * (0.18 + r() * 0.3), lit, k);
+    else if (v === 3) blinds(x, y, w, h * (0.8 + r() * 0.2), lit, k);
+    else if (v === 1) {
+      const col = FABRIC[(r() * FABRIC.length) | 0], dw = w * (0.2 + r() * 0.1);
+      if (r() < 0.5) { g.fillStyle = 'rgba(240,236,226,0.35)'; g.fillRect(x, y, w, h); if (lit) { eg.fillStyle = `rgba(255,215,160,${0.45 * k})`; eg.fillRect(x, y, w, h); } } // sheers
+      drape(x, y, dw, h, col, lit, k); drape(x + w - dw, y, dw, h, col, lit, k);
+    }
+    g.restore(); eg.restore();
+  };
+  // sky / tree reflection and sheen over a glazed area (diffuse only)
+  const reflect = (x, y, w, h, r) => {
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    g.fillStyle = lg(0, y, 0, y + h, [[0, 'rgba(206,220,232,0.5)'], [0.35, 'rgba(170,188,204,0.22)'], [0.62, 'rgba(120,135,150,0.06)'], [1, 'rgba(0,0,0,0)']]); g.fillRect(x, y, w, h);
+    for (let i = 0; i < 5; i++) blob(g, x + r() * w, y + h * (0.25 + r() * 0.35), w * (0.25 + r() * 0.3), `rgba(38,52,36,${0.16 + r() * 0.12})`);
+    const s0 = x + w * (0.1 + r() * 0.5);
+    g.fillStyle = 'rgba(255,255,255,0.07)'; g.beginPath(); g.moveTo(s0, y); g.lineTo(s0 + w * 0.35, y); g.lineTo(s0 - w * 0.25, y + h); g.lineTo(s0 - w * 0.6, y + h); g.fill();
+    g.restore();
+  };
+  // white painted wood: both maps (emissive black)
+  const wood = (x, y, w, h, col = '#f0ede6') => { g.fillStyle = col; g.fillRect(x, y, w, h); eg.fillStyle = '#000'; eg.fillRect(x, y, w, h); };
+  const inShadow = (x, y, w, h) => { g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(x, y, w, 4); g.fillRect(x, y, 3, h); };
+  // ---- double-hung sash cells
+  const R = rng(77);
+  for (let lit = 0; lit < 2; lit++) for (let v = 0; v < 4; v++) {
+    const x0 = ((lit ? 0 : 4) + v) * 256, y0 = 0, cw = 256, ch = 512, r = rng(101 + v * 7 + lit * 3);
+    const st = 14, head = 15, bot = 28, mr = 11;
+    const gx = x0 + st, gw = cw - 2 * st, gy = y0 + head, gh = ch - head - bot, mid = gy + gh * 0.5;
+    interior(gx, gy, gw, gh, v, !!lit, r);
+    reflect(gx, gy, gw, gh, r);
+    // frame: stiles, head, heavier bottom rail, meeting rail (upper sash bottom rail over the lower sash top rail)
+    wood(x0, y0, st, ch); wood(x0 + cw - st, y0, st, ch); wood(x0, y0, cw, head); wood(x0, y0 + ch - bot, cw, bot);
+    wood(gx, mid - mr, gw, mr + 2); wood(gx, mid + 1, gw, mr, '#e8e4db');
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(gx, mid + 1, gw, 1.5); g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(gx, mid + mr + 1, gw, 3);
+    g.fillStyle = '#b89a5a'; g.fillRect(x0 + cw / 2 - 9, mid - 4, 18, 5); // sash lock
+    g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x0, y0 + ch - bot, cw, 3); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x0, y0 + ch - 6, cw, 2);
+    // muntins 6 over 6
+    for (const [s0, s1] of [[gy, mid - mr], [mid + mr + 1, gy + gh]]) {
+      inShadow(gx, s0, gw, s1 - s0);
+      for (const f of [1 / 3, 2 / 3]) { wood(gx + gw * f - 2.5, s0, 5, s1 - s0); g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(gx + gw * f + 2.5, s0, 1.5, s1 - s0); }
+      const my = (s0 + s1) / 2; wood(gx, my - 2.5, gw, 5); g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(gx, my + 2.5, gw, 1.5);
+    }
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x0, y0, cw, 2); g.fillRect(x0, y0, 2, ch); g.fillRect(x0 + cw - 2, y0, 2, ch);
+    void R;
   }
-  const t = (cv, srgb) => { const x = new THREE.CanvasTexture(cv); if (srgb) x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 4; return x; };
-  return { map: t(c, true), emi: t(e, true) };
+  // ---- Tudor leaded casements: stone mullion + transom, iron-framed leaves with diamond quarries
+  for (let lit = 0; lit < 2; lit++) for (let v = 0; v < 2; v++) {
+    const x0 = ((lit ? 0 : 2) + v) * 256, y0 = 512, cw = 256, ch = 384, r = rng(211 + v * 5 + lit * 3);
+    const stone = '#cfc6b0', f = 8, mw = 20, ty = y0 + ch * 0.27;
+    wood(x0, y0, cw, ch, stone);
+    for (const [lx, lw] of [[x0 + f, (cw - 2 * f - mw) / 2], [x0 + cw / 2 + mw / 2, (cw - 2 * f - mw) / 2]]) {
+      for (const [ly, lh] of [[y0 + f, ty - y0 - f - 7], [ty + 7, y0 + ch - f - ty - 7]]) {
+        interior(lx, ly, lw, lh, v === 0 ? 1 : (lh > 150 ? 2 : 0), !!lit, r); reflect(lx, ly, lw, lh, r);
+        g.save(); g.beginPath(); g.rect(lx, ly, lw, lh); g.clip(); g.strokeStyle = 'rgba(30,30,28,0.85)'; g.lineWidth = 1.6;
+        for (let k = -lh; k < lw + lh; k += 17) { g.beginPath(); g.moveTo(lx + k, ly); g.lineTo(lx + k + lh * 0.62, ly + lh); g.moveTo(lx + k, ly); g.lineTo(lx + k - lh * 0.62, ly + lh); g.stroke(); }
+        g.restore();
+        g.strokeStyle = '#2a2a28'; g.lineWidth = 3; g.strokeRect(lx + 1.5, ly + 1.5, lw - 3, lh - 3); inShadow(lx + 3, ly + 3, lw - 6, lh - 6);
+      }
+    }
+    g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(x0 + cw / 2 - mw / 2, y0, 3, ch); g.fillRect(x0, ty + 5, cw, 3);
+  }
+  // ---- transom lights over the front doors
+  for (let lit = 0; lit < 2; lit++) {
+    const x0 = 1024 + (lit ? 0 : 256), y0 = 512, cw = 256, ch = 128, r = rng(301 + lit), f = 10;
+    interior(x0 + f, y0 + f, cw - 2 * f, ch - 2 * f, 2, !!lit, r); reflect(x0 + f, y0 + f, cw - 2 * f, ch - 2 * f, r);
+    wood(x0, y0, cw, f); wood(x0, y0 + ch - f, cw, f); wood(x0, y0, f, ch); wood(x0 + cw - f, y0, f, ch);
+    for (let k = 1; k < 5; k++) wood(x0 + f + (cw - 2 * f) * k / 5 - 2, y0 + f, 4, ch - 2 * f);
+    inShadow(x0 + f, y0 + f, cw - 2 * f, ch - 2 * f);
+  }
+  // ---- lamp glow cell (porch lanterns, string-light bulbs)
+  g.fillStyle = '#fff1d6'; g.fillRect(1536, 512, 128, 128); eg.fillStyle = '#ffd8a0'; eg.fillRect(1536, 512, 128, 128);
+  const t = (cv) => { const x = new THREE.CanvasTexture(cv); x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 8; return x; };
+  return { map: t(c), emi: t(e) };
 }
-const GLOW = [0.25, 0.69]; // uv inside a lit sash pane: lamps and string-light bulbs glow with the windows
-const GLOWR = [0.21, 0.66, 0.29, 0.72];
-const WUV = { sashLit: [0.005, 0.505, 0.495, 0.995], sashDim: [0.505, 0.505, 0.995, 0.995], caseLit: [0.005, 0.005, 0.495, 0.495], caseDim: [0.505, 0.005, 0.995, 0.495] };
 
 // decal atlas 2048 x 1024: letters in 8 x 6 cells of 256 x 128 (2:1), banners 8 x 2 cells of 256 x 64 below,
 // flags 16 x 2 cells of 128 x 64 at the bottom
@@ -206,6 +317,8 @@ const rectUV = (x, y, w, h) => [(x + 1) / AW, 1 - (y + h - 1) / AH, (x + w - 1) 
 const letterUV = (i) => rectUV((i % 8) * 256, ((i / 8) | 0) * 128, 256, 128);
 const bannerUV = (k) => rectUV((k % 8) * 256, 768 + ((k / 8) | 0) * 64, 256, 64);
 const flagUV = (k) => rectUV((k % 16) * 128, 896 + ((k / 16) | 0) * 64, 128, 64);
+// shutter cells (unused banner slots, x 1536..2048, y 768..896): drawn lying on their side, 512 px along the height
+const SHUT_UV = [rectUV(1536, 768, 512, 64), rectUV(1536, 832, 512, 64)];
 function decalAtlas(letters, flags) {
   const c = canvas(AW, AH), g = c.getContext('2d'); g.clearRect(0, 0, AW, AH);
   const fit = (txt, maxW, px, font) => { let s = px; g.font = `bold ${s}px ${font}`; while (g.measureText(txt).width > maxW && s > 10) { s -= 2; g.font = `bold ${s}px ${font}`; } return s; };
@@ -225,6 +338,22 @@ function decalAtlas(letters, flags) {
     fit(txt, 230, 40, 'Impact, "Arial Black", sans-serif');
     g.fillStyle = ['#1b1b1b', '#b08d2e', '#1b1b1b', '#b08d2e', '#9b1b1b', '#1b1b1b'][k]; g.fillText(txt, x + 128, y + 33);
   });
+  // painted wood shutters, greyscale (tinted by the vertex colour): 0 louvered top and bottom, 1 louvers over a raised panel
+  for (let i = 0; i < 2; i++) {
+    g.save(); g.translate(1536, 768 + i * 64);
+    const R = (h0, u0, dh, du, col) => { g.fillStyle = col; g.fillRect(h0, u0, dh, du); }; // h along the height (0 = bottom), u across
+    R(0, 0, 512, 64, '#bdbdbd');
+    const louvers = (h0, h1) => {
+      R(h0, 7, h1 - h0, 50, '#303030');
+      for (let h = h0 + 2; h < h1 - 6; h += 9) { const gr = g.createLinearGradient(h, 0, h + 8, 0); gr.addColorStop(0, '#5a5a5a'); gr.addColorStop(0.5, '#c4c4c4'); gr.addColorStop(1, '#f6f6f6'); g.fillStyle = gr; g.fillRect(h, 8, 8, 48); }
+      R(h0, 7, 2, 50, '#4a4a4a'); R(h0, 55, h1 - h0, 2, '#9a9a9a');
+    };
+    const panel = (h0, h1) => { R(h0, 7, h1 - h0, 50, '#a8a8a8'); R(h0 + 6, 14, h1 - h0 - 12, 36, '#dcdcdc'); R(h0 + 6, 14, h1 - h0 - 12, 3, '#f4f4f4'); R(h0 + 6, 47, h1 - h0 - 12, 3, '#9a9a9a'); R(h0 + 6, 14, 3, 36, '#f0f0f0'); R(h1 - 9, 14, 3, 36, '#a0a0a0'); };
+    if (i === 0) { louvers(16, 238); louvers(252, 498); } else { panel(16, 196); louvers(210, 498); }
+    R(0, 0, 512, 2, '#9a9a9a'); R(0, 62, 512, 2, '#7a7a7a'); R(0, 0, 3, 64, '#8a8a8a'); R(509, 0, 3, 64, '#f2f2f2');
+    for (const h of [56, 452]) { R(h, 36, 9, 28, '#3a3a3a'); R(h + 2, 50, 5, 5, '#7a7a7a'); } // hinge straps on the window-side stile
+    g.restore();
+  }
   flags.forEach((f, k) => {
     const x = (k % 16) * 128, y = 896 + ((k / 16) | 0) * 64;
     g.fillStyle = f.c0; g.fillRect(x + 1, y + 1, 126, 62); g.fillStyle = f.c1; g.fillRect(x + 1, y + 50, 126, 6);
@@ -524,8 +653,9 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   const shadowC = [0.03, 0.03, 0.03];
 
   // ---- walls, bands, cornice, roof
-  walls(A.wall, P, 0, E, brick); walls(FAR.wall, P, 0, E, brick);
-  band(A.paint, P, 0.06, 0, base + 0.12, S === 'modern' ? CONC : STONE);
+  // near walls are emitted after the windows / door so their openings can be cut (wallsCut); far walls stay solid
+  const holes = new Map(); walls(FAR.wall, P, 0, E, brick);
+  band(A.paint, P, 0.06, 0, base - 0.02, S === 'modern' ? CONC : STONE); // water table, just under the ground-floor sill line
   if (S === 'georgian' || S === 'colonial') for (let k = 1; k < nSt; k++) band(A.paint, P, 0.04, base + k * fh - 0.1, base + k * fh + 0.12, LIME);
   if (hasRoof) {
     const O = offsetPoly(P, oh), yT = E + rise;
@@ -649,13 +779,27 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   // front door (+ transom) and steps
   const doorZ = S === 'tudor' ? porchD : 0.02;
   if (S !== 'tudor') {
-    const Fw = Fd; const dw = S === 'colonial' ? 1.5 : 1.25, dh = 2.35;
-    boxF(A.paint, Fw, 0, base + dh / 2, 0.04, dw, dh, 0.06, door, 3);
-    for (const sx of [-1, 1]) boxF(A.paint, Fw, sx * (dw / 2 + 0.1), base + (dh + 0.65) / 2, 0.08, 0.2, dh + 0.65, 0.14, S === 'modern' ? BRONZE : TRIM_W, 1);
-    boxF(A.paint, Fw, 0, base + dh + 0.7, 0.08, dw + 0.4, 0.14, 0.16, S === 'modern' ? BRONZE : TRIM_W, 1);
-    boxF(A.paint, Fw, 0, base + dh + 0.03, 0.08, dw + 0.2, 0.06, 0.14, S === 'modern' ? BRONZE : TRIM_W, 1);
-    quadUV(A.win, Fw, 0, base + dh + 0.34, 0.05, dw, 0.56, WUV.sashLit, WHITE); // transom
-    boxF(A.paint, Fw, dw * 0.35, base + 1.1, 0.09, 0.05, 0.18, 0.05, lin('#c9a54a'), 3); // knob
+    // the door stands in a real opening in the brick: painted jambs and head, stone threshold, a six-panel door
+    // (flush glazed door on the modern houses) set back 0.2 m, a transom light over it
+    const Fw = Fd; const dw = S === 'colonial' ? 1.5 : 1.25, dh = 2.35, DR = 0.2, tc = S === 'modern' ? BRONZE : TRIM_W, top1 = base + dh + 0.62;
+    holes.set(fe.i, [[sDoor - dw / 2, sDoor + dw / 2, base, top1]]);
+    reveal(A.paint, Fw, 0, base, dw, top1 - base, 0, -DR, tc);
+    quadF(A.paint, Fw, [[-dw / 2, base + 0.005, 0], [dw / 2, base + 0.005, 0], [dw / 2, base + 0.005, -DR], [-dw / 2, base + 0.005, -DR]], [0, 1, 0], STONE);
+    boxF(A.paint, Fw, 0, base + dh / 2, -DR + 0.025, dw, dh, 0.05, door, 3);
+    if (S === 'modern') { quadUV(A.win, Fw, 0, base + dh * 0.55, -DR + 0.052, dw * 0.55, dh * 0.62, TRANSOM.lit, WHITE); boxF(A.paint, Fw, dw * 0.36, base + 1.05, -DR + 0.08, 0.04, 0.6, 0.05, METAL, 3); }
+    else {
+      const pw = (dw - 0.3) / 2; // stiles 0.1, panels in two columns over three rows (short top, tall middle, lower)
+      for (const [py, ph] of [[base + dh - 0.12 - 0.25, 0.5], [base + 1.15 + 0.45, 0.9], [base + 0.15 + 0.4, 0.8]]) for (const sx of [-1, 1]) {
+        boxF(A.paint, Fw, sx * (pw / 2 + 0.05), py, -DR + 0.058, pw, ph, 0.016, door, 3);
+        boxF(A.paint, Fw, sx * (pw / 2 + 0.05), py, -DR + 0.07, pw - 0.14, ph - 0.14, 0.012, door.map((c) => c * 1.12), 3);
+      }
+      boxF(A.paint, Fw, dw * 0.36, base + 1.05, -DR + 0.08, 0.06, 0.06, 0.05, lin('#c9a54a'), 3); // knob
+      boxF(A.paint, Fw, dw * 0.36, base + 1.22, -DR + 0.07, 0.05, 0.08, 0.03, lin('#c9a54a'), 3); // deadbolt
+    }
+    boxF(A.paint, Fw, 0, base + dh + 0.03, -DR / 2, dw, 0.06, DR, tc, 1); // transom bar
+    quadUV(A.win, Fw, 0, base + dh + 0.34, -DR + 0.03, dw, 0.56, TRANSOM.lit, WHITE); // transom
+    for (const sx of [-1, 1]) boxF(A.paint, Fw, sx * (dw / 2 + 0.1), base + (dh + 0.65) / 2, 0.07, 0.2, dh + 0.65, 0.14, tc, 1);
+    boxF(A.paint, Fw, 0, base + dh + 0.7, 0.08, dw + 0.4, 0.14, 0.16, tc, 1);
   }
   // porch lights either side of the door
   for (const sx of [-1, 1]) {
@@ -695,10 +839,11 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
         const wh = Math.min(fh - 1.15, top3 && sh ? 1.6 : 2.05), ww = kind === 'case' ? 1.5 : S === 'modern' ? 1.6 : 1.05;
         const y0 = base + j * fh + (j === 0 ? 0.85 : 0.8);
         const detail = front || facing;
-        win(A, FAR, F, s, y0, ww, wh, kind, r() < 0.62, trim, detail && sh ? shutter : null, detail, gz, S === 'modern');
+        win(A, FAR, F, s, y0, ww, wh, kind, r() < 0.62, trim, detail && sh ? shutter : null, detail, gz, S === 'modern', { v: (r() * 4) | 0, brick, hole: gz === 0 ? holes : null, ei: e.i, sh: (pl.h >>> 4) & 1 });
       }
     }
   }
+  wallsCut(A.wall, E0, 0, E, brick, holes);
   // dormers on the front roof slope
   if (sh && hasRoof) {
     const t0 = 0.7, hd = 1.75, y0 = roofTop(t0), t1 = t0 + hd / tp + 0.25;
@@ -712,7 +857,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
         const gy = y0 + hd, gh = 0.7;
         quadF(A.paint, Fw, [[x - 0.85, gy, -t0 + 0.08], [x + 0.85, gy, -t0 + 0.08], [x, gy + gh, -t0 + 0.08]], [0, 0, 1], TRIM_W);
         for (const sx of [-1, 1]) quadF(A.roof, Fw, [[x + sx * 0.95, gy - 0.05, -t0 + 0.2], [x, gy + gh + 0.08, -t0 + 0.2], [x, gy + gh + 0.08, -t1], [x + sx * 0.95, gy - 0.05, -t1]], [0, 1, 0], roofC);
-        quadUV(A.win, Fw, x, y0 + 0.75, -t0 + 0.1, 0.9, 1.2, r() < 0.5 ? WUV.sashLit : WUV.sashDim, WHITE);
+        quadUV(A.win, Fw, x, y0 + 0.75, -t0 + 0.1, 0.9, 1.2, sashUV((r() * 4) | 0, r() < 0.5), WHITE);
       }
     }
   }
@@ -796,7 +941,8 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   // bed-sheet banner on the upper storey / porch rail
   if (pl.banner) {
     const k = (pl.h >>> 13) % BANNERS.length; const bx = S === 'colonial' ? 0 : (sDoor > FL / 2 ? -1 : 1) * Math.min(FL / 2 - 2, porchW / 2 + 2.6);
-    const by = S === 'colonial' ? base + 1.2 : base + fh + 1.4, bz = S === 'colonial' ? porchD - 0.3 : (gables.some(([g0, g1]) => bx > g0 - 1.6 && bx < g1 + 1.6) ? 0.7 : 0.13);
+    // hung across the brick between the ground-floor window heads and the first-floor sills, not over a window
+    const by = S === 'colonial' ? base + 1.2 : (base + 0.85 + Math.min(fh - 1.15, 2.05) + base + fh + 0.8) / 2, bz = S === 'colonial' ? porchD - 0.3 : (gables.some(([g0, g1]) => bx > g0 - 1.6 && bx < g1 + 1.6) ? 0.7 : 0.13);
     if (S === 'colonial' || Math.abs(bx) + 1.6 < FL / 2 + 2) quadUV(A.decal, Fd, bx, by, bz, 3.2, 0.8, UV.BUV(k), WHITE);
   }
   // string lights along the porch front
@@ -890,19 +1036,60 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   void cluster;
 }
 
-// window: glass quad (+ far copy), detailed trim on street-facing walls
-function win(A, FAR, F, x, y0, w, h, kind, lit, trim, shutter, detail, z = 0, modern = false) {
-  const uv = WUV[kind + (lit ? 'Lit' : 'Dim')];
-  quadUV(A.win, F, x, y0 + h / 2, z + 0.03, w, h, uv, WHITE);
+// window: on the near level the glass is set back in a real opening in the wall (brick return, painted frame
+// reveal, stone sill); the far level keeps a flat quad on the wall. Street-facing walls get casing, sill, lintel and
+// shutters. o: { v atlas variant, brick colour, hole (Map edge -> openings to cut), ei edge index, sh shutter style }
+function win(A, FAR, F, x, y0, w, h, kind, lit, trim, shutter, detail, z = 0, modern = false, o = {}) {
+  const uv = kind === 'case' ? caseUV(o.v || 0, lit) : sashUV(o.v || 0, lit);
   quadUV(FAR.win, F, x, y0 + h / 2, z + 0.03, w, h, uv, WHITE);
+  if (o.hole) {
+    const L = o.hole.get(o.ei) || []; L.push([x - w / 2, x + w / 2, y0, y0 + h]); o.hole.set(o.ei, L);
+    const RD = modern ? 0.1 : 0.15, RB = detail && !modern ? 0.05 : RD;
+    quadUV(A.win, F, x, y0 + h / 2, -RD, w, h, uv, WHITE);
+    reveal(A.wall, F, x, y0, w, h, 0, -RB, o.brick || WHITE, false);
+    if (RB < RD) reveal(A.paint, F, x, y0, w, h, -RB, -RD, trim, false);
+    quadF(A.paint, F, [[x - w / 2, y0, 0.0], [x + w / 2, y0, 0.0], [x + w / 2, y0, -RD], [x - w / 2, y0, -RD]], [0, 1, 0], kind === 'case' ? LIME : STONE);
+  } else quadUV(A.win, F, x, y0 + h / 2, z + 0.03, w, h, uv, WHITE);
   if (!detail) { boxF(A.paint, F, x, y0 - 0.06, z + 0.06, w + 0.2, 0.12, 0.12, STONE, 3); return; }
-  const t = modern ? 0.07 : 0.11, dz = modern ? 0.06 : 0.1;
+  const t = modern ? 0.07 : 0.1, dz = modern ? 0.06 : 0.08;
   boxF(A.paint, F, x, y0 + h + t / 2, z + dz / 2, w + 2 * t, t, dz, trim, 1);
   boxF(A.paint, F, x, y0 - t / 2, z + dz / 2, w + 2 * t, t, dz, trim, 1);
   for (const sx of [-1, 1]) boxF(A.paint, F, x + sx * (w / 2 + t / 2), y0 + h / 2, z + dz / 2, t, h, dz, trim, 3);
   if (!modern) boxF(A.paint, F, x, y0 - t - 0.06, z + 0.09, w + 0.4, 0.12, 0.18, LIME, 1);
   if (!modern && kind === 'sash') boxF(A.paint, F, x, y0 + h + t + 0.16, z + 0.05, w + 0.5, 0.32, 0.1, LIME, 1); // flat arch lintel
-  if (shutter) for (const sx of [-1, 1]) boxF(A.paint, F, x + sx * (w / 2 + t + 0.3), y0 + h / 2, z + 0.05, 0.55, h, 0.05, shutter, 3);
+  if (shutter) { // each leaf half the sash width and its full height, hung just clear of the casing, 0.04 m proud
+    const sw = w / 2, off = w / 2 + t + 0.03 + sw / 2, sy = y0 + h / 2, shh = h + 0.04, tint = shutter.map((c) => c * 2.3);
+    for (const sx of [-1, 1]) {
+      const cx = x + sx * off;
+      boxF(A.paint, F, cx, sy, z + 0.0225, sw, shh, 0.035, shutter, 3);
+      quadUVrot(A.decal, F, cx, sy, z + 0.0415, sw, shh, SHUT_UV[o.sh || 0], tint, sx > 0);
+      boxF(A.paint, F, cx + sx * (sw / 2 + 0.07), y0 + 0.28, z + 0.025, 0.035, 0.11, 0.05, DARK, 1); // shutter dog
+    }
+  }
+}
+// reveal of an opening (left / right jambs and head) between depths za > zb in frame F
+function reveal(A, F, x, y0, w, h, za, zb, col, sill = false) {
+  const xl = x - w / 2, xr = x + w / 2, y1 = y0 + h;
+  quadF(A, F, [[xl, y0, za], [xl, y1, za], [xl, y1, zb], [xl, y0, zb]], [1, 0, 0], col);
+  quadF(A, F, [[xr, y0, za], [xr, y1, za], [xr, y1, zb], [xr, y0, zb]], [-1, 0, 0], col);
+  quadF(A, F, [[xl, y1, za], [xr, y1, za], [xr, y1, zb], [xl, y1, zb]], [0, -1, 0], col);
+  if (sill) quadF(A, F, [[xl, y0, za], [xr, y0, za], [xr, y0, zb], [xl, y0, zb]], [0, 1, 0], col);
+}
+// walls of a footprint with rectangular openings cut (holes: Map edge index -> [[u0, u1, y0, y1], ...])
+function wallsCut(A, E0, y0, y1, col, holes) {
+  for (const e of E0) {
+    const n = [e.n[0], 0, e.n[1]], at = (u, y) => [e.a[0] + e.d[0] * u, y, e.a[1] + e.d[1] * u];
+    const H = (holes.get(e.i) || []).filter(([u0, u1, h0, h1]) => u0 > 0.02 && u1 < e.len - 0.02 && h0 > y0 + 0.01 && h1 < y1 - 0.01);
+    if (!H.length) { poly(A, [at(0, y0), at(e.len, y0), at(e.len, y1), at(0, y1)], col, n); continue; }
+    const V = (u, y) => new THREE.Vector2(u, y);
+    const outer = [V(0, y0), V(e.len, y0), V(e.len, y1), V(0, y1)];
+    const hs = H.map(([u0, u1, h0, h1]) => [V(u0, h0), V(u0, h1), V(u1, h1), V(u1, h0)]);
+    const all = outer.concat(...hs);
+    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(outer, hs)) {
+      const a = at(all[i].x, all[i].y), b = at(all[j].x, all[j].y), c = at(all[k].x, all[k].y);
+      tri(A, a, b, c, n, uvOf(a, n), uvOf(b, n), uvOf(c, n), col);
+    }
+  }
 }
 // tudor (four-centred) arch outline, origin bottom-centre; b > 0 makes a ring of width b
 function archShapeT(w, h, b) {

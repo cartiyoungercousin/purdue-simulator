@@ -3,7 +3,7 @@
 // Arcade "mouse-aim" flight: the plane banks and pitches to fly where the camera looks. Keyboard-only also works
 // (A/D bank-turn, arrows pitch). W/S throttle, Shift boost, Space wheel brakes, E get out (stopped on the ground),
 // V cockpit / chase view, 1-4 bail out into that gadget (3 mid-air = glider bail-out).
-// Rotate at ~55 kt, stall below ~45 kt, cruise ~120 kt, boosted ~170 kt. Crash on hard landings / hitting buildings.
+// Rotate at ~55 kt, stall below ~45 kt, cruise ~115 kt, boosted ~140 kt (Shift: afterburner-style turbo FX). Crash on hard landings / hitting buildings.
 //
 //   createPlane(ctx, player) -> api (also player.plane, ctx.plane)
 //   api.spawnAt({ x, z, y = ground, yaw, speed = 0, throttle = 0 })   e.g. the KLAF runway 28 threshold
@@ -12,10 +12,151 @@ import { createPlaneModel } from './plane_model.js';
 
 const G = 9.81;
 const V_STALL = 23, V_ROTATE = 28, KT = 1.94384, FT = 3.28084;
-const THRUST = 9.5, BOOST = 15, DRAG = 0.00195;           // top speed ≈ sqrt(9.5/0.00195) ≈ 70 m/s, boost ≈ 88
+// thrust tapers with airspeed (THRUST * (1 - min(v / V_TAPER, 0.6))) against DRAG * v^2:
+// level cruise ≈ 59 m/s (115 kt), Shift boost ≈ 71 m/s (138 kt); was 51 / 61 m/s. Takeoff roll is a little shorter.
+const THRUST = 12.5, BOOST = 19, DRAG = 0.00195, V_TAPER = 130;
 const ROLL_MAX = 1.15, PITCH_MAX = 1.2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+
+// ------------------------------------------------------------------ turbo FX
+// World-space camera-facing ribbon (wingtip vortices / exhaust heat haze). Points are pushed by distance travelled
+// and age out over `life` seconds; per-point intensity lets a trail dissipate naturally after the boost ends.
+function makeRibbon(scene, { n = 56, life = 1.6, width = 0.18, color = [1, 1, 1], spacing = 2.2, haze = 0 } = {}) {
+  const pos = new Float32Array(n * 2 * 3), tan = new Float32Array(n * 2 * 3), side = new Float32Array(n * 2), age = new Float32Array(n * 2), inten = new Float32Array(n * 2);
+  const P = new Float32Array(n * 3), T = new Float32Array(n * 3), born = new Float64Array(n), I = new Float32Array(n);
+  for (let i = 0; i < n; i++) { side[i * 2] = -1; side[i * 2 + 1] = 1; born[i] = -1e9; }
+  const idx = []; for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const geo = new THREE.BufferGeometry();
+  const aPos = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage), aTan = new THREE.BufferAttribute(tan, 3).setUsage(THREE.DynamicDrawUsage);
+  const aAge = new THREE.BufferAttribute(age, 1).setUsage(THREE.DynamicDrawUsage), aInt = new THREE.BufferAttribute(inten, 1).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', aPos); geo.setAttribute('aTan', aTan); geo.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
+  geo.setAttribute('aAge', aAge); geo.setAttribute('aInt', aInt); geo.setIndex(idx);
+  const U = { uWidth: { value: width }, uCol: { value: new THREE.Color(...color) }, uTime: { value: 0 }, uHaze: { value: haze } };
+  const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    blending: haze ? THREE.NormalBlending : THREE.AdditiveBlending,
+    vertexShader: `uniform float uWidth, uTime, uHaze; attribute vec3 aTan; attribute float aSide, aAge, aInt;
+      varying float vA, vS;
+      void main(){
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec3 t = (modelViewMatrix * vec4(aTan, 0.0)).xyz;
+        vec3 s = cross(normalize(t + vec3(1e-5)), normalize(-mv.xyz));
+        float w = uWidth * (0.3 + 1.8 * aAge);
+        float wob = uHaze * sin(uTime * 23.0 + aAge * 40.0) * 0.35 * w;
+        mv.xyz += normalize(s + vec3(1e-6)) * (aSide * w + wob);
+        vA = aInt * (1.0 - aAge) * (1.0 - aAge) * smoothstep(0.0, 0.05, aAge);
+        vS = aSide;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `uniform vec3 uCol; uniform float uHaze, uTime; varying float vA, vS;
+      void main(){
+        float edge = 1.0 - vS * vS;
+        float a = vA * edge;
+        if (uHaze > 0.0) a *= 0.55 + 0.45 * sin(vS * 9.0 + uTime * 31.0);   // shimmering bands
+        if (a < 0.002) discard;
+        gl_FragColor = uHaze > 0.0 ? vec4(uCol, a) : vec4(uCol * a, 1.0);
+      }`,
+  }));
+  mesh.frustumCulled = false; mesh.visible = false; mesh.renderOrder = 8; mesh.name = 'plane-trail';
+  scene.add(mesh);
+  const R = new Float64Array(3); // 0 time, 1 any alive, 2 have head
+  function writeAll() {
+    const now = R[0]; let alive = 0;
+    for (let i = 0; i < n; i++) {
+      const a = Math.min(1, (now - born[i]) / life), k = I[i] * (a < 1 ? 1 : 0);
+      if (k > 0.001) alive = 1;
+      for (let s = 0; s < 2; s++) {
+        const v = i * 2 + s;
+        pos[v * 3] = P[i * 3]; pos[v * 3 + 1] = P[i * 3 + 1]; pos[v * 3 + 2] = P[i * 3 + 2];
+        tan[v * 3] = T[i * 3]; tan[v * 3 + 1] = T[i * 3 + 1]; tan[v * 3 + 2] = T[i * 3 + 2];
+        age[v] = a; inten[v] = k;
+      }
+    }
+    R[1] = alive; mesh.visible = alive > 0;
+    aPos.needsUpdate = aTan.needsUpdate = aAge.needsUpdate = aInt.needsUpdate = true;
+  }
+  return {
+    mesh,
+    // feed the emitter's world position every frame with the current intensity 0..1
+    update(dt, x, y, z, intensity) {
+      R[0] += dt; U.uTime.value = R[0] % 1000;
+      if (!R[2]) { for (let i = 0; i < n; i++) { P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z; } R[2] = 1; }
+      const dx = x - P[3], dy = y - P[4], dz = z - P[5], d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > spacing * spacing) { // shift back, new head
+        P.copyWithin(3, 0, (n - 1) * 3); T.copyWithin(3, 0, (n - 1) * 3); born.copyWithin(1, 0, n - 1); I.copyWithin(1, 0, n - 1);
+        if (d2 > 400) { for (let i = 1; i < n; i++) I[i] = 0; } // teleport: drop the old trail
+      }
+      // head follows the emitter exactly; its tangent = direction to the previous point
+      const tx = x - P[3], ty = y - P[4], tz = z - P[5], tl = Math.hypot(tx, ty, tz) || 1;
+      P[0] = x; P[1] = y; P[2] = z; T[0] = tx / tl; T[1] = ty / tl; T[2] = tz / tl; born[0] = R[0]; I[0] = intensity;
+      if (T[3] === 0 && T[4] === 0 && T[5] === 0) { T[3] = T[0]; T[4] = T[1]; T[5] = T[2]; }
+      if (intensity > 0.001 || R[1]) writeAll();
+    },
+    reset() { R[2] = 0; I.fill(0); mesh.visible = false; R[1] = 0; },
+  };
+}
+
+// afterburner-style exhaust flames (two stubs under the cowling) + heat glow sprites, children of the airframe
+function makeExhaust(model) {
+  const group = new THREE.Group(); group.name = 'plane-exhaust';
+  const geo = new THREE.ConeGeometry(1, 1, 12, 6, true).translate(0, 0.5, 0).rotateX(Math.PI / 2); // base at 0, tip at +z
+  const U = { uTime: { value: 0 }, uBoost: { value: 0 }, uPow: { value: 0 } };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    vertexShader: `uniform float uTime; varying float vT; varying float vF;
+      void main(){
+        vT = position.z;
+        vec3 p = position;
+        float fl = 1.0 + 0.12 * sin(uTime * 61.0 + p.z * 9.0) + 0.08 * sin(uTime * 97.0);
+        p.xy *= (1.0 - 0.25 * vT) * fl;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vec3 n = normalize(normalMatrix * normal); vF = abs(dot(n, normalize(-mv.xyz)));
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `uniform float uTime, uBoost, uPow; varying float vT; varying float vF;
+      void main(){
+        float t = vT;
+        vec3 col = mix(vec3(0.55, 0.75, 1.3), vec3(1.25, 0.8, 0.35), smoothstep(0.05, 0.35, t));
+        col = mix(col, vec3(1.0, 0.3, 0.06), smoothstep(0.45, 0.95, t));
+        float diamonds = 0.75 + 0.25 * cos(t * 26.0 - uTime * 4.0) * uBoost;
+        float a = pow(1.0 - t, 1.3) * smoothstep(0.0, 0.05, t) * pow(vF, 1.2) * uPow * diamonds;
+        gl_FragColor = vec4(col * a * 1.6, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  // glow sprite texture
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  if (g) { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,210,140,0.75)'); gr.addColorStop(0.6, 'rgba(255,120,30,0.22)'); gr.addColorStop(1, 'rgba(255,80,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const flames = [], sprites = [];
+  const stubMat = new THREE.MeshStandardMaterial({ color: 0x2a2624, roughness: 0.5, metalness: 0.7, emissive: 0xff5a10, emissiveIntensity: 0 });
+  const stubGeo = new THREE.CylinderGeometry(0.045, 0.05, 0.22, 10, 1, true).rotateX(Math.PI / 2);
+  for (const s of [-1, 1]) {
+    const x = s * 0.3, y = -0.5, z = -2.62;
+    const stub = new THREE.Mesh(stubGeo, stubMat); stub.position.set(x, y, z); stub.rotation.x = 0.12; group.add(stub);
+    const f = new THREE.Mesh(geo, mat); f.position.set(x, y - 0.012, z + 0.1); f.rotation.x = 0.12; f.frustumCulled = false; f.renderOrder = 7; f.visible = false;
+    group.add(f); flames.push(f);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: new THREE.Color(1.6, 0.9, 0.5), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: 0 }));
+    sp.position.set(x, y - 0.02, z + 0.2); sp.renderOrder = 7; sp.visible = false; group.add(sp); sprites.push(sp);
+  }
+  model.body.add(group);
+  return {
+    U,
+    update(dt, rpm, boost, t) {
+      U.uTime.value = t % 1000; U.uBoost.value = boost;
+      const pow = 0.12 * Math.max(0, rpm - 0.55) / 0.45 + 0.95 * boost;
+      U.uPow.value = Math.min(1.1, pow);
+      const len = 0.25 + 0.25 * rpm + 1.7 * boost, w = 0.06 + 0.07 * boost;
+      const on = pow > 0.01;
+      const fl = 0.9 + 0.1 * Math.sin(t * 53) * Math.sin(t * 37 + 1.1);
+      for (const f of flames) { f.visible = on; f.scale.set(w, w, len * fl); }
+      for (const sp of sprites) { sp.visible = on; const k = (0.25 + 0.9 * boost) * fl; sp.scale.set(k, k, 1); sp.material.opacity = Math.min(1, pow); }
+      stubMat.emissiveIntensity = 0.4 * rpm + 3.5 * boost;
+    },
+  };
+}
 
 export function createPlane(ctx, player) {
   const model = createPlaneModel({ tail: 'N522PU', scheme: 'purdue' });
@@ -32,6 +173,15 @@ export function createPlane(ctx, player) {
     model.cockpit = [panel, shield, yoke];
     model.cockpit.forEach((m) => { m.visible = false; });
   }
+  // turbo FX: exhaust flames + glow, wingtip vortex trails, exhaust heat-haze ribbon
+  const exhaust = makeExhaust(model);
+  const trails = {
+    l: makeRibbon(ctx.scene, { n: 60, life: 1.8, width: 0.05, color: [0.85, 0.88, 0.95], spacing: 2.5 }),
+    r: makeRibbon(ctx.scene, { n: 60, life: 1.8, width: 0.05, color: [0.85, 0.88, 0.95], spacing: 2.5 }),
+    h: makeRibbon(ctx.scene, { n: 28, life: 0.7, width: 0.32, color: [0.62, 0.6, 0.58], spacing: 1.6, haze: 1 }),
+  };
+  const TIP_L = new THREE.Vector3(-6.1, -0.08, -0.45), TIP_R = new THREE.Vector3(6.1, -0.08, -0.45), HAZE = new THREE.Vector3(0, -0.62, -1.9);
+  const _tp = new THREE.Vector3();
 
   // ---------------------------------------------------------------- HUD (own DOM, bottom-left above the hotbar)
   const hud = document.createElement('div');
@@ -82,10 +232,15 @@ export function createPlane(ctx, player) {
     const ns = ac.createBufferSource(); ns.buffer = n; ns.loop = true;
     const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 700; nf.Q.value = 0.5;
     const ng = ac.createGain(); ng.gain.value = 0; ns.connect(nf).connect(ng).connect(A.sfx || A.master || ac.destination);
+    // boost layer: low afterburner roar + airy whoosh (noise), both silent until Shift
+    const rf = ac.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 260; rf.Q.value = 0.9;
+    const rg = ac.createGain(); rg.gain.value = 0; ns.connect(rf).connect(rg).connect(A.sfx || A.master || ac.destination);
+    const wf = ac.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 1300; wf.Q.value = 0.6;
+    const wg = ac.createGain(); wg.gain.value = 0; ns.connect(wf).connect(wg).connect(A.sfx || A.master || ac.destination);
     o1.start(); o2.start(); lfo.start(); ns.start();
-    Object.assign(snd, { on: true, ac, out, lp, o1, o2, lfo, ng, nf });
+    Object.assign(snd, { on: true, ac, out, lp, o1, o2, lfo, ng, nf, rg, rf, wg, wf });
   }
-  function updateSound(active, rpm01, airspeed) {
+  function updateSound(active, rpm01, airspeed, boost = 0) {
     if (!snd.on) { if (active) ensureSound(); if (!snd.on) return; }
     const t = snd.ac.currentTime, k = 0.08;
     const f = 34 + rpm01 * 62; // ~2000-2700 rpm feel
@@ -96,12 +251,17 @@ export function createPlane(ctx, player) {
     snd.out.gain.setTargetAtTime(active ? (0.05 + rpm01 * 0.09) * (first ? 1.15 : 0.85) : 0, t, active ? 0.1 : 0.25);
     snd.ng.gain.setTargetAtTime(active ? clamp((airspeed - 10) / 60, 0, 1) * 0.05 : 0, t, 0.2);
     snd.nf.frequency.setTargetAtTime(400 + airspeed * 12, t, 0.2);
+    const b = active ? boost : 0;
+    snd.rg.gain.setTargetAtTime(b * 0.16, t, b > 0.05 ? 0.15 : 0.3);
+    snd.rf.frequency.setTargetAtTime(180 + b * 220, t, 0.2);
+    snd.wg.gain.setTargetAtTime(b * 0.05, t, 0.2);
+    snd.wf.frequency.setTargetAtTime(900 + airspeed * 14, t, 0.2);
   }
 
   // ---------------------------------------------------------------- state
   const S = {
     pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0,
-    speed: 0, throttle: 0, rpm: 0, onGround: true, sink: 0, stall: false, crashT: 0, brake: false,
+    speed: 0, throttle: 0, rpm: 0, onGround: true, sink: 0, stall: false, crashT: 0, brake: false, boostT: 0, boostOn: false, fxT: 0,
   };
   const _f = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _t = new THREE.Vector3(), _p = new THREE.Vector3();
   const fwdOf = (yaw, pitch, out) => out.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
@@ -162,6 +322,7 @@ export function createPlane(ctx, player) {
     exit({ silent = false } = {}) {
       if (!player.flying) return;
       player.flying = false;
+      for (const k in trails) trails[k].reset(); S.boostT = 0; S.boostOn = false;
       root.visible = false; hud.classList.remove('on'); document.body.classList.remove('pu-plane-on'); aim.style.display = 'none'; nose.style.display = 'none'; H.warn.style.display = 'none';
       if (S.onGround) {
         // step out beside the left wing root
@@ -219,7 +380,7 @@ export function createPlane(ctx, player) {
       const pitchTarget = clamp(player.pitch + (player.mode === 'first' ? 0 : 0.1), -PITCH_MAX, PITCH_MAX);
 
       // ---- longitudinal
-      const thrust = (boost ? BOOST : THRUST) * S.rpm * (1 - clamp(S.speed / 110, 0, 0.6)) * (0.55 + 0.45 * clamp(S.speed / 30, 0, 1));
+      const thrust = (boost ? BOOST : THRUST) * S.rpm * (1 - clamp(S.speed / V_TAPER, 0, 0.6)) * (0.55 + 0.45 * clamp(S.speed / 30, 0, 1));
       let acc = thrust - DRAG * S.speed * S.speed;
       if (S.onGround) acc -= (S.brake ? 7 : S.rpm > 0.05 ? 1.0 : 0.6) * Math.sign(S.speed);
       else acc -= G * Math.sin(S.pitch);
@@ -290,7 +451,27 @@ export function createPlane(ctx, player) {
       root.position.copy(S.pos);
       _e.set(S.pitch, S.yaw, S.roll); root.quaternion.setFromEuler(_e);
       model.gear.visible = true;
-      model.setProp(clamp(S.rpm, 0, 1), dt);
+      // ---- turbo: eased 0..1 (in ~0.5 s, out ~1 s) drives flames, prop blur, trails, FOV, shake and the roar
+      const bT = boost && !S.onGround ? 1 : boost ? 0.6 : 0;
+      S.boostT += (bT - S.boostT) * (1 - Math.exp(-dt * (bT > S.boostT ? 3.2 : 1.6)));
+      if (S.boostT < 0.002 && !bT) S.boostT = 0;
+      if (boost && !S.boostOn) { // engage: kick + whoosh
+        player._shakeKick = Math.max(player._shakeKick, 0.55);
+        const A = ctx.audio; if (A?.ac && A._noise) { const t0 = A.ac.currentTime; A._noise(t0, { dur: 1.1, gain: 0.13, f0: 250, f1: 2600, q: 0.6 }); A._noise(t0 + 0.05, { dur: 0.6, gain: 0.08, type: 'lowpass', f0: 500, f1: 140, q: 0.7 }); }
+      }
+      S.boostOn = boost;
+      player._shakeAmp = Math.max(player._shakeAmp, 0.32 * S.boostT * (S.onGround ? 0.6 : 1));
+      model.setProp(clamp(S.rpm, 0, 1), dt, S.boostT);
+      exhaust.update(dt, clamp(S.rpm, 0, 1), S.boostT, env.elapsed || 0);
+      root.updateMatrixWorld(true);
+      {
+        const mw = model.body.matrixWorld, airborne = S.onGround ? 0 : 1;
+        // vortices: from ~60 m/s, stronger when pulling hard (bank) or boosting
+        const vx = airborne * clamp(clamp((S.speed - 55) / 25, 0, 1) * 0.35 + S.boostT * 0.55 + Math.abs(Math.sin(S.roll)) * clamp((S.speed - 35) / 30, 0, 1) * 0.35, 0, 1);
+        _tp.copy(TIP_L).applyMatrix4(mw); trails.l.update(dt, _tp.x, _tp.y, _tp.z, vx * 0.3);
+        _tp.copy(TIP_R).applyMatrix4(mw); trails.r.update(dt, _tp.x, _tp.y, _tp.z, vx * 0.3);
+        _tp.copy(HAZE).applyMatrix4(mw); trails.h.update(dt, _tp.x, _tp.y, _tp.z, 0.06 * clamp(S.rpm, 0, 1) + 0.3 * S.boostT);
+      }
       model.update(dt, env.elapsed || 0);
       const first = player.mode === 'first';
       model.pilot.visible = !first;
@@ -299,7 +480,7 @@ export function createPlane(ctx, player) {
       // ---- keep the player in sync (LOD focus, minimap, labels, wind sound)
       player.pos.copy(S.pos); player.vel.copy(S.vel); player.speed = S.speed; player.facing = S.yaw;
       player.grounded = S.onGround; player.thrust = 0;
-      updateSound(true, clamp(S.rpm, 0, 1.15) / 1.15, S.speed);
+      updateSound(true, clamp(S.rpm, 0, 1.15) / 1.15, S.speed, S.boostT);
 
       // ---- HUD
       hudT -= dt;
@@ -320,8 +501,8 @@ export function createPlane(ctx, player) {
 
     updateCamera(camera, dt) {
       const baseFov = ctx.settings.get('fov') || 70;
-      const fov = baseFov + clamp((S.speed - 30) / 50, 0, 1) * 10;
-      if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 2); camera.updateProjectionMatrix(); }
+      const fov = baseFov + clamp((S.speed - 30) / 50, 0, 1) * 10 + S.boostT * 9;
+      if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * (fov > camera.fov ? 3 : 1.5)); camera.updateProjectionMatrix(); }
       const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
       const dir = _v.set(-Math.sin(player.yaw) * cp, sp, -Math.cos(player.yaw) * cp);
       _e.set(S.pitch, S.yaw, S.roll); _q.setFromEuler(_e);
@@ -353,6 +534,7 @@ export function createPlane(ctx, player) {
     },
     // sound off when the plane isn't in use (called every frame by the player)
     idle() { if (snd.on) updateSound(false, 0, 0); },
+    get boostFx() { return player.flying ? S.boostT : 0; },
   };
   player.plane = api; ctx.plane = api;
   return api;

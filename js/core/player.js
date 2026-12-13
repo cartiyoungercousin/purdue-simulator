@@ -1,4 +1,4 @@
-// Player controller: walking, jetpack, glider, skateboard, photo mode, collision, cameras, touch support.
+// Player controller: walking, jetpack, glider, skateboard, bike, e-scooter, photo mode, collision, cameras, touch support.
 import * as THREE from 'three';
 import { Character } from './character.js';
 import { STEP } from './collision.js';
@@ -11,9 +11,15 @@ const JET_DRAIN = 0.031, JET_BOOST_DRAIN = 1.8, JET_REFILL = 0.45, CEILING = 400
 // glider
 const GLIDE_SPEED = 15, GLIDE_FAST = 23, GLIDE_SLOW = 9.5, GLIDE_SINK = 1.7, GLIDE_TURN = 1.0, UPDRAFT = 19;
 // skateboard
-const BOARD_MAX = 11.5, BOARD_BOOST = 16, BOARD_ACCEL = 5.5, BOARD_TURN = 2.6, BOARD_JUMP = 7.8;
+const BOARD_MAX = 11.5, BOARD_BOOST = 16, BOARD_ACCEL = 5.5, BOARD_TURN = 2.6, BOARD_JUMP = 7.8, BOARD_PUSH = 0.78; // push cycle (s)
+// bike / e-scooter (models + rider IK in rides.js). Shift = bike: out-of-the-saddle sprint, scooter: tuck.
+// Scooter: kick to ~1.6 m/s, then the motor takes over (capped like the real ones, ~15 mph).
+const RIDE = {
+  bike: { max: 7.6, boost: 11.2, accel: 2.5, boostAccel: 3.6, brake: 7.5, coast: 0.3, turn: 2.3, jump: 4.2, lean: 1 },
+  scooter: { max: 6.3, boost: 7.0, accel: 2.1, boostAccel: 2.4, brake: 6, coast: 0.55, turn: 2.6, jump: 3.3, lean: 0.55, kickMin: 1.6, kickT: 0.78, kick: 1.15 },
+};
 
-export const GADGETS = ['walk', 'jetpack', 'glider', 'board', 'plane'];
+export const GADGETS = ['walk', 'jetpack', 'glider', 'board', 'plane', 'bike', 'scooter'];
 
 const clamp = THREE.MathUtils.clamp;
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -58,6 +64,9 @@ export class Player {
     this.photo = false;
     this.photoPos = new THREE.Vector3();
     this.photoFov = 60;
+    // ride state shared with rides.js / character (bike, scooter, skateboard push + ollie)
+    this.ride = { throttle: 0, boost: 0, kick: 0, kickPrev: 0, yawRate: 0, lean: 0, grind: 0, pop: 0, fx: 0 };
+    ctx.player = this;
 
     this.character = new Character();
     this.character.apply(ctx.settings.get('character'));
@@ -75,7 +84,10 @@ export class Player {
     const root = this.character.root;
     if (g.jetpack?.group) { g.jetpack.group.position.set(0, 1.18, -0.2); root.add(g.jetpack.group); }
     if (g.glider?.group) { g.glider.group.position.set(0, 1.55, 0.15); root.add(g.glider.group); }
-    if (g.board?.group) { root.add(g.board.group); }
+    // the board is built along its local x: turn it so the nose points along the rider root's +z (travel)
+    if (g.board?.group) { g.board.group.rotation.y = -Math.PI / 2; root.add(g.board.group); }
+    if (g.bike?.group) root.add(g.bike.group);
+    if (g.scooter?.group) root.add(g.scooter.group);
     if (g.speedLines?.object) this.ctx.scene.add(g.speedLines.object);
     this._syncGadgetVisibility();
   }
@@ -95,6 +107,11 @@ export class Player {
       return;
     }
     const wasJetFlying = this.gadget === 'jetpack' && !this.grounded;
+    if (RIDE[id]) { // hop on at a speed the ride can actually do
+      const hs = Math.hypot(this.vel.x, this.vel.z), cap = RIDE[id].max;
+      if (hs > cap) { this.vel.x *= cap / hs; this.vel.z *= cap / hs; }
+      if (hs > 0.5) this.facing = Math.atan2(-this.vel.x, -this.vel.z);
+    }
     this.gadget = id;
     if (id !== 'glider' && this.gliding) this._stow();
     if (id === 'glider' && !this.grounded) this._deploy(wasJetFlying); // jetpack -> glider mid-air combo
@@ -108,6 +125,10 @@ export class Player {
     if (g.jetpack?.group) g.jetpack.group.visible = this.gadget === 'jetpack';
     if (g.glider?.group) g.glider.group.visible = this.gadget === 'glider' && (this.gliding || (g.glider.openAmount ?? this.gliderOpen) > 0.01);
     if (g.board?.group) g.board.group.visible = this.gadget === 'board';
+    if (g.bike?.group) g.bike.group.visible = this.gadget === 'bike';
+    if (g.scooter?.group) g.scooter.group.visible = this.gadget === 'scooter';
+    if (!RIDE[this.gadget]) { this.character.root.rotation.z = 0; this.ride.lean = 0; }
+    this.ride.kick = 0; this.ride.boost = 0; this.ride.pop = 0;
     // hide the school backpack under the jetpack
     const pack = this.character.pack;
     if (pack) pack.visible = this.gadget !== 'jetpack' && !!this.ctx.settings.get('character')?.backpack;
@@ -146,6 +167,12 @@ export class Player {
       if (e.code === 'Digit3') this.setGadget('glider');
       if (e.code === 'Digit4') this.setGadget('board');
       if (e.code === 'Digit5') this.setGadget('plane');
+      if (e.code === 'Digit6') this.setGadget('bike');
+      if (e.code === 'Digit7') this.setGadget('scooter');
+      if (e.code === 'KeyB' && !this.driving && !this.flying && !this.photo) {
+        if (this.gadget === 'bike') this.gadgets?.bike?.bell();
+        else if (this.gadget === 'scooter') this.gadgets?.scooter?.beep();
+      }
       if (e.code === 'KeyE' && this.flying) this.plane?.tryExit();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -265,6 +292,8 @@ export class Player {
     const inMag = Math.min(1, len);
 
     this.thrust = 0;
+    const ride = RIDE[this.gadget];
+    const spd0 = Math.hypot(this.vel.x, this.vel.z);
     const wasBoost = this.jetBoost;
     this.jetBoost = 0;
     const wasGrounded = this.grounded;
@@ -273,7 +302,17 @@ export class Player {
       this._updateGlide(dt, fx, fz);
     } else if (this.gadget === 'board' && this.grounded) {
       this._updateBoard(dt, wx, wz, inMag, shift);
-      if (space) { this.vel.y = BOARD_JUMP; this.grounded = false; this.events.push('jump'); }
+      if (space) { // ollie: tail pop
+        this.vel.y = BOARD_JUMP; this.grounded = false; this.events.push('jump');
+        this.ride.pop = 1; this.ride.kick = 0; this.gadgets?.skateFx?.pop();
+      }
+    } else if (ride && this.grounded) {
+      this._updateRide(dt, wx, wz, inMag, shift, ride);
+      if (space) { this.vel.y = ride.jump; this.grounded = false; this.events.push('jump'); this.ride.kick = 0; } // bunny hop
+    } else if (ride) {
+      // airborne on a bike / scooter: keep momentum, a little air steering
+      this.vel.x += (wx * spd0 * 0.15) * Math.min(1, dt);
+      this.vel.z += (wz * spd0 * 0.15) * Math.min(1, dt);
     } else {
       // walking / airborne / jetpack
       const jetAir = this.gadget === 'jetpack' && !this.grounded;
@@ -329,10 +368,16 @@ export class Player {
         hitWall = true;
         // slide: keep only the velocity component that actually moved
         const mx = (this.pos.x - px) / (dt / steps), mz = (this.pos.z - pz) / (dt / steps);
-        if (this.gliding || this.gadget === 'board') { this.vel.x = mx * 0.9; this.vel.z = mz * 0.9; }
+        if (this.gliding || this.gadget === 'board' || ride) { this.vel.x = mx * 0.9; this.vel.z = mz * 0.9; }
       }
     }
     if (hitWall && this.gliding && Math.hypot(this.vel.x, this.vel.z) < 4) this._stow();
+    // skateboard: grinding along a wall / ledge scrapes; bike / scooter: a hard hit jolts the camera
+    this.ride.grind = this.gadget === 'board' && hitWall && spd0 > 2.5 ? Math.min(1, spd0 / 10) : Math.max(0, this.ride.grind - dt * 6);
+    if (hitWall && ride) {
+      const lost = spd0 - Math.hypot(this.vel.x, this.vel.z);
+      if (lost > 3.5) { this._shakeKick = Math.max(this._shakeKick, Math.min(1, lost / 8)); this.events.push('land:' + Math.min(1, lost / 12).toFixed(2)); }
+    }
     // vertical
     const prevY = this.pos.y;
     this.pos.y += this.vel.y * dt;
@@ -341,6 +386,7 @@ export class Player {
       if (!wasGrounded) {
         const impact = -this._lastVy;
         if (impact > 3) this.events.push('land:' + Math.min(1, impact / 22).toFixed(2));
+        if (this.gadget === 'board' && impact > 1.5) this.gadgets?.skateFx?.clack(Math.min(1, impact / 9));
         if (this.gliding) this._stow();
       }
       this.pos.y = g; this.vel.y = 0; this.grounded = true; this.updraftReady = true;
@@ -354,18 +400,21 @@ export class Player {
     if (this.vehicle) { this.vehicle.update(dt, env, false); this.vehicle.pushOut(this.pos, RADIUS); } // parked train: smoke + solid body
 
     this.speed = Math.hypot(this.vel.x, this.vel.z);
-    if (!this.gliding && this.gadget !== 'board' && this.speed > 0.3) {
+    if (!this.gliding && this.gadget !== 'board' && !ride && this.speed > 0.3) {
       const target = Math.atan2(-this.vel.x, -this.vel.z);
       this.facing += angDiff(this.facing, target) * Math.min(1, dt * 10);
     }
     // camera follows heading while gliding/boarding unless the mouse moved recently
     const mouseIdle = performance.now() - (this._mouseT || 0) > 1200;
-    if (this.followCam && mouseIdle && (this.gliding || (this.gadget === 'board' && this.speed > 3) || (this.gadget === 'jetpack' && !this.grounded && this.speed > 6))) {
+    if (this.followCam && mouseIdle && (this.gliding || ((this.gadget === 'board' || ride) && this.speed > 3) || (this.gadget === 'jetpack' && !this.grounded && this.speed > 6))) {
       this.yaw += angDiff(this.yaw, this.facing) * Math.min(1, dt * 1.6);
       if (this.gliding) this.pitch += (-0.22 - this.pitch) * Math.min(1, dt * 1.2);
     }
     // jetpack rumble: sustained while thrusting (stronger when boosting) + decaying ignition kick
-    const shTarget = this.thrust ? 0.5 + 0.5 * this.jetBoost : 0;
+    // ride boost (bike sprint / scooter tuck / board Shift): eased 0..1 drives speed lines, FOV kick and a light rumble
+    const fxT = (ride || this.gadget === 'board') && this.grounded && shift && inMag > 0.05 && this.speed > 2.5 ? 1 : 0;
+    this.ride.fx += (fxT - this.ride.fx) * Math.min(1, dt * (fxT ? 2.5 : 1.8));
+    const shTarget = this.thrust ? 0.5 + 0.5 * this.jetBoost : this.ride.fx * (this.gadget === 'bike' ? 0.1 : 0.06) * Math.min(1, this.speed / 8);
     this._shakeAmp += (shTarget - this._shakeAmp) * Math.min(1, dt * 5);
     this._shakeKick *= Math.exp(-dt * 5);
     this._shakeT = (this._shakeT + dt) % 1000;
@@ -398,24 +447,76 @@ export class Player {
     this.vel.y += (-sink - this.vel.y) * Math.min(1, dt * 2.5);
   }
 
+  // bike / scooter: steer toward the stick direction (camera space), pedal / throttle up to the cap, brake by pulling back
+  _updateRide(dt, wx, wz, inMag, shift, R) {
+    const st = this.ride, f0 = this.facing;
+    let sp = Math.hypot(this.vel.x, this.vel.z), thr = 0;
+    if (inMag > 0.05) {
+      const target = Math.atan2(-wx, -wz);
+      const d = angDiff(this.facing, target);
+      if (Math.abs(d) > 2.4 && sp < 0.8) { this.facing += clamp(d, -2.4 * dt, 2.4 * dt); sp = 0; } // stopped: walk it round
+      else if (Math.abs(d) > 2.4) sp = Math.max(0, sp - R.brake * dt); // pull back = brake
+      else {
+        const rate = R.turn * clamp(0.45 + sp * 0.35, 0.45, 1) / (1 + Math.max(0, sp - 5) * 0.07);
+        this.facing += clamp(d, -rate * dt, rate * dt);
+        thr = inMag * clamp(Math.cos(d) * 1.3, 0.35, 1);
+        const max = (shift ? R.boost : R.max) * inMag;
+        if (R.kickMin && (sp < R.kickMin || st.kick > 0)) {
+          // e-scooter: kick-start. The motor only engages once rolling, each kick pushes during its plant phase.
+          if (st.kick <= 0 && sp < R.kickMin) st.kick = 0.001;
+          thr *= sp < R.kickMin * 0.85 ? 0.15 : 1;
+        }
+        if (sp < max) sp = Math.min(max, sp + (shift ? R.boostAccel : R.accel) * thr * (1 - 0.55 * (sp / max) * (sp / max)) * dt);
+        else sp = Math.max(max, sp - R.coast * 3 * dt);
+      }
+    } else sp = Math.max(0, sp - R.coast * dt);
+    if (st.kick > 0) {
+      const k0 = st.kick;
+      st.kick += dt / R.kickT;
+      if (st.kick > 0.2 && k0 < 0.65) sp += R.kick * (Math.min(st.kick, 0.65) - Math.max(k0, 0.2)) / 0.45; // push phase
+      if (st.kick >= 1) st.kick = sp < R.kickMin && inMag > 0.05 ? 0.001 : 0;
+    }
+    st.throttle += (thr - st.throttle) * Math.min(1, dt * 8);
+    st.boost += ((shift && thr > 0.05 ? 1 : 0) - st.boost) * Math.min(1, dt * (shift ? 4 : 3));
+    // lean into turns: tan(lean) = v * yawRate / g
+    const yr = angDiff(f0, this.facing) / Math.max(dt, 1e-4);
+    st.yawRate += (yr - st.yawRate) * Math.min(1, dt * 10);
+    const leanT = R.lean * clamp(Math.atan(sp * st.yawRate / 9.81), -0.6, 0.6);
+    st.lean += (leanT - st.lean) * Math.min(1, dt * 6);
+    this.vel.x = -Math.sin(this.facing) * sp;
+    this.vel.z = -Math.cos(this.facing) * sp;
+  }
+
   _updateBoard(dt, wx, wz, inMag, shift) {
-    const cur = Math.hypot(this.vel.x, this.vel.z);
-    let sp = cur;
+    const cur = Math.hypot(this.vel.x, this.vel.z), st = this.ride;
+    let sp = cur, pushing = false;
     if (inMag > 0.05) {
       const target = Math.atan2(-wx, -wz);
       const d = angDiff(this.facing, target);
       const backwards = Math.abs(d) > 2.4;
-      if (backwards) sp = Math.max(0, sp - 9 * dt); // brake when pulling back
+      if (backwards && sp < 0.8) { this.facing += clamp(d, -2.4 * dt, 2.4 * dt); sp = 0; } // stopped: turn the board round
+      else if (backwards) sp = Math.max(0, sp - 9 * dt); // brake when pulling back
       else {
         const turn = clamp(d, -BOARD_TURN * dt, BOARD_TURN * dt);
         this.facing += turn;
         this.bank += (clamp(d * 1.5, -1, 1) - this.bank) * Math.min(1, dt * 5);
         const max = (shift ? BOARD_BOOST : BOARD_MAX) * inMag;
-        sp += (sp < max ? BOARD_ACCEL : -BOARD_ACCEL) * dt;
+        // push off with the back foot in strokes while below the cruising speed
+        pushing = sp < max - 0.3;
+        if (pushing && st.kick <= 0) st.kick = 0.001;
+        if (sp >= max) sp -= BOARD_ACCEL * dt;
+        else if (st.kick > 0.2 && st.kick < 0.65) sp = Math.min(max, sp + BOARD_ACCEL * 2.2 * dt);
+        else if (st.kick <= 0) sp = Math.min(max, sp + BOARD_ACCEL * 0.6 * dt);
       }
     } else {
       sp = Math.max(0, sp - 1.4 * dt); // coast
       this.bank *= 1 - Math.min(1, dt * 4);
+    }
+    if (st.kick > 0) {
+      const k0 = st.kick;
+      st.kick += dt / BOARD_PUSH;
+      if (k0 < 0.2 && st.kick >= 0.2) this.gadgets?.skateFx?.push(); // shoe scuffs the ground
+      if (st.kick >= 1) st.kick = pushing ? 0.001 : 0;
     }
     this.vel.x = -Math.sin(this.facing) * sp;
     this.vel.z = -Math.cos(this.facing) * sp;
@@ -441,7 +542,7 @@ export class Player {
     if (this.flying) { // in the plane: the plane model has its own pilot
       ch.root.visible = false;
       const sl = this.gadgets?.speedLines;
-      if (sl) { sl.setAmount(this.photo ? 0 : clamp((this.speed - 60) / 40, 0, 0.25)); sl.update(dt, env, env.camera); }
+      if (sl) { sl.setAmount(this.photo ? 0 : clamp((this.speed - 60) / 40, 0, 0.25) + (this.plane?.boostFx || 0) * 0.7); sl.update(dt, env, env.camera); }
       return;
     }
     if (this.driving) { // seated out of sight in the cab; gadgets are stowed (setGadget('walk') on entry)
@@ -452,11 +553,14 @@ export class Player {
     }
     ch.root.position.copy(this.pos);
     ch.root.rotation.y = this.facing + Math.PI;
-    // skate stance: board + feet are built along the character's local x, so turn local x into the travel direction
-    if (this.gadget === 'board') ch.root.rotation.y = this.facing + Math.PI / 2;
-    ch.pose = this.gliding ? 'glide' : this.gadget === 'board' ? 'skate' : this.gadget === 'jetpack' && !this.grounded ? 'jetpack' : 'normal';
+    const ride = RIDE[this.gadget];
+    ch.root.rotation.z = ride ? -this.ride.lean : 0; // bikes / scooters lean into the turn about the tyre contact line
+    ch.pose = this.gliding ? 'glide' : this.gadget === 'board' ? 'skate' : ride ? 'ride' : this.gadget === 'jetpack' && !this.grounded ? 'jetpack' : 'normal';
     ch.lean = this.bank;
-    ch.animate(dt, this.gadget === 'board' ? 0 : this.speed, this.grounded || this.gliding, this.vel.y);
+    this.ride.pop = Math.max(0, this.ride.pop - dt * 1.45);
+    ch.skatePush = this.gadget === 'board' && this.grounded ? this.ride.kick : 0;
+    ch.skatePop = this.gadget === 'board' ? this.ride.pop : 0;
+    ch.animate(dt, this.gadget === 'board' || ride ? 0 : this.speed, this.grounded || this.gliding, this.vel.y);
     // tiny body vibration while the jetpack fires (visual only; jetpack + flames ride along)
     const vib = this._shakeAmp + this._shakeKick;
     if (vib > 0.01 && this.gadget === 'jetpack' && !this.photo) {
@@ -477,10 +581,13 @@ export class Player {
         g.glider.group.visible = this.gadget === 'glider' && (this.gliding || (g.glider.openAmount ?? this.gliderOpen) > 0.01);
         g.glider.setOpen(this.gliding ? 1 : 0); g.glider.setBank(-this.bank); g.glider.update(dt, env);
       }
-      if (g.board) g.board.update(dt, env, this.gadget === 'board' ? this.speed : 0);
+      if (g.board) g.board.update(dt, env, this.gadget === 'board' ? this.speed : 0, this.gadget === 'board' ? this.ride.pop : 0);
+      if (g.bike) g.bike.update(dt, env, this, this.gadget === 'bike');
+      if (g.scooter) g.scooter.update(dt, env, this, this.gadget === 'scooter');
+      if (g.skateFx) g.skateFx.update(dt, this, this.gadget === 'board');
       if (g.speedLines) {
         const sp3 = Math.hypot(this.speed, this.vel.y);
-        g.speedLines.setAmount(this.photo ? 0 : clamp((sp3 - 12) / 14, 0, 1));
+        g.speedLines.setAmount(this.photo ? 0 : clamp((sp3 - 12) / 14 + this.ride.fx * 0.55, 0, 1));
         g.speedLines.update(dt, env, env.camera);
       }
     }
@@ -499,19 +606,23 @@ export class Player {
     if (this.driving && this.vehicle) { this.vehicle.updateCamera(camera, dt); return; }
     if (this.flying && this.plane) { this.plane.updateCamera(camera, dt); return; }
     const sp3 = Math.hypot(this.speed, this.vel.y);
-    const fov = baseFov + clamp((sp3 - 8) / 20, 0, 1) * 12;
+    const fov = baseFov + clamp((sp3 - 8) / 20, 0, 1) * 12 + this.ride.fx * 5;
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
     const cp = Math.cos(this.pitch), spn = Math.sin(this.pitch);
     const dir = _dir.set(-Math.sin(this.yaw) * cp, spn, -Math.cos(this.yaw) * cp);
     if (this.mode === 'first') {
-      const bob = this.grounded && this.gadget !== 'board' ? Math.sin(this.character.phase) * 0.035 * Math.min(1, this.speed / 4) : 0;
-      camera.position.set(this.pos.x, this.pos.y + (this.gliding ? 1.0 : this.gadget === 'board' ? EYE - 0.15 : EYE) + bob, this.pos.z);
+      const rd = RIDE[this.gadget];
+      const bob = this.grounded && this.gadget !== 'board' && !rd ? Math.sin(this.character.phase) * 0.035 * Math.min(1, this.speed / 4) : 0;
+      const eye = this.gliding ? 1.0 : this.gadget === 'board' ? EYE - 0.15 : this.gadget === 'bike' ? EYE - 0.04 + 0.06 * this.ride.boost
+        : this.gadget === 'scooter' ? EYE + 0.1 - 0.15 * this.ride.boost : EYE;
+      camera.position.set(this.pos.x, this.pos.y + eye + bob, this.pos.z);
+      if (rd) camera.position.addScaledVector(_r.set(Math.cos(this.facing), 0, -Math.sin(this.facing)), -Math.sin(this.ride.lean) * eye * 0.8);
       camera.lookAt(_t.copy(camera.position).add(dir));
       this._applyShake(camera);
       return;
     }
     // third person: orbit behind, over the right shoulder; pull back when flying
-    this.boomTarget = this.userBoom + (this.gliding ? 5 : (!this.grounded && this.gadget === 'jetpack') ? 3 : this.gadget === 'board' ? 1 : 0);
+    this.boomTarget = this.userBoom + (this.gliding ? 5 : (!this.grounded && this.gadget === 'jetpack') ? 3 : this.gadget === 'board' ? 1 : RIDE[this.gadget] ? 1.2 : 0);
     const head = _h.set(this.pos.x, this.pos.y + (this.gliding ? 1.2 : 1.55), this.pos.z);
     const right = _r.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     head.addScaledVector(right, this.gliding ? 0 : 0.45);

@@ -79,11 +79,13 @@ function seatTexture() {
   });
 }
 function ribbonTexture() {
-  return customTex('rossAdeRibbon', 1024, 64, (g, w, h) => {
+  // one seamless repeat: the items are spread evenly over the full width so nothing overlaps or clips at the wrap
+  return customTex('rossAdeRibbon2', 2048, 64, (g, w, h) => {
     g.fillStyle = '#060606'; g.fillRect(0, 0, w, h);
-    g.font = '900 44px "Arial Black", Arial, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center';
-    const items = ['PURDUE', '★', 'BOILER UP!', '★', 'HAIL PURDUE', '★'];
-    let x = 70; for (const t of items) { g.fillStyle = t === '★' ? '#ffffff' : PURDUE_GOLD; g.fillText(t, x, h / 2 + 2); x += t === '★' ? 90 : g.measureText(t).width + 60; }
+    g.font = '900 44px "Arial Black", Arial, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
+    const items = ['PURDUE', '★', 'BOILER UP!', '★', 'HAIL PURDUE', '★', 'BOILERMAKERS', '★'];
+    const ws = items.map((t) => g.measureText(t).width); const gap = (w - ws.reduce((s, v) => s + v, 0)) / items.length;
+    let x = gap / 2; items.forEach((t, i) => { g.fillStyle = t === '★' ? '#ffffff' : PURDUE_GOLD; g.fillText(t, x, h / 2 + 2); x += ws[i] + gap; });
   });
 }
 /** Idle frame of the south video board (gameday.js replaces it with live frames). */
@@ -218,7 +220,7 @@ export function build(ctx, lm) {
       // riser at d1 (inward facing) up to the next row
       if (r + 1 < rows.length && nextY > R.y) {
         const c0 = P3(s0, R.d1, nextY), c1 = P3(s1, R.d1, nextY); const Lr = Math.hypot(...sub(b1, b0));
-        if (rows[r + 1].walk) { oq(ribbon, b0, b1, c1, c0, inward, [[uRib / 24, 0], [(uRib + Lr) / 24, 0], [(uRib + Lr) / 24, 1], [uRib / 24, 1]]); }
+        if (rows[r + 1].walk) { oq(ribbon, b0, b1, c1, c0, inward, [[uRib / 48, 0], [(uRib + Lr) / 48, 0], [(uRib + Lr) / 48, 1], [uRib / 48, 1]]); }
         else oq(steps, b0, b1, c1, c0, inward, [[0, R.y], [Lr, R.y], [Lr, nextY], [0, nextY]]);
       }
       // seats (not in aisles)
@@ -250,6 +252,24 @@ export function build(ctx, lm) {
   for (const sig of [0, Ltot]) {
     const pts = profClean.map(([d, y]) => P3(sig, d, y));
     for (const [i, j, k] of profTris) oq(outer, pts[i], pts[j], pts[k], pts[k], [-1, 0, 0]);
+  }
+  // exposed ends of the horseshoe and the sides of the south stand: cast-in-place raker beams, columns and a concourse
+  // tie beam on the end walls (instead of a blank slab), all touching the wall they stiffen
+  {
+    const yAt = (d) => { if (d < rows[0].d0) return FW; for (const R of rows) if (d <= R.d1) return R.y; return YTOP; };
+    for (const sg of [-1, 1]) {
+      const zz = (d) => sg * (WI + d);
+      for (const d of [3.2, 9.5, 15.8, 22.1, 28.4, 34.7, 41.0, D - 0.35]) { const h = yAt(d); b.box('concrete', XS - 0.3, h / 2, zz(d), 0.6, h, 0.7); }
+      b.add('concrete', beamGeo([XS - 0.32, FW - 0.45, zz(0.3)], [XS - 0.32, YTOP - 0.45, zz(D - 0.3)], 0.64, 0.9));
+      const d7 = rows.find((R) => R.y > 7.6)?.d0 ?? 12; b.add('concrete', beamGeo([XS - 0.3, 7.0, zz(d7)], [XS - 0.3, 7.0, zz(D)], 0.62, 0.6));
+    }
+    const SSD = Math.abs(LAY.SS.x1 - LAY.SS.x0); const sYat = (d) => { if (d < LAY.srows[0].d0) return LAY.SS.fw; for (const R of LAY.srows) if (d <= R.d1) return R.y; return LAY.srows[LAY.srows.length - 1].y + 0.4; };
+    const szl = (d) => LAY.SS.zl0 + (LAY.SS.zl1 - LAY.SS.zl0) * (d / SSD), szr = (d) => LAY.SS.zr0 + (LAY.SS.zr1 - LAY.SS.zr0) * (d / SSD), ssx = (d) => LAY.SS.x0 - d;
+    for (const [zf, sg] of [[szl, -1], [szr, 1]]) {
+      const ry = Math.atan2((zf(SSD) - zf(0)) / SSD, -1);
+      for (let d = 2.6; d < SSD; d += 5.6) { const h = sYat(d); b.add('concrete', xform(boxGeo(0.6, h, 0.6), ssx(d), h / 2, zf(d) + sg * 0.28, ry)); }
+      b.add('concrete', beamGeo([ssx(0.3), LAY.SS.fw - 0.45, zf(0.3) + sg * 0.3], [ssx(SSD - 0.2), sYat(SSD) - 0.45, zf(SSD - 0.2) + sg * 0.3], 0.62, 0.9));
+    }
   }
   // exterior frame columns + concourse bands around the bowl
   for (let s = 3; s < Ltot; s += 9) {
@@ -387,17 +407,18 @@ export function build(ctx, lm) {
   // side of the main screen, gold PURDUE letters standing on top. The screen is a live canvas: gameday.js redraws it
   // (score, clock, broadcast view) through ctx.rossBoard; until then it shows a static Purdue frame.
   {
-    const bx = SS.x1 - 4.5, bw = 40, bh = 16, by = SYR + 3.6;
+    const bx = SS.x1 - 4.5, bw = 45.8, bh = 17.3, by = SYR + 3.6; // 2020 Daktronics board: 150.33 x 56.75 ft
     const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 512;
     const bt = new THREE.CanvasTexture(cv); bt.colorSpace = THREE.SRGBColorSpace; bt.anisotropy = 8;
     drawBoardIdle(cv.getContext('2d'), cv.width, cv.height); bt.needsUpdate = true;
     M.rossBoard = nightMat(new THREE.MeshStandardMaterial({ map: bt, emissiveMap: bt, emissive: new THREE.Color('#ffffff'), roughness: 0.35 }), 0.9, 1.5);
     ctx.rossBoard = { canvas: cv, tex: bt, w: bw, h: bh };
-    for (const sz of [-12, 0, 12]) b.box('metalDark', bx - 0.8, by / 2, sz, 1.8, by, 1.8);
+    for (const sz of [-17, 0, 17]) { b.box('metalDark', bx - 0.8, by / 2, sz, 1.8, by, 1.8); b.box('concrete', bx - 0.8, 0.4, sz, 2.6, 0.8, 2.6); } // legs on footings
+    for (const sz of [-8.5, 8.5]) b.add('metalDark', beamGeo([bx - 0.8, 2.0, sz * 2], [bx - 0.8, by - 0.6, 0], 0.4, 0.4)); // diagonal bracing between the legs
     b.box('black', bx, by + bh / 2, 0, 2.4, bh + 1.4, bw + 1.4);
     b.add('rossBoard', xform(new THREE.PlaneGeometry(bw, bh), bx + 1.22, by + bh / 2, 0, Math.PI / 2));
     // PURDUE letters on a slim black plinth on top of the board
-    b.box('black', bx, by + bh + 1.0, 0, 1.6, 0.9, 15.5);
+    b.box('black', bx, by + bh + 1.0, 0, 1.6, 0.9, 17.5);
     const lt = customTex('rossAdeLetters', 1024, 192, (g, w, h) => {
       g.clearRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle';
       g.font = '900 176px "Arial Black", Impact, sans-serif';
@@ -406,10 +427,10 @@ export function build(ctx, lm) {
       g.fillStyle = gr; g.fillText('PURDUE', w / 2, h / 2 + 6, w * 0.97);
     }, { clamp: true });
     M.rossLetters = nightMat(new THREE.MeshStandardMaterial({ map: lt, alphaTest: 0.5, emissive: new THREE.Color('#e4cf94'), emissiveMap: lt, roughness: 0.4, metalness: 0.35 }), 0.04, 0.5);
-    for (const [dx, ry] of [[0.55, Math.PI / 2], [-0.55, -Math.PI / 2]]) b.add('rossLetters', xform(new THREE.PlaneGeometry(16, 3.0), bx + dx, by + bh + 2.95, 0, ry));
+    for (const [dx, ry] of [[0.55, Math.PI / 2], [-0.55, -Math.PI / 2]]) b.add('rossLetters', xform(new THREE.PlaneGeometry(18, 3.4), bx + dx, by + bh + 3.15, 0, ry));
     const back = customTex('rossAdeBack', 1024, 160, (g, w, h) => { g.fillStyle = '#111'; g.fillRect(0, 0, w, h); g.fillStyle = PURDUE_GOLD; g.font = '900 96px "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ROSS–ADE STADIUM', w / 2, h / 2 + 4, w * 0.92); }, { clamp: true });
     M.rossBack = new THREE.MeshStandardMaterial({ map: back, roughness: 0.5 });
-    b.add('rossBack', xform(new THREE.PlaneGeometry(30, 4.4), bx - 1.22, by + bh - 3.4, 0, -Math.PI / 2));
+    b.add('rossBack', xform(new THREE.PlaneGeometry(34, 4.6), bx - 1.22, by + bh - 3.4, 0, -Math.PI / 2));
   }
   // ---- west press-box tower over the OSM west building
   let pressBase = null;
@@ -475,8 +496,16 @@ export function build(ctx, lm) {
   for (const sz of [-1, 1]) {
     const px = SS.x1 + 2, pz = sz * (WI + 20);
     b.add('metalDark', xform(cylGeo(0.28, 0.55, 40, 8), px, 20, pz));
-    b.box('metalDark', px + 0.6, 40.6, pz, 0.6, 2.4, 3.6);
-    b.add('floodlight', xform(new THREE.PlaneGeometry(3.2, 2.0), px + 0.92, 40.6, pz, Math.PI / 2));
+    // head frame: a ladder rack on the pole top carrying 2 x 4 LED fixtures aimed at the field centre
+    const yaw = Math.atan2(-px, -pz), one = new THREE.Vector3(1, 1, 1);
+    const hm = new THREE.Matrix4().compose(new THREE.Vector3(px, 40.4, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), one);
+    for (const y of [-1.1, 1.1]) b.add('metalDark', xform(boxGeo(4.4, 0.22, 0.22), 0, y, 0.35), hm);
+    for (const x of [-2.1, 2.1]) b.add('metalDark', xform(boxGeo(0.22, 2.6, 0.22), x, 0, 0.35), hm);
+    b.add('metalDark', xform(boxGeo(0.5, 0.5, 0.6), 0, -0.6, 0.1), hm); // pole-top adapter
+    for (const y of [-0.55, 0.55]) for (let k = 0; k < 4; k++) {
+      const fm = hm.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(-1.5 + k, y, 0.75), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, 0, 0)), one));
+      b.add('metalDark', xform(boxGeo(0.85, 0.7, 0.45), 0, 0, -0.22), fm); b.add('floodlight', new THREE.CircleGeometry(0.31, 10).translate(0, 0, 0.01), fm);
+    }
   }
 
   // ---- east-side light frame (game-day photos): a row of tall dark columns behind the east stand carrying a
@@ -491,12 +520,19 @@ export function build(ctx, lm) {
       b.box('metalDark', x, HM / 2, ZM, 1.1, HM, 1.7);
       b.box('metalDark', x, HM * 0.62, ZM - 1.6, 0.5, 0.5, 3.2); // tie back into the stand frame
     }
-    // light bar: a deep beam on top with an LED strip on its field side, tilted toward the field
+    // light bar: a deep beam on top carrying two rows of individual LED fixtures (housing + lens) aimed at the field
     const L = X1 - X0 + 3, cx = (X0 + X1) / 2;
     b.box('metalDark', cx, HM + 0.5, ZM, L, 1.4, 1.9);
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(cx, HM + 0.45, ZM - 0.97), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, Math.PI, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
-    b.add('floodlight', new THREE.PlaneGeometry(L - 0.6, 0.85), m);
     b.box('metalDark', cx, HM - 2.6, ZM, L, 0.45, 0.45);
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.42, Math.PI, 0, 'YXZ')), one = new THREE.Vector3(1, 1, 1);
+    for (const [yy, zz, off] of [[HM + 1.75, ZM - 0.35, 0], [HM - 0.55, ZM - 1.25, 1.2]]) {
+      for (let x = X0 - 0.5 + off; x <= X1 + 0.5; x += 2.4) {
+        const m = new THREE.Matrix4().compose(new THREE.Vector3(x, yy, zz), q, one);
+        b.add('metalDark', xform(boxGeo(0.95, 0.75, 0.5), 0, 0, -0.25), m);
+        b.add('floodlight', new THREE.CircleGeometry(0.34, 10).translate(0, 0, 0.01), m);
+        b.add('metalDark', beamGeo([x, yy - 0.3, zz + 0.3], [x, yy - 0.3, ZM - (yy > HM ? 0 : 0.95)], 0.12, 0.12)); // yoke arm back to the bar
+      }
+    }
   }
 
   // ---- concourse plaza paving under the open south end & gates
@@ -535,6 +571,24 @@ export function build(ctx, lm) {
     for (let k = 0; k < 8; k++) banner(SS.x0 + 0.06, -21 + k * 6, Math.PI / 2, k + 1); // south stand front wall
   }
 
+  // ---- 2019 LED ribbon board above the north end-zone seating (575 x 10 ft), standing on the top rail, facing the
+  // field; black cabinet back/top/ends, short posts down onto the rail cap
+  const RIB_HS = 0.5 * (175 / (WI + D)) * WI; // half-span in inner-line arc length (sigma)
+  {
+    const s0 = sigT - RIB_HS, s1 = sigT + RIB_HS, NSEG = 40; const y0 = YRAIL + 0.45, y1 = y0 + 3.05;
+    const fr = new Raw(), bk = new Raw(); let u = 0;
+    for (let i = 0; i < NSEG; i++) {
+      const a = s0 + ((s1 - s0) * i) / NSEG, c = s0 + ((s1 - s0) * (i + 1)) / NSEG; const [, , nx, nz] = bowl((a + c) / 2, 0); const inw = [-nx, 0, -nz];
+      const F0 = P3(a, D - 0.32, y0), F1 = P3(c, D - 0.32, y0), G0 = P3(a, D - 0.02, y0), G1 = P3(c, D - 0.02, y0); const l = Math.hypot(...sub(F1, F0));
+      oq(fr, F0, F1, P3(c, D - 0.32, y1), P3(a, D - 0.32, y1), inw, [[u / 96, 0], [(u + l) / 96, 0], [(u + l) / 96, 1], [u / 96, 1]]); u += l;
+      oq(bk, G0, G1, P3(c, D - 0.02, y1), P3(a, D - 0.02, y1), [nx, 0, nz]);
+      oq(bk, P3(a, D - 0.32, y1), P3(c, D - 0.32, y1), P3(c, D - 0.02, y1), P3(a, D - 0.02, y1), [0, 1, 0]);
+      oq(bk, F0, F1, G1, G0, [0, -1, 0]);
+    }
+    for (const [s, sg] of [[s0, -1], [s1, 1]]) { const [, , nx, nz] = bowl(s, 0); const t = [-nz * sg, 0, nx * sg]; oq(bk, P3(s, D - 0.32, y0), P3(s, D - 0.02, y0), P3(s, D - 0.02, y1), P3(s, D - 0.32, y1), t); }
+    for (let s = s0 + 1; s < s1; s += (s1 - s0) / 14) { const [x, z] = bowl(s, D - 0.17); b.box('metalDark', x, (YRAIL + y0) / 2, z, 0.3, y0 - YRAIL + 0.02, 0.3); }
+    b.add('rossRibbon', fr.geo()); b.add('black', bk.geo());
+  }
   // ---- flags on the top rim (waving: vertex shader on uTime)
   {
     const ft = customTex('rossAdeFlags', 512, 128, (g, w, h) => {
@@ -565,7 +619,7 @@ export function build(ctx, lm) {
       b.add('rossFlag', xform(g, x, ybase + 6.6, z, Math.atan2(nx, nz) + Math.PI / 2)); // flies parallel to the rim
     };
     let k = 0;
-    for (let s = 10; s < Ltot - 5; s += 24, k++) { const [x, z, nx, nz] = bowl(s, D - 0.15); flag(x, z, nx, nz, Math.abs(s - sigT) < 12 ? 3 : (k % 3 === 2 ? 2 : k % 2), YRAIL); }
+    for (let s = 10; s < Ltot - 5; s += 24, k++) { if (Math.abs(s - sigT) < RIB_HS + 2) continue; const [x, z, nx, nz] = bowl(s, D - 0.15); flag(x, z, nx, nz, k % 3 === 2 ? 2 : k % 2, YRAIL); }
     for (const zz of [-20, 0, 20]) flag(SS.x1 + 0.2, zz, -1, 0, zz === 0 ? 3 : 0, SYR);
   }
 

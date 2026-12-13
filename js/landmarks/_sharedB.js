@@ -241,12 +241,28 @@ export function windowTex(kind) {
     const W = 256, Hh = 512;
     const c = mkCanvas(W, Hh), g = c.getContext('2d'), e = mkCanvas(W, Hh), eg = e.getContext('2d');
     const rnd = rng(kind.length * 31 + 7);
-    // glass base: sky reflection gradient + diagonal sheen
+    // glass: a dim room seen through the pane (ceiling darker, floor/back wall warmer), a soft sky reflection
+    // fading down the pane, a faint tree-line band, and a diagonal sheen; panes vary slightly in tone
     const glass = (x, y, w, h) => {
-      const grd = g.createLinearGradient(x, y, x + w * 0.3, y + h);
-      grd.addColorStop(0, '#8ea6b9'); grd.addColorStop(0.45, '#4c6274'); grd.addColorStop(1, '#26323d');
-      g.fillStyle = grd; g.fillRect(x, y, w, h);
-      g.fillStyle = 'rgba(255,255,255,0.08)'; g.beginPath(); g.moveTo(x + w * 0.1, y + h); g.lineTo(x + w * 0.45, y + h); g.lineTo(x + w * 0.9, y); g.lineTo(x + w * 0.55, y); g.fill();
+      const k = 0.85 + rnd() * 0.3;
+      const room = g.createLinearGradient(x, y, x, y + h);
+      room.addColorStop(0, rgb(34 * k, 36 * k, 40 * k)); room.addColorStop(0.55, rgb(52 * k, 48 * k, 44 * k)); room.addColorStop(1, rgb(70 * k, 60 * k, 50 * k));
+      g.fillStyle = room; g.fillRect(x, y, w, h);
+      const sky = g.createLinearGradient(x, y, x + w * 0.25, y + h);
+      sky.addColorStop(0, 'rgba(170,196,220,0.62)'); sky.addColorStop(0.42, 'rgba(120,146,168,0.32)'); sky.addColorStop(0.62, 'rgba(70,92,70,0.22)'); sky.addColorStop(1, 'rgba(40,50,45,0.05)');
+      g.fillStyle = sky; g.fillRect(x, y, w, h);
+      g.fillStyle = 'rgba(255,255,255,0.07)'; g.beginPath(); g.moveTo(x + w * 0.1, y + h); g.lineTo(x + w * 0.38, y + h); g.lineTo(x + w * 0.82, y); g.lineTo(x + w * 0.54, y); g.fill();
+      g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x, y, w, Math.max(2, h * 0.04)); // shadow of the rail above
+    };
+    // drapes gathered at both sides of an opening (cream / sage / burgundy), translucent warm at night
+    const drapes = (x, y, w, h) => {
+      const cols = ['226,214,190', '176,184,160', '132,58,52', '214,204,182'];
+      const c0 = cols[Math.floor(rnd() * cols.length)], dw = w * (0.16 + rnd() * 0.08);
+      for (const [dx, dir] of [[x, 1], [x + w - dw, -1]]) {
+        for (let i = 0; i < 5; i++) { const t = i / 5; g.fillStyle = `rgba(${c0},${0.78 + (i % 2) * 0.12})`; g.fillRect(dx + t * dw, y, dw / 5 + 0.5, h); }
+        eg.fillStyle = 'rgba(120,70,30,0.55)'; eg.fillRect(dx, y, dw, h);
+        void dir;
+      }
     };
     const lit = (x, y, w, h, warm = true) => {
       const grd = eg.createLinearGradient(x, y, x, y + h);
@@ -267,9 +283,18 @@ export function windowTex(kind) {
         }
       };
       panes(f, Hh / 2 - 6); panes(Hh / 2 + 6, Hh - f);
-      // pull-down shade on the upper sash for variety
-      g.fillStyle = 'rgba(225,215,190,0.55)'; g.fillRect(f, f, W - 2 * f, Hh * 0.12);
-      eg.fillStyle = 'rgba(0,0,0,0.35)'; eg.fillRect(f, f, W - 2 * f, Hh * 0.12);
+      // roller blind part-way down the upper sash, drapes either side seen through the muntins
+      g.fillStyle = 'rgba(232,224,204,0.88)'; g.fillRect(f, f, W - 2 * f, Hh * 0.17);
+      g.fillStyle = 'rgba(120,110,90,0.6)'; g.fillRect(f, f + Hh * 0.17 - 3, W - 2 * f, 3);
+      eg.fillStyle = 'rgba(150,110,60,0.9)'; eg.fillRect(f, f, W - 2 * f, Hh * 0.17);
+      g.save(); g.beginPath(); for (const [y0, y1] of [[f, Hh / 2 - 6], [Hh / 2 + 6, Hh - f]]) g.rect(f, y0, W - 2 * f, y1 - y0); g.clip();
+      drapes(f, f + Hh * 0.17, W - 2 * f, Hh - 2 * f - Hh * 0.17); g.restore();
+      // re-draw the muntins over the drapes, and the thicker meeting rail
+      g.fillStyle = fr; const pw = (W - 2 * f - 10) / 3;
+      for (const i of [1, 2]) g.fillRect(f + i * pw + (i - 1) * 5, f, 5, Hh - 2 * f);
+      g.fillRect(0, Hh / 2 - 9, W, 18);
+      for (const [y0, y1] of [[f, Hh / 2 - 6], [Hh / 2 + 6, Hh - f]]) g.fillRect(f, y0 + (y1 - y0 - 5) / 2, W - 2 * f, 5);
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, Hh / 2 + 9, W, 3);
     } else if (kind === 'leaded') {
       const stone = '#d4c9ae';
       g.fillStyle = stone; g.fillRect(0, 0, W, Hh);

@@ -20,19 +20,34 @@ function colored(g, c) {
 const box = (w, h, d, x, y, z, c) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return colored(g, c); };
 const cyl = (r0, r1, h, s, x, y, z, c, open = false) => { const g = new THREE.CylinderGeometry(r1, r0, h, s, 1, open); g.translate(x, y + h / 2, z); return colored(g, c); };
 
+const lathe = (prof, seg, c) => colored(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(Math.max(1e-4, r), y)), seg), c);
+// campus acorn standard (black cast-iron 'Washington' post): stepped octagonal plinth, bell-shaped turned base with
+// beads, fluted tapering shaft with a collar, ladder-rest arms and banner arms ending in ball finials, a tulip fitter
+// holding the acorn globe, and a ribbed crown cap with a finial. Globe sits 3.95 .. 4.75.
 function acornGeo() {
   const K = lin('#17191a');
   const parts = [
-    cyl(0.2, 0.16, 0.5, 8, 0, 0, 0, K),
-    cyl(0.12, 0.1, 0.18, 8, 0, 0.5, 0, K),
-    cyl(0.075, 0.06, 3.0, 6, 0, 0.68, 0, K, true),
-    cyl(0.1, 0.12, 0.1, 8, 0, 3.68, 0, K, true),
-    cyl(0.16, 0.2, 0.12, 8, 0, 3.78, 0, K), // fitter under globe
+    lathe([[0, 0], [0.27, 0], [0.27, 0.06], [0.24, 0.09], [0.24, 0.16], [0.2, 0.2], [0.21, 0.42], [0.17, 0.56], [0.12, 0.66], [0.14, 0.7], [0.14, 0.75], [0.1, 0.78],
+      [0.095, 0.95], [0.12, 0.98], [0.12, 1.03], [0.085, 1.06], [0, 1.06]], 12, K),
+    cyl(0.085, 0.06, 2.55, 8, 0, 1.06, 0, K, true),                  // fluted shaft (octagonal)
+    lathe([[0, 3.56], [0.09, 3.56], [0.1, 3.6], [0.075, 3.63], [0.075, 3.7], [0.11, 3.74], [0.1, 3.78], [0, 3.78]], 10, K), // collar
+    lathe([[0, 3.78], [0.06, 3.78], [0.07, 3.82], [0.11, 3.86], [0.17, 3.92], [0.19, 3.95], [0.16, 3.96], [0, 3.96]], 12, K), // tulip fitter
+    // crown cap: ribbed dome over the globe, then a ball and spike finial
+    lathe([[0, 4.7], [0.2, 4.7], [0.24, 4.72], [0.23, 4.76], [0.18, 4.82], [0.1, 4.9], [0.05, 4.94], [0.06, 4.98], [0.05, 5.02], [0, 5.02]], 12, K),
   ];
-  // cap + finial above globe (globe centre ~4.25)
-  const cap = new THREE.ConeGeometry(0.26, 0.22, 10); cap.translate(0, 4.72, 0); parts.push(colored(cap, K));
-  const fin = new THREE.ConeGeometry(0.05, 0.25, 6); fin.translate(0, 4.95, 0); parts.push(colored(fin, K));
-  for (const y of [2.45, 3.45]) { const br = new THREE.BoxGeometry(1.2, 0.035, 0.035); br.translate(0, y, 0); parts.push(colored(br, K)); }
+  for (let i = 0; i < 6; i++) { const r = new THREE.BoxGeometry(0.02, 0.18, 0.05); r.rotateZ(-0.62); r.translate(0.16, 4.8, 0); r.rotateY((i / 6) * Math.PI * 2); parts.push(colored(r, K)); }
+  const ball = new THREE.SphereGeometry(0.045, 8, 6); ball.translate(0, 5.07, 0); parts.push(colored(ball, K));
+  const sp = new THREE.ConeGeometry(0.02, 0.16, 6); sp.translate(0, 5.18, 0); parts.push(colored(sp, K));
+  // banner arms (top / bottom) running through the shaft, scroll brackets under them, ball finials at the ends
+  for (const y of [2.45, 3.45]) {
+    const br = new THREE.CylinderGeometry(0.018, 0.018, 1.22, 6); br.rotateZ(Math.PI / 2); br.translate(0, y, 0); parts.push(colored(br, K));
+    for (const sx of [-1, 1]) {
+      const e = new THREE.SphereGeometry(0.035, 6, 5); e.translate(sx * 0.62, y, 0); parts.push(colored(e, K));
+      const sc = new THREE.TorusGeometry(0.08, 0.012, 4, 8, Math.PI / 2); sc.rotateZ(sx > 0 ? -Math.PI / 2 : Math.PI); sc.translate(sx * 0.07, y - 0.0, 0); parts.push(colored(sc, K));
+    }
+  }
+  // ladder rest just under the fitter
+  const lr = new THREE.BoxGeometry(0.5, 0.03, 0.03); lr.rotateY(Math.PI / 2); lr.translate(0, 3.5, 0); parts.push(colored(lr, K));
   return mergeGeometries(parts);
 }
 
@@ -87,10 +102,8 @@ function bannerMat(ctx, mask, bg, fg, key) {
 }
 
 function acornGlobe() {
-  const g = new THREE.SphereGeometry(0.27, 10, 7);
-  g.scale(1, 1.35, 1);
-  g.translate(0, 4.27, 0);
-  return g;
+  // acorn-shaped clear/frosted globe: narrow neck in the fitter, full belly, rounded shoulder under the crown
+  return new THREE.LatheGeometry([[0.001, 3.95], [0.13, 3.95], [0.2, 4.03], [0.25, 4.17], [0.26, 4.33], [0.25, 4.5], [0.23, 4.62], [0.2, 4.7], [0.001, 4.71]].map(([r, y]) => new THREE.Vector2(r, y)), 12);
 }
 function cobraGeo() {
   const G = lin('#8a8d8f');
@@ -233,7 +246,7 @@ export function buildProps(ctx, parent, helpers) {
   const withEm = (g, e) => { g.setAttribute('aEm', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(e), 1)); return g; };
   const GLOW = lin('#f4efe4'), KK = lin('#17191a'), GG = lin('#8a8d8f');
   const acornHi = mergeGeometries([withEm(acornGeo(), 0), withEm(colored(acornGlobe(), GLOW), 1)]);
-  const oct = new THREE.OctahedronGeometry(0.3, 0); oct.scale(1, 1.3, 1); oct.translate(0, 4.27, 0);
+  const oct = new THREE.OctahedronGeometry(0.3, 0); oct.scale(0.85, 1.3, 0.85); oct.translate(0, 4.33, 0);
   const acornLo = mergeGeometries([withEm(cyl(0.12, 0.07, 4.0, 5, 0, 0, 0, KK), 0), withEm(colored(oct, GLOW), 1)]);
   const cobraHi = mergeGeometries([withEm(cobraGeo(), 0), withEm(colored(cobraLens(), GLOW), 1)]);
   const arm = new THREE.BoxGeometry(2.8, 0.1, 0.1); arm.translate(1.4, 9.05, 0);

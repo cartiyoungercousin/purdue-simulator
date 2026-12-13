@@ -17,10 +17,11 @@
 import * as THREE from 'three';
 import {
   drawCourt, COURT_W, COURT_D, Atlas, signCell, restroomCell, bigSignCell, logoCell, bannerCell, menuCell, muralCell,
-  drawMerch, drawRibbon, drawLedBoard, drawVideoboard, GOLD,
+  drawMerch, drawRibbon, drawLedBoard, drawVideoboard, drawPropAtlas, drawShotClock, GOLD,
 } from './mackey_tex.js';
 import { buildFans } from './mackey_fans.js';
 import { createGame } from './mackey_game.js';
+import { createLive, registerOutside } from './mackey_live.js';
 
 const D2R = Math.PI / 180, TAU = Math.PI * 2;
 const CY = 5.4;                         // concourse / cross-aisle level
@@ -44,6 +45,7 @@ const rU = (k) => RX2 + k * TU;                       // upper row k inner radiu
 export function meta(ctx) {
   const lm = ctx.data?.landmarks?.mackey;
   if (!lm) return null;
+  registerOutside(ctx, [lm.x, lm.z]); // the game can be heard from outside the doors
   const doors = LOBBIES.map((L) => {
     const t = L.deg * D2R, c = Math.cos(t), s = Math.sin(t);
     return { out: [c * L.out, s * L.out], outYaw: Math.atan2(-c, -s), in: [c * 44.2, s * 44.2], inYaw: Math.atan2(c, s), label: L.label };
@@ -209,7 +211,9 @@ export async function build(ctx, K) {
   const merchTex = K.tex('merch', 1024, 512, drawMerch, { repeat: [1, 1] });
   const ribbonTex = K.tex('ribbon', 2048, 64, drawRibbon, { repeat: [-6, 1] });
   const ledTex = K.tex('ledboard', 2048, 128, drawLedBoard, { repeat: [1, 1] });
-  const vbTex = K.tex('videoboard', 1024, 512, (g, w, h) => drawVideoboard(g, w, h, { home: 64, away: 57, clock: '8:42', shot: 30, players: [], frame: 0 }), { clamp: true });
+  const vbTex = K.tex('videoboard', 1024, 512, (g, w, h) => drawVideoboard(g, w, h, { home: 55, away: 47, clock: '12:23', shot: '', players: [], frame: 0 }), { clamp: true });
+  const shotTex = K.tex('shotclock', 256, 160, (g, w, h) => drawShotClock(g, w, h, { clock: '12:23', shot: '30' }), { clamp: true });
+  const propTex = K.tex('fanProps', 2048, 1024, drawPropAtlas, { clamp: true });
   mat('signs', { map: signTex, emissiveMap: signTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 0.85, roughness: 0.5, transparent: true, alphaTest: 0.05 });
   mat('banners', { map: bannerTex, side: T.DoubleSide, roughness: 0.9, transparent: true, alphaTest: 0.4, emissiveMap: bannerTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 0.12 });
   mat('menus', { map: menuTex, emissiveMap: menuTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 1.0 });
@@ -217,6 +221,7 @@ export async function build(ctx, K) {
   mat('merch', { map: merchTex, roughness: 0.85 });
   mat('ribbon', { map: ribbonTex, emissiveMap: ribbonTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 1.4, side: T.BackSide });
   mat('ledBoard', { map: ledTex, emissiveMap: ledTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 1.3 });
+  mat('shotclock', { map: shotTex, emissiveMap: shotTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 1.5 });
   mat('vb', { map: vbTex, emissiveMap: vbTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 1.25, roughness: 0.4 });
 
   // ================================================================================================ helpers
@@ -684,6 +689,9 @@ export async function build(ctx, K) {
     for (const [w, h, x, y] of [[1.83, 0.05, 0, 3.97], [1.83, 0.05, 0, 2.9], [0.05, 1.07, 0.915, 3.435], [0.05, 1.07, -0.915, 3.435]]) K.box('black', x, y, s * 13.105, w, h, 0.05, { solid: false });
     for (const [w, h, x, y] of [[0.61, 0.04, 0, 3.53], [0.61, 0.04, 0, 3.10], [0.04, 0.457, 0.305, 3.32], [0.04, 0.457, -0.305, 3.32]]) K.box('white', x, y, s * (13.105 - 0.02), w, h, 0.01, { solid: false });
     K.box('pad', 0, 2.87, s * 13.105, 1.95, 0.09, 0.1, { solid: false });
+    K.box('black', 0, 4.27, s * 13.13, 0.82, 0.56, 0.2, { solid: false });
+    cellPlane('shotclock', [0, 0, 1, 1], 0.76, 0.48, 0, 4.27, s * (13.13 - 0.105), s > 0 ? Math.PI : 0);
+    cellPlane('shotclock', [0, 0, 1, 1], 0.76, 0.48, 0, 4.27, s * (13.13 + 0.105), s > 0 ? 0 : Math.PI);
     const tor = new T.TorusGeometry(0.2286, 0.012, 6, 28); tor.rotateX(Math.PI / 2); K.add('rim', tor, mtx(0, 3.05, s * 12.725));
     K.box('rim', 0, 3.02, s * 12.98, 0.14, 0.06, 0.16, { solid: false });
     const net = new T.CylinderGeometry(0.225, 0.15, 0.45, 14, 1, true); K.add('net', net, mtx(0, 3.05 - 0.225, s * 12.725));
@@ -706,16 +714,13 @@ export async function build(ctx, K) {
       const z = sz * (5.6 + i * 0.55);
       K.box('chair', 10.5, 0.45, z, 0.48, 0.08, 0.46, { solid: false });
       K.box('chair', 10.73, 0.75, z, 0.07, 0.55, 0.46, { solid: false });
-      if (i % 5 !== 4) K.person(10.47, 0.47, z, -Math.PI / 2, { pose: 'sit', top: i < 9 ? topA : topB });
     }
     K.solid(10.6, sz * 9.2, 0.6, 7.9, { y0: 0, y1: 1.0 });
-    for (let i = 0; i < 6; i++) { const z = sz * (6 + i * 1.2); K.box('chair', 11.7, 0.45, z, 0.48, 0.08, 0.46, { solid: false }); K.person(11.67, 0.47, z, -Math.PI / 2, { pose: 'sit', top: i % 2 ? '#3a3a3c' : topA }); }
+    for (let i = 0; i < 6; i++) { const z = sz * (6 + i * 1.2); K.box('chair', 11.7, 0.45, z, 0.48, 0.08, 0.46, { solid: false }); void topA; void topB; }
     K.box('stainless', 11.0, 0.45, sz * 13.6, 0.5, 0.9, 0.5); // water cooler
     K.cyl(sz < 0 ? 'gold' : 'rim', 11.0, 1.05, sz * 13.6, 0.18, 0.18, 0.3, { solid: false });
   }
-  // head coaches pacing their coaching boxes
-  K.walker([[8.6, -3.8], [8.4, -7.6]], { pingpong: true, speed: 0.55, top: '#141414', h: 1.0 });
-  K.walker([[8.6, 4.2], [8.5, 7.4]], { pingpong: true, speed: 0.5, top: '#2a3550', h: 0.98 });
+  // (players, benches, coaches, officials, cheerleaders, the Golden Girl and Purdue Pete are animated by mackey_game.js)
   // west "pit": two rows of courtside chairs with fans
   for (const x of [-10.0, -11.15]) {
     for (let z = -12.1; z <= 12.1; z += 0.56) {
@@ -725,17 +730,6 @@ export async function build(ctx, K) {
     }
     K.solid(x, 0, 0.6, 24.8, { y0: 0, y1: 0.9 });
   }
-  // Purdue cheerleaders + Purdue Pete on the baselines
-  for (const s of [-1, 1]) for (const sx of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      const x = sx * (8.6 + i * 0.9), z = s * 16.2;
-      if (i === 1) K.walker([[x - 0.4, z], [x + 0.4, z - s * 0.3]], { pingpong: true, speed: 0.6, top: i % 2 ? '#c9a227' : '#141414', h: 0.95 });
-      else K.person(x, 0, z, s > 0 ? Math.PI : 0, { pose: 'stand', top: i % 2 ? '#c9a227' : '#141414', h: 0.95 });
-    }
-  }
-  K.person(-10.4, 0, 16.0, Math.PI + 0.5, { pose: 'stand', top: '#c28e0e', h: 1.12 });
-  K.cyl('wood', -10.0, 0.5, 16.2, 0.03, 0.03, 1.0, { solid: false, seg: 6 });
-  K.box('goldShiny', -10.0, 1.05, 16.2, 0.35, 0.18, 0.18, { solid: false });
   // band instruments (sousaphone bells, drums) in the SW-corner band section
   for (let i = 0; i < 7; i++) {
     const k = 7 + (i % 5), th = (130 + i * 2.6) * D2R, j = Math.floor(th / DS), rr = rL(k + 1, j) - 0.55;
@@ -769,37 +763,14 @@ export async function build(ctx, K) {
 
   // ================================================================================================ geometry flush, crowd, game
   flushQuads();
-  const crowd = buildFans(ctx, fans, 2024);
-  K.extra.push(crowd.mesh, crowd.meshNear);
+  const crowd = buildFans(ctx, fans, 2024, { atlas: propTex });
+  K.extra.push(crowd.mesh, crowd.meshNear, ...crowd.props);
   K.onUpdate(() => { const c = ctx.camera.position, [cx, cz] = K.toLocal(c.x, c.z); crowd.sort(cx, c.y - K.oy, cz, false); });
-  const game = createGame(K, {
-    onEvent: (type, team, pts) => {
-      if (type === 'score') {
-        if (team === 0) { exc.home = 1.0; flash = 2.6; flashMsg = pts === 3 ? 'THREE!' : 'BOILER UP!'; } else { exc.away = 1.0; exc.home = 0.12; }
-      } else if (type === 'miss') { if (team === 1) exc.home = Math.max(exc.home, 0.62); }
-    },
-  });
-  const exc = { home: 0.3, away: 0.15 }; let flash = 0, flashMsg = '', vbT = 0, frame = 0, waveT = 40;
-  const vbCtx = vbTex.image.getContext('2d');
-  K.onUpdate((dt) => {
-    game.update(dt);
-    exc.home += (0.32 + 0.06 * Math.sin(performance.now() * 0.0003) - exc.home) * Math.min(1, dt * 0.35);
-    exc.away += (0.15 - exc.away) * Math.min(1, dt * 0.35);
-    crowd.U.uHome.value = exc.home; crowd.U.uAway.value = exc.away;
-    waveT -= dt;
-    if (waveT < 0) { crowd.U.uWaveOn.value = Math.min(1, crowd.U.uWaveOn.value + dt); crowd.U.uWavePos.value = (crowd.U.uWavePos.value + dt * 0.07) % 1; if (waveT < -16) { waveT = 70 + Math.random() * 60; } }
-    else crowd.U.uWaveOn.value = Math.max(0, crowd.U.uWaveOn.value - dt);
-    ribbonTex.offset.x = (ribbonTex.offset.x + dt * 0.012) % 1;
-    ledTex.offset.x = (ledTex.offset.x + dt * 0.03) % 1;
-    flash = Math.max(0, flash - dt);
-    vbT -= dt;
-    if (vbT <= 0 && vbCtx) {
-      vbT = 0.5; frame++;
-      const st = game.S;
-      drawVideoboard(vbCtx, 1024, 512, { home: st.home, away: st.away, clock: game.clockText(), shot: Math.ceil(st.shot), frame, flash: Math.min(1, flash), msg: flashMsg, players: game.players.map((p) => ({ x: p.x, z: p.z, team: p.team })) });
-      vbTex.needsUpdate = true;
-    }
-  });
+  let live = null;
+  const game = createGame(K, { onEvent: (type, d) => live && live.onEvent(type, d) });
+  live = createLive(ctx, K, { game, crowd, vbTex, ledTex, ribbonTex, shotTex });
+  K.onUpdate((dt) => live.update(dt));
+  K.live = live;
   K.stats = { fans: crowd.count, fanTris: crowd.tris };
 
   // The exterior model caps the low concourse ring with a flat roof whose triangulation spans the arena at y ~9;

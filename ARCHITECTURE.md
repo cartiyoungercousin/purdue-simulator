@@ -30,6 +30,12 @@ Every path inside the site is **relative** (GitHub Pages serves it under `/purdu
     for that key replaces them. (Still label them and draw them on the minimap.)
 * `roads[]`: `{t, w, p, n?, br?, fw?, ow?}` — `t` = OSM highway type (primary, secondary, tertiary, residential,
   service, unclassified, footway, path, cycleway, steps, pedestrian, track, *_link), `w` width in m, `p` polyline.
+  * Baked by `node tools/road_tags.mjs [raw_osm.json]` (re-run after `tools/preprocess.py`; idempotent) from OSM tags
+    preprocess drops: crossings (`fw:'crossing'`, also set on `highway=cycleway + cycleway=crossing` ways, flagged `xc`)
+    get `cm` marking style (`z` continental | `l` two lines | `d` ladder | `n` unmarked) and `cs:1` if signalised;
+    vehicular ways get `ln` lanes, `lf`/`lb` lanes forward/backward, `tf`/`tb` turn:lanes (`|`-separated),
+    `bk` bike facility `'left,right'` (`lane` | `shared`), `pk` parallel parking `both|left|right` (left/right relative
+    to the polyline direction). The tool also holds a short list of imagery-checked width/parking corrections (3rd Street).
 * `areas[]`: `{t, p, holes?, n?}` sorted largest first. `t` in
   `grass | park | wood | sand | water | pool | pitch | court | track | parking | plaza | fountain | dirt | lot`.
 * `rails[]`, `streams[]`: polylines. `trees`, `lamps`, `benches`, `signals`, `bins`: flat `[x,z,...]` points.
@@ -131,6 +137,7 @@ persisted to localStorage. Keys are listed in that file.
 - UI additions: `ui.setGadget({active, fuel, flying})`, `ui.setHudVisible(bool)`, the `ui:gadget` window event, and `altitude`/`speed` in `updateHUD`.
 - `js/core/vehicle.js`: the drivable Boilermaker Special (`createVehicle(ctx, player)`); `player.driving` / `player.vehicle`, engine state in `player.vehicle.engine`, events `enter|exit|whistle|bell|crash:<0..1>` in `player.events`.
 - `js/core/surface.js`: `createSurfaceMap(data).at(x, z, y)` → `'concrete'|'brick'|'asphalt'|'grass'|'stone'` (footstep sounds). `character.onStep(foot, intensity)` fires on each visible foot plant.
+- `js/world/roads.js` crosswalks: painted only on the carriageway (kerb to kerb, clipped to the road surface, square to the road or along a skewed OSM crossing), style from `cm`, stop bars on signalised approaches, curb ramps in the kerbs. Published as `ctx.crosswalks[]` `{x, z, wx, wz (walk dir), dx, dz (road dir), hw, W, style, sig, kerbs: [[x,z],[x,z]] | null, host, way}` (road indices) for tactile pads / waiting pedestrians.
 - `js/world/traffic.js`: moving cars, CityBus buses, cyclists, scooters and squirrels around `env.player` (`buildTraffic(ctx)` → `{ update, pushOut }`; horn events in `ctx.trafficEvents`).
 - `js/world/seasons.js` + `ctx.uniforms.uSeason` (0 winter, 0.25 spring, 0.5 summer, 0.75 autumn) driven by `settings.season` ('live' follows the real date). `js/world/detail.js`: ground decals and street furniture.
 - `js/landmarks/greek.js`: fraternity and sorority houses (buildings tagged `lm: 'greek'` with `g` = Greek letters, from `tools/greek_houses.json`); publishes `ctx.greekSpots` for the crowd in `life.js`.

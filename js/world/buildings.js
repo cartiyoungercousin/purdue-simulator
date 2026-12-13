@@ -836,16 +836,19 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     // tile band from the eave ring up to an inset ring, flat (hidden) top inside.
     if (tileRoof) {
       const ob = obb(ring);
-      const hw = ob ? (ob.v1 - ob.v0) / 2 : 6;
-      const d = Math.max(2, Math.min(5.5, hw * 0.7));
-      const rise = d * 0.42;
+      // inset from the narrowest wing (area / perimeter ~ half the wing width for long or L-shaped plans), so the
+      // hips nearly meet in a ridge like the real ~35 deg clay-tile and slate roofs without the inset ring inverting
+      let per = 0; for (let i = 0; i < ring.length; i += 2) { const j = (i + 2) % ring.length; per += Math.hypot(ring[j] - ring[i], ring[j + 1] - ring[i + 1]); }
+      const hw = Math.min(ob ? (ob.v1 - ob.v0) / 2 : 6, per > 0 ? (area * 2) / per : 6);
+      const d = Math.max(2, Math.min(7, hw * 0.86));
+      const rise = d * (/slate/.test(rf) ? 0.78 : 0.68);
       const to = { base, H, sw: encSW(S.TRIM, seed), tint: TRIM_TINT, bayW: 0 };
       const pal = /slate/.test(rf) ? SLATE : /shingle/.test(rf) ? SHINGLE : /metal/.test(rf) ? ['#6d7379'] : TILES;
       const tc = lin(pal[Math.floor(r() * pal.length)], 0.08, r);
       const y0 = top + 0.1, y1 = y0 + rise;
       const inners = [];
       for (const rg of rings) {
-        const out = offsetRing(rg, 0.4, 2);
+        const out = offsetRing(rg, 0.55, 2);
         const yb = top - 0.45;
         addWallRing(WB, out, yb, y0, to);
         addStrip(WB, rg, out, yb, false, TRIM_TINT, { aFac: [-1, yb - base, H, to.sw] });

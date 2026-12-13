@@ -4,6 +4,9 @@
 import * as THREE from 'three';
 import { patch, weatherGLSL, WU } from './shaders.js';
 import { VT, ATLAS_COLS, ATLAS_ROWS } from './veg_textures.js';
+import { SPECIES, FIRST_SHRUB } from './veg_trees.js';
+
+const NS = SPECIES.length;
 
 // albedo calibration (linear): foliage ~0.08-0.12, bark ~0.12-0.15. Index = atlas cell.
 export const LEAF_GAIN_PROC = [0.62, 0.6, 0.58, 0.6, 1.0, 1.0, 0.95, 1.4, 0.75, 0.6, 0.62, 0.6];
@@ -17,9 +20,10 @@ export const VU = {
   uBarkGain: { value: new THREE.Vector2(1.1, 1.1) },
   tImpC: { value: null }, tImpN: { value: null },
   uImpRows: { value: 16 },
-  uImpSize: { value: Array.from({ length: 10 }, () => new THREE.Vector2(10, 15)) },
-  uBareRow: { value: new Array(10).fill(-1) },
-  uSpCell: { value: new Array(10).fill(0) },
+  uImpSize: { value: Array.from({ length: NS }, () => new THREE.Vector2(10, 15)) },
+  uBareRow: { value: new Array(NS).fill(-1) },
+  uSpCell: { value: new Array(NS).fill(0) },
+  uSpProf: { value: new Array(NS).fill(0) },
   uImpOn: { value: 0 },
 };
 export function setPhotoGains(on) {
@@ -45,20 +49,32 @@ float vegMipAlpha(sampler2D t, vec2 auv) {
   float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
   return texture(t, auv).r * (1.0 + clamp(lod, 0.0, 6.0) * 0.22);
 }
-bool vegDecid(float cell) { return cell < 3.5 || cell > 9.5; }
+float vegVN(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(vegH12(i), vegH12(i + vec2(1.0, 0.0)), f.x), mix(vegH12(i + vec2(0.0, 1.0)), vegH12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// season profile carried in the card kind: 2.0 = by atlas cell, 2.1 elm, 2.2 linden, 2.3 ginkgo
+float vegProf(float kind) { return floor((kind - 2.0) * 10.0 + 0.5); }
+bool vegDecid(float cell, float prof) { return prof > 0.5 || cell < 3.5 || cell > 9.5; }
 // cell a card shows this season: its leaf cell, or the bare twig cell (7) once it has dropped its leaves
-float vegCardCell(float cell, float cardR, float treeR, vec4 S) {
-  if (!vegDecid(cell)) return cell;
+float vegCardCell(float cell, float prof, float cardR, float treeR, vec4 S) {
+  if (!vegDecid(cell, prof)) return cell;
   float keep = S.x;
-  if (cell < 0.5) keep = max(keep, 0.14 * (1.0 - S.z));            // oaks hold dry leaves through winter
-  if (cell > 2.5 && cell < 3.5 || cell > 9.5) keep = max(keep, S.z); // crabapple / redbud bloom before leaf-out
-  float on = keep * 1.1 - 0.05 + (treeR - 0.5) * 0.14;
+  if (prof < 0.5) {
+    if (cell < 0.5) keep = max(keep, 0.14 * (1.0 - S.z));            // oaks hold dry leaves through winter
+    if (cell > 2.5 && cell < 3.5 || cell > 9.5) keep = max(keep, S.z); // crabapple / redbud bloom before leaf-out
+  }
+  float on = prof > 2.5 ? smoothstep(0.3, 0.5, keep) * 1.1 - 0.05      // ginkgo drops nearly all at once
+                        : keep * 1.1 - 0.05 + (treeR - 0.5) * 0.14;
   return cardR < on ? cell : 7.0;
 }
+// bare crowns: half of the twig cards are dropped so a leafless crown stays see-through (leafy crowns need the
+// extra cards for mass, bare ones would turn into a dark felt)
+bool vegThin(float cell, float cardR) { return cell > 6.5 && cell < 7.5 && fract(cardR * 13.7) > 0.5; }
 // seasonal leaf colour, detail preserving (c = calibrated base albedo)
-vec3 vegSeason(vec3 c, float cell, float cardR, float treeR, vec4 S) {
+vec3 vegSeason(vec3 c, float cell, float prof, float cardR, float treeR, vec4 S) {
   c *= vec3(0.9, 0.97, 0.8); // photo leaves read a little yellow-lime; deepen toward real canopy green
-  if (!vegDecid(cell)) {
+  if (!vegDecid(cell, prof)) {
     if (cell > 5.5 && cell < 6.5) c = mix(c, c * vec3(1.18, 0.9, 0.55), S.w * 0.45); // arborvitae bronzes in winter
     return c * mix(1.0, 0.86, S.w);
   }
@@ -66,16 +82,19 @@ vec3 vegSeason(vec3 c, float cell, float cardR, float treeR, vec4 S) {
   float k = clamp(lum / 0.095, 0.35, 2.2);
   float v = fract(treeR * 7.13);
   vec3 au;
-  if (cell < 0.5) au = mix(vec3(0.17, 0.065, 0.022), vec3(0.28, 0.13, 0.035), v);                 // oak: russet / brown
+  if (prof > 2.5) au = vec3(0.56, 0.42, 0.02);                                                      // ginkgo butter yellow
+  else if (prof > 1.5) au = mix(vec3(0.42, 0.34, 0.06), vec3(0.36, 0.25, 0.05), v);                 // linden yellow
+  else if (prof > 0.5) au = mix(vec3(0.36, 0.28, 0.05), vec3(0.27, 0.16, 0.05), v);                // elm: yellow / tan
+  else if (cell < 0.5) au = mix(vec3(0.17, 0.065, 0.022), vec3(0.28, 0.13, 0.035), v);                 // oak: russet / brown
   else if (cell < 1.5) au = v < 0.38 ? vec3(0.42, 0.025, 0.012) : (v < 0.72 ? vec3(0.5, 0.15, 0.008) : vec3(0.48, 0.3, 0.012)); // red / orange / yellow maples
   else if (cell < 2.5) au = vec3(0.42, 0.3, 0.025);                                                // honey locust gold
   else if (cell < 3.5) au = vec3(0.36, 0.2, 0.03);                                                 // crabapple
   else au = vec3(0.4, 0.32, 0.05);                                                                 // redbud yellow
-  float t = clamp(S.y * 1.7 - (1.0 - cardR) * 0.7 + (treeR - 0.5) * 0.35, 0.0, 1.0);
+  float t = clamp(S.y * 1.7 - (1.0 - cardR) * (prof > 2.5 ? 0.15 : 0.7) + (treeR - 0.5) * 0.35, 0.0, 1.0);
   c = mix(c, au * k, t);
-  if (cell < 0.5) c = mix(c, vec3(0.13, 0.075, 0.035) * k, clamp((1.0 - S.x) * (1.0 - S.z) * 1.3, 0.0, 1.0)); // winter-held oak leaves
+  if (cell < 0.5 && prof < 0.5) c = mix(c, vec3(0.13, 0.075, 0.035) * k, clamp((1.0 - S.x) * (1.0 - S.z) * 1.3, 0.0, 1.0)); // winter-held oak leaves
   c = mix(c, c * vec3(1.2, 1.32, 0.68), S.z * 0.55);  // spring flush
-  if (cell > 2.5 && cell < 3.5 || cell > 9.5) {        // blossoms
+  if (prof < 0.5 && (cell > 2.5 && cell < 3.5 || cell > 9.5)) {        // blossoms
     float b = S.z * step(0.3, fract(cardR * 5.3)) * (1.0 - S.x * 0.6);
     vec3 bc = cell < 3.5 ? (treeR < 0.5 ? vec3(0.62, 0.56, 0.56) : vec3(0.62, 0.3, 0.4)) : vec3(0.42, 0.1, 0.3);
     c = mix(c, bc * clamp(k, 0.6, 1.3), clamp(b, 0.0, 1.0));
@@ -146,10 +165,20 @@ const NEAR_VBEGIN = (main) => /* glsl */`
     float ph_ = vTreeR * 6.2832;
     float sway_ = (0.55 + 0.45 * sin(t_ * 0.8 + ph_) + 0.2 * sin(t_ * 1.9 + ph_ * 1.7)) * gust_ * uWind;
     vec3 off_ = vec3(wd_.x, 0.0, wd_.y) * sway_ * 0.0009 * h_ * h_;
-    float bp_ = aV.w * 6.2832 + ph_;
+    // spatial phase: neighbouring points of parent and child branches move together, so nothing detaches
+    float bp_ = dot(position, vec3(0.9, 0.55, 0.7)) + ph_;
     off_ += (vec3(wd_.x, 0.0, wd_.y) * sin(t_ * 1.7 + bp_) + vec3(-wd_.y * 0.5, 0.55, wd_.x * 0.5) * sin(t_ * 2.3 + bp_ * 1.3)) * aV.z * 0.1 * gust_ * uWind;
     if (aV.x > 1.5 && aV.x < 2.5) off_ += normal * sin(t_ * 6.5 + aCard * 40.0 + bp_) * 0.04 * uv.y * uWind;
-    transformed += inverse(bm_) * off_;
+    mat3 ibm_ = inverse(bm_);
+    if (aV.x > 2.5 && aV.x < 3.5) {
+      // clipped hedge: soft world-space lumps along the surface normal (continuous across neighbouring segments)
+      vec3 wp_ = ip_ + bm_ * position;
+      vec3 wn_ = normalize(transpose(ibm_) * normal);
+      float hn_ = sin(wp_.x * 1.73 + wp_.z * 0.61 + wp_.y * 1.7) * sin(wp_.z * 1.37 - wp_.x * 0.53 - wp_.y * 1.3) * 0.55
+                + sin(wp_.x * 4.1 - wp_.z * 3.3 + wp_.y * 3.0) * 0.25 + sin(wp_.z * 5.7 + wp_.x * 2.9 - wp_.y * 4.1) * 0.2;
+      off_ += wn_ * hn_ * 0.035 * smoothstep(0.0, 0.3, position.y);
+    }
+    transformed += ibm_ * off_;
   }
 `;
 const BATCH_WPOS = /* glsl */`
@@ -180,7 +209,9 @@ const NEAR_COLOR = /* glsl */`
     alb_ *= mix(1.0, bn_.b, 0.75) * vec3(1.06, 0.98, 0.88);
     alb_ = mix(alb_, alb_ * vec3(0.8, 0.95, 0.75), smoothstep(0.6, 0.9, vegH12(floor(vUv2 * vec2(3.0, 1.5)))) * 0.4); // lichen / moss tint
   } else if (kind_ < 2.5) {
-    float cell_ = vegCardCell(vV.y, vCard, vTreeR, uSeasonV);
+    float prof_ = vegProf(kind_);
+    float cell_ = vegCardCell(vV.y, prof_, vCard, vTreeR, uSeasonV);
+    if (vegThin(cell_, vCard)) discard;
     vec2 auv_ = vegCellUV(cell_, vUv2);
     a_ = vegMipAlpha(tLeafA, auv_);
     // very close to the camera, cutouts shrink smoothly (no dotted dither); edge-on cards fade out
@@ -191,7 +222,7 @@ const NEAR_COLOR = /* glsl */`
     lc_ *= 0.88 + 0.24 * fract(vCard * 7.31);
     lc_ *= mix(vec3(1.0), vec3(1.07, 1.0, 0.84), fract(vCard * 3.17) * 0.7);
     if (cell_ < 6.5 || cell_ > 7.5) {
-      lc_ = vegSeason(lc_, vV.y, vCard, vTreeR, uSeasonV);
+      lc_ = vegSeason(lc_, vV.y, prof_, vCard, vTreeR, uSeasonV);
       gVegT = 1.0; gVegTC = lc_ * vec3(1.05, 1.18, 0.62);
     }
     alb_ = lc_;
@@ -204,8 +235,9 @@ const NEAR_COLOR = /* glsl */`
     vec2 auv_ = vegCellUV(8.0, fract(g_));
     vec3 tc_ = textureGrad(tLeafC, auv_, dFdx(g_) * cs_, dFdy(g_) * cs_).rgb;
     hl_ = dot(tc_, vec3(0.3, 0.59, 0.11));
-    alb_ = tc_ * uLeafGain[8] * (0.85 + 0.3 * vegH12(floor(vWPos.xz * 0.35) + floor(vWPos.y)));
-    alb_ = vegSeason(alb_, 8.0, 0.5, vTreeR, uSeasonV);
+    // smooth large-scale tone variation (no blocky per-cell patches) + darker, sparser growth near the ground
+    alb_ = tc_ * uLeafGain[8] * (0.84 + 0.3 * vegVN(vWPos.xz * 0.45 + vWPos.y * 0.3)) * mix(0.72, 1.0, smoothstep(0.05, 0.6, vWPos.y));
+    alb_ = vegSeason(alb_, 8.0, 0.0, 0.5, vTreeR, uSeasonV);
     gVegT = 0.5; gVegTC = alb_ * vec3(1.0, 1.1, 0.7);
   }
   diffuseColor.rgb = alb_ * vColor;
@@ -229,7 +261,7 @@ export function nearMaterial(ctx) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: msaa, roughness: 0.8, metalness: 0 });
   VU.uTime = ctx.uniforms.uTime;
   patch(m, {
-    key: 'veg-near-v1', world: true, clouds: true, season: true,
+    key: 'veg-near-v2', world: true, clouds: true, season: true,
     uniforms: {
       uTime: ctx.uniforms.uTime, uWind: VU.uWind, uViewPos: VU.uViewPos, uFadeN: VU.uFadeN,
       tLeafC: VT.tLeafC, tLeafA: VT.tLeafA, tBark0C: VT.tBark0C, tBark0N: VT.tBark0N, tBark1C: VT.tBark1C, tBark1N: VT.tBark1N,
@@ -253,7 +285,7 @@ export function nearMaterial(ctx) {
 export function nearDepthMaterial(ctx) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
   patch(m, {
-    key: 'veg-near-depth-v1', season: true,
+    key: 'veg-near-depth-v2', season: true,
     uniforms: { uTime: ctx.uniforms.uTime, uWind: VU.uWind, uViewPos: VU.uViewPos, uFadeN: VU.uFadeN, tLeafA: VT.tLeafA },
     vertexPars: NEAR_VPARS,
     vBegin: NEAR_VBEGIN(false),
@@ -263,7 +295,8 @@ export function nearDepthMaterial(ctx) {
         before: `
           if (vFadeN > 0.0 && vegH12(gl_FragCoord.xy) < vFadeN) discard;
           if (vV.x > 1.5 && vV.x < 2.5) {
-            float cell_ = vegCardCell(vV.y, vCard, vTreeR, uSeasonV);
+            float cell_ = vegCardCell(vV.y, vegProf(vV.x), vCard, vTreeR, uSeasonV);
+            if (vegThin(cell_, vCard)) discard;
             if (vegMipAlpha(tLeafA, vegCellUV(cell_, vUv2)) < 0.5) discard;
           }`,
       },
@@ -275,14 +308,16 @@ export function nearDepthMaterial(ctx) {
 // ---------------------------------------------------------------- impostors
 const IMP_VPARS = /* glsl */`
 attribute vec4 iA; attribute vec4 iB;
-uniform vec3 uViewPos; uniform vec4 uFadeN; uniform vec2 uFar; uniform vec2 uImpSize[10];
+uniform vec3 uViewPos; uniform vec4 uFadeN; uniform vec2 uFar; uniform vec2 uImpSize[${NS}];
 varying vec2 vImpUv; varying float vImpK; varying vec4 vImpI; varying float vFadeI; varying vec3 vRight; varying vec3 vToC;
+float gImpHW;
 `;
 const IMP_VBEGIN = /* glsl */`
   {
     int sp_ = int(iB.x + 0.5);
-    bool shrub_ = iB.x > 7.5;
+    bool shrub_ = iB.x > ${FIRST_SHRUB - 0.5};
     vec2 sz_ = uImpSize[sp_] * vec2(iB.y, iA.w);
+    gImpHW = sz_.x * 0.5;
     vec3 base_ = vec3(iA.x, 0.0, iA.y);
     float d_ = distance(base_.xz, uViewPos.xz);
     vFadeI = shrub_ ? smoothstep(uFadeN.z, uFadeN.w, d_) : smoothstep(uFadeN.x, uFadeN.y, d_);
@@ -305,7 +340,7 @@ const IMP_VBEGIN = /* glsl */`
   }
 `;
 const IMP_FPARS_COMMON = /* glsl */`
-uniform sampler2D tImpC; uniform sampler2D tImpN; uniform float uImpRows; uniform float uBareRow[10]; uniform float uSpCell[10];
+uniform sampler2D tImpC; uniform sampler2D tImpN; uniform float uImpRows; uniform float uBareRow[${NS}]; uniform float uSpCell[${NS}]; uniform float uSpProf[${NS}];
 varying vec2 vImpUv; varying float vImpK; varying vec4 vImpI; varying float vFadeI; varying vec3 vRight; varying vec3 vToC;
 ` + VEG_FRAG_COMMON + /* glsl */`
 // samples (leafy or bare) row with view blending; returns colour/alpha, normal/leafness
@@ -320,10 +355,11 @@ void vegImp(float row, out vec4 c, out vec4 n) {
   float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
   c.a *= 1.0 + clamp(lod, 0.0, 5.0) * 0.18;
 }
-float vegImpLeaf(float sp, float cell, float bareRow, vec2 uv, out float cardR) {
+float vegImpLeaf(float prof, float cell, float bareRow, vec2 uv, out float cardR) {
   cardR = vegH12(floor(uv * vec2(14.0, 18.0)) + vImpI.w * 91.0);
   if (bareRow < 0.0) return 1.0;
-  return vegCardCell(cell, cardR, vImpI.w, uSeasonV) < 6.5 || vegCardCell(cell, cardR, vImpI.w, uSeasonV) > 7.5 ? 1.0 : 0.0;
+  float cc = vegCardCell(cell, prof, cardR, vImpI.w, uSeasonV);
+  return cc < 6.5 || cc > 7.5 ? 1.0 : 0.0;
 }
 `;
 const IMP_COLOR = /* glsl */`
@@ -336,13 +372,14 @@ const IMP_COLOR = /* glsl */`
   vegImp(vImpI.x, cL_, nL_);
   if (br_ >= 0.0) vegImp(br_, cB_, nB_);
   float cardR_;
-  float on_ = vegImpLeaf(vImpI.x, cell_, br_, vImpUv, cardR_);
+  float prof_ = uSpProf[spI_];
+  float on_ = vegImpLeaf(prof_, cell_, br_, vImpUv, cardR_);
   float aL_ = cL_.a * on_;
   bool useL_ = aL_ > 0.5 || br_ < 0.0;
   vec3 col_ = useL_ ? cL_.rgb : cB_.rgb;
   vec4 nn_ = useL_ ? nL_ : nB_;
   if (useL_ && nn_.a > 0.5) {
-    col_ = vegSeason(col_, cell_, cardR_, vImpI.w, uSeasonV);
+    col_ = vegSeason(col_, cell_, prof_, cardR_, vImpI.w, uSeasonV);
     gVegT = 1.0; gVegTC = col_ * vec3(1.05, 1.18, 0.62);
   }
   float tint_ = vImpI.z;
@@ -356,7 +393,7 @@ const IMP_COLOR = /* glsl */`
 function impUniforms(ctx) {
   return {
     uViewPos: VU.uViewPos, uFadeN: VU.uFadeN, uFar: VU.uFar, uImpSize: VU.uImpSize,
-    tImpC: VU.tImpC, tImpN: VU.tImpN, uImpRows: VU.uImpRows, uBareRow: VU.uBareRow, uSpCell: VU.uSpCell,
+    tImpC: VU.tImpC, tImpN: VU.tImpN, uImpRows: VU.uImpRows, uBareRow: VU.uBareRow, uSpCell: VU.uSpCell, uSpProf: VU.uSpProf,
     uSnow: ctx.uniforms.uSnow, uWet: ctx.uniforms.uWet, uSunDirW: WU.uSunDirW,
   };
 }
@@ -364,10 +401,23 @@ export function impostorMaterial(ctx) {
   const msaa = ctx.quality?.name !== 'low';
   const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: msaa, roughness: 0.75, metalness: 0 });
   patch(m, {
-    key: 'veg-imp-v1', world: true, clouds: true, season: true,
+    key: 'veg-imp-v2', world: true, clouds: true, season: true,
     uniforms: impUniforms(ctx),
-    vertexPars: IMP_VPARS,
+    vertexPars: 'uniform vec3 uSunDirW;' + IMP_VPARS,
     vBegin: IMP_VBEGIN,
+    vert: {
+      shadowmap_vertex: {
+        before: `
+          #ifdef USE_SHADOWMAP
+            vec4 impWP0_ = worldPosition;
+            worldPosition.xyz += uSunDirW * gImpHW / max(length(uSunDirW.xz), 0.35);
+          #endif`,
+        after: `
+          #ifdef USE_SHADOWMAP
+            worldPosition = impWP0_;
+          #endif`,
+      },
+    },
     fragmentPars: 'uniform float uSnow; uniform float uWet;' + IMP_FPARS_COMMON,
     frag: {
       lights_physical_pars_fragment: { after: VEG_RE },
@@ -382,7 +432,7 @@ export function impostorDepthMaterial(ctx) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
   m.defines = { IMP_SHADOW: '' };
   patch(m, {
-    key: 'veg-imp-depth-v1', season: true,
+    key: 'veg-imp-depth-v2', season: true,
     uniforms: impUniforms(ctx),
     vertexPars: 'uniform vec3 uSunDirW;' + IMP_VPARS,
     vBegin: IMP_VBEGIN,
@@ -397,7 +447,7 @@ export function impostorDepthMaterial(ctx) {
           vegImp(vImpI.x, cL_, nL_);
           if (br_ >= 0.0) vegImp(br_, cB_, nB_);
           float cardR_;
-          float on_ = vegImpLeaf(vImpI.x, uSpCell[spI_], br_, vImpUv, cardR_);
+          float on_ = vegImpLeaf(uSpProf[spI_], uSpCell[spI_], br_, vImpUv, cardR_);
           if (max(cL_.a * on_, cB_.a) < 0.5) discard;`,
       },
     },
@@ -436,7 +486,8 @@ export function bakeMaterial() {
           alb = (vV.x < 0.5 ? texture(tBark0C, vUv2).rgb * uBarkGain.x : texture(tBark1C, vUv2).rgb * uBarkGain.y) * mix(1.0, bn.b, 0.75) * vec3(1.06, 0.98, 0.88);
           if (!gl_FrontFacing) n = -n;
         } else {
-          float cell = (uFol < 0.5 && vegDecid(vV.y)) ? 7.0 : vV.y;
+          float cell = (uFol < 0.5 && vegDecid(vV.y, vegProf(vV.x))) ? 7.0 : vV.y;
+          if (vegThin(cell, vCard)) discard;
           vec2 auv = vegCellUV(cell, vUv2);
           if (vegMipAlpha(tLeafA, auv) < 0.5) discard;
           alb = texture(tLeafC, auv).rgb * uLeafGain[int(cell + 0.5)] * (0.88 + 0.24 * fract(vCard * 7.31));

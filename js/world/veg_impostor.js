@@ -1,5 +1,7 @@
 // Billboard impostors baked at startup from the near tree models: 8 view angles per species, albedo (sRGB) +
-// view-space normal / leafness atlases. Leafy rows 0..9 (one per species), bare rows for deciduous species after.
+// view-space normal / leafness atlases. Leafy rows 0..N-1 (one per species), bare rows for deciduous species after.
+// The bake uses the very geometry the near BatchedMesh draws (same origin, same height/width extents as the quad),
+// so the crossfade never swaps to a different shape or shifts the crown.
 // One instanced quad per tree/shrub; the shader picks and blends the two nearest views and crossfades with the near
 // BatchedMesh using a complementary screen-space dither (no popping).
 import * as THREE from 'three';
@@ -25,6 +27,7 @@ export function setupImpostorUniforms(geos) {
     VU.uImpSize.value[i].set(w, bb.max.y * 1.02);
     VU.uBareRow.value[i] = bare[i];
     VU.uSpCell.value[i] = SPECIES[i].cell;
+    VU.uSpProf.value[i] = SPECIES[i].prof || 0;
   });
 }
 

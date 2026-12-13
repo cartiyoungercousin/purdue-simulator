@@ -35,8 +35,12 @@ export const DEFAULTS = {
     pants: '#1c1c1c',
     shoes: '#f2f2f2',
     hair: '#2b1d14',
-    hat: 'none',              // 'none' | 'cap' | 'hardhat' | 'engineer' (train engineer cap)
+    hat: 'none',              // 'none' | 'cap' | 'hardhat' | 'engineer' (train engineer cap), 'beanie', 'bucket'
     backpack: true,
+    hairStyle: 'crop',        // 'crop' | 'buzz' | 'curly' | 'bun' | 'ponytail' | 'long'
+    glasses: false,
+    build: 'regular',         // 'slim' | 'regular' | 'broad'
+    height: 1.05,             // 0.94 .. 1.10 scale (1.05 ~ 6'1")
   },
   collected: [],              // ids of collectibles found
   autoTuned: false,           // first-run automatic quality detection done

@@ -19,11 +19,12 @@ import {
 
 // local frame: x = across (pairs / wings left-right as seen from the Mall), z = along the Mall axis, y up
 const GI = 1.5;                       // inner edge of the big blades (gap 3 m)
-const BH_IN = 12.9, BH_OUT = 12.2;    // big blade top: inner (high) / outer corner
+// The sculpture is 38 ft (11.6 m) tall (Purdue / Wikipedia): the big blades top out at that height.
+const BH_IN = 11.6, BH_OUT = 11.0;    // big blade top: inner (high) / outer corner
 const BT = 1.3, BB = 4.0;             // big blade top width / base (skirt) width
 const BD = 0.6;                       // big blade half thickness (z)
 const SL = { x: 1.25, z: 1.35, w: 1.0, d: 1.2 };  // narrow slab centre offset / section
-const SL_H = [12.5, 11.9];            // slab heights (inboard high corner), left / right differ slightly
+const SL_H = [11.25, 10.7];           // slab heights (inboard high corner), left / right differ slightly
 const W_IN = 5.4, W_OUT = 14.2, W_HI = 4.5, W_LO = 0.6, W_T = 0.25;   // wings
 const CYL_R = 0.45, CYL_H = 2.2;
 const PLAZA_R = 15.0;

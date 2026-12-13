@@ -6,6 +6,11 @@ import { patch } from './shaders.js';
 import { InstanceSet } from './vegetation.js';
 import { layerY } from './ground.js';
 import { pedestrianGeometry, pedestrianGeometryFar } from '../core/character.js';
+import { pedestrianGeometryClose } from './ped_close.js';
+import { buildFootGraph } from './life_paths.js';
+import { createSocial, LINES } from './life_social.js';
+import { createTalk } from './life_talk.js';
+import { createDialogue } from '../ui/dialogue.js';
 
 const tmpC = new THREE.Color();
 const lin = (h) => { tmpC.set(h); return [tmpC.r, tmpC.g, tmpC.b]; };
@@ -266,11 +271,12 @@ export function buildLife(ctx, parent, helpers) {
       }
     }
   }
-  // street parking on residential streets
+  // street parking where OSM tags kerbside parking
   if (!lo) {
     for (let id = 0; id < data.roads.length; id++) {
       const r = data.roads[id];
-      if (!(r.t === 'residential' || r.t === 'unclassified') || (r.w || 0) < 7 || r.p.length < 4) continue;
+      // only where OSM tags kerbside parking (road.pk 'both' | 'left' | 'right', relative to the polyline; tools/road_tags.mjs)
+      if (!r.pk || !(r.t === 'residential' || r.t === 'unclassified' || r.t === 'tertiary' || r.t === 'secondary' || r.t === 'service') || (r.w || 0) < 7 || r.p.length < 4) continue;
       const p = r.p, off = r.w / 2 - 1.15;
       let s = 0, next = 8;
       const total = (() => { let L = 0; for (let i = 0; i < p.length / 2 - 1; i++) L += Math.hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]); return L; })();
@@ -283,9 +289,10 @@ export function buildLife(ctx, parent, helpers) {
           const t = next - s;
           if (next < total - 8) {
             for (const side of [1, -1]) {
+              if ((side > 0 && r.pk === 'left') || (side < 0 && r.pk === 'right')) continue;
               const x = ax + dx * t - dz * off * side, z = az + dz * t + dx * off * side;
               const h = hash2(x * 1.3, z * 0.7);
-              if (h > 0.42) continue;
+              if (h > 0.7) continue;
               // keep clear of other roads (junctions) and crossings
               const blocked = segGrid.query(x, z, 12, (sg) => {
                 if (sg.id === id) return false;
@@ -295,7 +302,7 @@ export function buildLife(ctx, parent, helpers) {
               if (blocked || inBuilding(x, z)) continue;
               // side=+1 is the right of travel (faces forward, US), side=-1 faces the other way
               const ry = -Math.atan2(dz, dx) + (side > 0 ? 0 : Math.PI);
-              parkCar(x, z, ry, h / 0.42, layerY(14));
+              parkCar(x, z, ry, h / 0.7, layerY(14));
             }
           }
           next += 6.3;
@@ -348,7 +355,7 @@ export function buildLife(ctx, parent, helpers) {
       const ry = Math.atan2(e.nx, e.nz); // local +z -> outward normal
       const h = hash2(e.x, e.z);
       const canopy = (f.k === 'univ' || f.k === 'dorm') && h < 0.55;
-      (canopy ? doorsC : doorsN).push({ x: e.x + e.nx * 0.02, z: e.z + e.nz * 0.02, ry });
+      (canopy ? doorsC : doorsN).push({ x: e.x + e.nx * 0.02, z: e.z + e.nz * 0.02, ry, b: f.n || null, k: f.k });
       // planters either side of the door
       if (hi && h > 0.35) for (const sd of [-1, 1]) {
         const px = e.x + e.tx * sd * 2.4 + e.nx * 1.2, pz = e.z + e.tz * sd * 2.4 + e.nz * 1.2;
@@ -422,7 +429,7 @@ export function buildLife(ctx, parent, helpers) {
 
   // ---- pedestrians (see buildCrowd below)
   const pathY = layerY(12);
-  const crowd = buildCrowd(ctx, parent, helpers, { hi, detail, pathY });
+  const crowd = buildCrowd(ctx, parent, helpers, { hi, detail, pathY, doors: doorsC.concat(doorsN) });
   let carTimer = 0, lastX = Infinity, lastZ = Infinity;
   const carD = hi ? 380 : 260, carLoD = hi ? 900 : 600, bikeD = hi ? 200 : 140;
 
@@ -484,6 +491,10 @@ const PED_GLSL = /* glsl */`
 uniform float uTime; uniform float uUmb;
 attribute float aPart; attribute float aCat; attribute float aDet;
 attribute vec4 iPal; attribute vec4 iAux;
+// iAux.z packs the far-LOD flag and the door fade (no spare attribute slots: GPUs allow 16):
+//   z >= 0: LOD flag (0 / 1), no fade;  z < 0: -(fade) or -(2 + fade) with the LOD flag set
+float pLod() { return iAux.z >= 0.0 ? step(0.5, iAux.z) : step(1.5, -iAux.z); }
+float pFade() { return iAux.z >= 0.0 ? 0.0 : (-iAux.z >= 1.5 ? -iAux.z - 2.0 : -iAux.z); }
 vec3 pRX(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z); }
 vec3 pRY(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
 vec3 pRZ(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z); }
@@ -493,10 +504,11 @@ void pedAnim(inout vec3 p, inout vec3 n) {
   float phone = pBit(bits, 0.0), umb = pBit(bits, 1.0) * uUmb, longH = pBit(bits, 2.0), pack = pBit(bits, 5.0);
   float cap = pBit(bits, 6.0), bun = pBit(bits, 7.0), ball = pBit(bits, 8.0);
   bool toss = pose > 4.5 && pose < 5.5;
-  bool walkish = pose < 0.5 || (pose > 2.5 && pose < 3.5);
+  bool walkish = pose < 0.5 || (pose > 2.5 && pose < 3.5) || (pose > 14.5 && pose < 15.5) || pose > 17.5;
+  bool legWalk = pose < 0.5 || (pose > 14.5 && pose < 15.5) || pose > 17.5;
   if (umb > 0.5 && !walkish) umb = 0.0;
-  if (phone > 0.5 && (umb > 0.5 || pose > 3.5 || (pose > 0.5 && pose < 1.5))) phone = 0.0;
-  bool hide = (aDet > 0.5 && iAux.z > 0.5)
+  if (phone > 0.5 && (umb > 0.5 || (pose > 3.5 && pose < 17.5) || (pose > 0.5 && pose < 1.5) || (pose > 2.5 && pose < 3.5 && iAux.w > 0.5 && (iAux.w < 4.5 || iAux.w > 5.5)))) phone = 0.0;
+  bool hide = (aDet > 0.5 && pLod() > 0.5)
     || (part > 10.5 && part < 11.5 && phone < 0.5)
     || (part > 11.5 && part < 12.5 && umb < 0.5)
     || (part > 12.5 && part < 13.5 && (!toss || ball > 0.5))
@@ -508,8 +520,8 @@ void pedAnim(inout vec3 p, inout vec3 n) {
   if (hide) { p = vec3(0.0); n = vec3(0.0, 1.0, 0.0); return; }
   float t = uTime, ph = t * iPal.w + iPal.z, s = sin(ph), c = cos(ph);
   float thL = 0.0, thR = 0.0, knL = 0.05, knR = 0.05, shL = 0.05, shR = 0.05, elL = -0.15, elR = -0.15, abL = 0.07, abR = 0.07;
-  float lean = 0.03, twist = 0.0, hx = 0.0, hy = iAux.y, dy = 0.0, sx = 0.0;
-  if (pose < 0.5) {                       // walk: counter arm swing, knee flex in swing, pelvis bob + sway
+  float lean = 0.03, twist = 0.0, hx = 0.0, hy = iAux.y, dy = 0.0, sx = 0.0, lgL = 0.0, lgR = 0.0, v = iAux.w;
+  if (legWalk) {                          // walk (also: guide walking backwards = negative rate, dog walker): counter arm swing, knee flex, bob + sway
     thL = -0.42 * s; thR = 0.42 * s;
     knL = 0.06 + 0.95 * pow(max(0.0, -sin(ph - 0.7)), 2.0);
     knR = 0.06 + 0.95 * pow(max(0.0, sin(ph - 0.7)), 2.0);
@@ -524,6 +536,38 @@ void pedAnim(inout vec3 p, inout vec3 n) {
   } else if (pose < 2.5) {                // sitting on a bench
     thL = -1.42; thR = -1.38; knL = 1.27; knR = 1.2; dy = -0.33; lean = -0.1;
     shL = shR = -0.45; elL = elR = -0.7; abL = abR = 0.12; hx = 0.06 * sin(t * 0.4 + iPal.z);
+    if (v > 0.5 && v < 1.5) {             // eating: bites every ~8 s
+      float e = pedPulse(fract(t * 0.12 + iPal.z), 0.5, 0.09);
+      shR = -0.45 - 0.95 * e; elR = -0.75 - 1.35 * e; abR = 0.12 + 0.15 * e; hx = 0.1 - 0.12 * e; shL = -0.55; elL = -1.0;
+    } else if (v > 1.5) {                 // reading / laptop on the lap
+      shL = shR = -0.6; elL = elR = -0.95; abL = abR = 0.2; hx = 0.42 + 0.04 * sin(t * 0.3 + iPal.z); lean = 0.06;
+    }
+  } else if (pose < 3.5 && v > 0.5) {    // standing in a conversation: 1 speaking, 2 listening, 3 laughing, 4 wave / high five, 5 phone call, 6 holding out a flyer
+    float w = sin(t * 0.35 + iPal.z);
+    thL = 0.04 * w; thR = -0.04 * w; knL = 0.06 + 0.07 * max(0.0, -w); knR = 0.06 + 0.07 * max(0.0, w); sx = 0.02 * w;
+    if (v < 1.5) {
+      float g1 = sin(t * 2.6 + iPal.z * 3.0), g2 = sin(t * 2.1 + iPal.z * 5.0);
+      shL = -0.15 - 0.45 * max(0.0, g1); elL = -0.6 - 0.75 * max(0.0, g1); abL = 0.1 + 0.15 * max(0.0, -g1);
+      shR = -0.1 - 0.4 * max(0.0, g2); elR = -0.5 - 0.7 * max(0.0, g2); abR = 0.1 + 0.15 * max(0.0, -g2);
+      hx = 0.03 * sin(t * 3.0 + iPal.z); hy += 0.08 * sin(t * 0.9 + iPal.z);
+    } else if (v < 2.5) {
+      float nd = max(0.0, sin(t * 3.4 + iPal.z)) * step(0.2, sin(t * 0.45 + iPal.z * 2.0));
+      shL = 0.0; shR = 0.0; elL = -0.25; elR = -0.2; hx = 0.05 + 0.12 * nd; hy += 0.05 * sin(t * 0.6 + iPal.z);
+      if (sin(t * 0.21 + iPal.z * 4.0) > 0.4) { shL = shR = -0.15; elL = elR = -1.45; abL = abR = 0.32; } // arms folded
+    } else if (v < 3.5) {
+      float b = sin(t * 15.0 + iPal.z);
+      shL = -0.35; elL = -1.35; abL = 0.2; shR = -0.2 - 0.25 * max(0.0, sin(t * 2.0)); elR = -0.6; lean = -0.06 + 0.1 * max(0.0, sin(t * 0.9 + iPal.z));
+      hx = -0.18 + 0.05 * b; dy = 0.008 * b;
+    } else if (v < 4.5) {
+      float h = 0.6 + 0.4 * sin(t * 9.0 + iPal.z);
+      shR = -2.75; elR = -0.25 - 0.35 * h; abR = 0.25; shL = 0.02; elL = -0.25; hx = -0.08;
+    } else if (v < 5.5) {
+      shR = -0.35; elR = -2.35; abR = 0.55; shL = -0.1 - 0.3 * max(0.0, sin(t * 1.4 + iPal.z)); elL = -0.5 - 0.5 * max(0.0, sin(t * 1.4 + iPal.z));
+      hy += 0.25 * sin(t * 0.3 + iPal.z); hx = 0.06;
+    } else {
+      float o = pedPulse(fract(t * 0.18 + iPal.z), 0.5, 0.2);
+      shR = -0.55 - 0.75 * o; elR = -0.6 + 0.45 * o; abR = 0.1; shL = -0.4; elL = -1.2; abL = 0.15; lean = 0.03 + 0.05 * o;
+    }
   } else if (pose < 3.5) {                // standing and chatting (weight shift, talking hands, looking around)
     float w = sin(t * 0.35 + iPal.z);
     thL = 0.04 * w; thR = -0.04 * w; knL = 0.06 + 0.07 * max(0.0, -w); knR = 0.06 + 0.07 * max(0.0, w); sx = 0.02 * w;
@@ -533,6 +577,9 @@ void pedAnim(inout vec3 p, inout vec3 n) {
   } else if (pose < 4.5) {                // sitting on the lawn, leaning back on the hands
     thL = -1.45; thR = -1.25; knL = 0.3; knR = 0.95; dy = -0.79; lean = -0.38;
     shL = shR = 0.8; elL = elR = 0.05; abL = abR = 0.2; hx = 0.28 + 0.05 * sin(t * 0.3 + iPal.z);
+    if (v > 0.5) {                        // hunched over a book / laptop on the grass
+      thL = thR = -1.5; knL = knR = 1.25; lean = 0.18; dy = -0.8; shL = shR = -0.55; elL = elR = -0.75; abL = abR = 0.25; hx = 0.5 + 0.04 * sin(t * 0.25 + iPal.z);
+    }
   } else if (pose < 6.5) {                // frisbee / football pair: 5 = thrower A (owns the disc/ball), 6 = partner B
     float u = fract((t + iPal.z) / 3.2);
     float m = pose < 5.5 ? u : fract(u + 0.5);
@@ -552,19 +599,48 @@ void pedAnim(inout vec3 p, inout vec3 n) {
     shR = 0.04 + 0.65 * wnd - 1.25 * rel; elR = -0.15 - 0.2 * wnd; abR = 0.08;
     shL = -0.15 - 0.2 * rel; elL = -0.5;
     thL = -0.22 * mv; knL = 0.08 + 0.3 * mv; knR = 0.1 + 0.2 * mv; lean = 0.04 + 0.16 * mv; sx = 0.015 * w; hx = 0.08;
+  } else if (pose > 8.5 && pose < 9.5) {  // arguing: emphatic two-handed gestures, hands on hips now and then
+    float g1 = sin(t * 3.3 + iPal.z * 3.0), g2 = sin(t * 2.5 + iPal.z * 5.0), w = sin(t * 0.5 + iPal.z);
+    shL = -0.35 - 0.75 * max(0.0, g1); elL = -0.9 - 0.6 * max(0.0, g1); abL = 0.15 + 0.3 * max(0.0, -g1);
+    shR = -0.35 - 0.85 * max(0.0, g2); elR = -0.8 - 0.7 * max(0.0, g2); abR = 0.15 + 0.35 * max(0.0, -g2);
+    if (sin(t * 0.37 + iPal.z * 2.0) < -0.55) { shL = shR = 0.12; elL = elR = -1.55; abL = abR = 0.6; }
+    lean = 0.07 + 0.06 * max(0.0, g1); hx = -0.04 + 0.07 * sin(t * 4.1 + iPal.z); hy += 0.12 * sin(t * 1.9 + iPal.z);
+    thL = 0.05 * w; thR = -0.05 * w; knL = knR = 0.08; sx = 0.02 * w;
+  } else if (pose > 9.5 && pose < 10.5) { // shove (v = 0..1 push)
+    shL = shR = -0.25 - 1.15 * v; elL = elR = -1.1 + 0.95 * v; abL = abR = 0.12; lean = 0.04 + 0.2 * v; thL = -0.35 * v; knL = 0.08 + 0.25 * v; knR = 0.1;
+  } else if (pose > 10.5 && pose < 11.5) { // pushed back a step (v = 0..1), arms out for balance
+    lean = -0.04 - 0.24 * v; shL = shR = -0.2 - 0.6 * v; abL = abR = 0.25 + 0.7 * v; elL = elR = -0.3; thR = 0.35 * v; knR = 0.1 + 0.3 * v; knL = 0.1 + 0.15 * v; hx = -0.1 * v;
+  } else if (pose > 11.5 && pose < 12.5) { // crouching to pick something up (v = 0..1)
+    thL = -1.25 * v; thR = -0.95 * v; knL = 0.06 + 2.0 * v; knR = 0.06 + 1.7 * v; dy = -0.42 * v; lean = 0.55 * v;
+    shL = -0.15 - 0.85 * v; shR = -0.15 - 1.1 * v + 0.2 * sin(t * 3.0 + iPal.z) * v; elL = elR = -0.3; abL = abR = 0.15; hx = 0.35 * v;
+  } else if (pose > 12.5 && pose < 13.5) { // breaking it up: arms out between two people, looking from one to the other
+    shL = shR = -1.05; abL = abR = 0.85; elL = elR = -0.25; lean = 0.04; hy += 0.55 * sin(t * 1.3 + iPal.z); knL = knR = 0.1;
+  } else if (pose > 13.5 && pose < 14.5) { // hacky sack: inside-of-foot kicks (v = kick offset), eyes on the sack
+    float u = fract((t + iPal.z) / 2.4 - v), k = pedPulse(u, 0.08, 0.06);
+    thR = -0.75 * k; knR = 0.15 + 1.25 * k; lgR = -0.35 * k; thL = 0.05; knL = 0.18; dy = -0.02;
+    shL = shR = -0.25; abL = abR = 0.35; elL = elR = -0.45; hx = 0.38; lean = 0.06;
+  } else if (pose > 15.5 && pose < 16.5) { // skateboard: side-on stance, knees soft, arms out (CPU turns the head toward travel)
+    lgL = 0.2; lgR = -0.2; thL = -0.05; thR = 0.05; knL = knR = 0.32 + 0.05 * sin(t * 1.3 + iPal.z); dy = -0.05;
+    shL = 0.1; shR = -0.15; abL = abR = 0.42 + 0.08 * sin(t * 0.9 + iPal.z); elL = elR = -0.35; lean = 0.04;
+  } else if (pose > 16.5 && pose < 17.5) { // e-scooter: one foot ahead on the deck, hands on the bar
+    thL = -0.18; thR = 0.12; knL = 0.12; knR = 0.2; shL = shR = -0.85; elL = elR = -0.55; abL = abR = 0.1; lean = 0.06;
   } else {                                // at the grill: flipping with the right hand, plate in the left
     float w = sin(t * 0.4 + iPal.z);
     shR = -0.75 + 0.18 * sin(t * 2.6 + iPal.z); elR = -0.85 - 0.35 * max(0.0, sin(t * 1.3 + iPal.z)); abR = 0.1;
     shL = -0.45; elL = -1.25; abL = 0.15; hx = 0.3; lean = 0.08; sx = 0.015 * w; knL = 0.06 + 0.05 * max(0.0, w);
   }
+  if (pose > 14.5 && pose < 15.5) { shR = -2.5 + 0.15 * sin(t * 2.0 + iPal.z); elR = -0.35; abR = 0.15; hx = -0.04; }
+  if (pose > 17.5) { shL = -0.6; elL = -0.55; abL = 0.12; }
+  if (phone > 0.5 && pose > 2.5 && pose < 3.5 && v > 4.5 && v < 5.5) phone = phone; else
   if (phone > 0.5) { shR = -0.45; elR = -1.25; abR = 0.05; hx = max(hx, 0.38); }
   if (umb > 0.5) { shR = -0.3; elR = -1.2; abR = 0.0; }
   vec3 q = p, m2 = n;
   if (part > 2.5 && part < 6.5) {         // legs: knee then hip
     bool left = part < 4.5;
     float th = left ? thL : thR, kn = left ? knL : knR;
+    float lg = left ? lgL : lgR, hxp = left ? 0.09 : -0.09;
     if (part > 3.5 && part < 4.5 || part > 5.5) { q.y -= 0.5; q = pRX(q, kn); q.y += 0.5; m2 = pRX(m2, kn); }
-    q.y -= 0.915; q = pRX(q, th); q.y += 0.915; m2 = pRX(m2, th);
+    q.y -= 0.915; q.x -= hxp; q = pRZ(pRX(q, th), lg); q.y += 0.915; q.x += hxp; m2 = pRZ(pRX(m2, th), lg);
   }
   if ((part > 6.5 && part < 10.5) || (part > 10.5 && part < 11.5)) { // arms: elbow then shoulder
     bool left = part < 8.5;
@@ -635,6 +711,9 @@ const PED_COLOR = /* glsl */`
   }
 `;
 
+// people walking through a door dissolve (screen-door dither, also in the shadow pass)
+const PED_FADE = /* glsl */`
+        if (vFade > 0.002) { float n_ = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (n_ < vFade) discard; }`;
 const PED_GREEK_FRAG = /* glsl */`#include <color_fragment>
         if (vGrkOn > 0.5) {                // Greek letters across the chest panel (panel ~0.2 m x 0.13 m)
           float n_ = vGrk.w, cell_ = clamp(floor(vGrkUv.x * n_), 0.0, n_ - 1.0);
@@ -662,26 +741,30 @@ export function crowdMaterials(ctx, uUmb) {
   const U = { uTime: ctx.uniforms.uTime, uUmb, tGreek: { value: greekAtlas() }, uGrkCol: { value: GREEK_COLS.map((h) => new THREE.Color(h)) } };
   const glsl = PED_PULSE + PED_GLSL;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
-  m.customProgramCacheKey = () => 'ped-crowd-v3';
+  m.customProgramCacheKey = () => 'ped-crowd-v4';
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + glsl)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vec3 pA_ = position; pedAnim(pA_, objectNormal);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed = pA_;')
-      .replace('#include <common>', '#include <common>\nattribute vec4 iGrk; attribute vec2 aUv; uniform vec3 uGrkCol[16];\nvarying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed = pA_; vFade = pFade();')
+      .replace('#include <common>', '#include <common>\nattribute vec4 iGrk; attribute vec2 aUv; uniform vec3 uGrkCol[16];\nvarying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn; varying float vFade;')
       .replace('#include <color_vertex>', PED_COLOR);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tGreek; varying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tGreek; varying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn; varying float vFade;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + PED_FADE)
       .replace('#include <color_fragment>', PED_GREEK_FRAG);
   };
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  d.customProgramCacheKey = () => 'ped-crowd-depth-v3';
+  d.customProgramCacheKey = () => 'ped-crowd-depth-v4';
   d.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + glsl)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n { vec3 n_ = vec3(0.0, 1.0, 0.0); pedAnim(transformed, n_); }');
+      .replace('#include <common>', '#include <common>\n' + glsl + '\nvarying float vFade;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n { vec3 n_ = vec3(0.0, 1.0, 0.0); pedAnim(transformed, n_); vFade = pFade(); }');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vFade;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + PED_FADE);
   };
   return { m, d };
 }
@@ -695,9 +778,10 @@ function buildCrowd(ctx, parent, helpers, o) {
   const { hi, detail, pathY } = o;
   const med = detail === 'med';
   const { inBuilding, onAnyWay, nearestSeg } = helpers;
-  const NEAR_D = 60, LOD_D = 30;                                  // near mesh inside 60 m (face detail inside 30 m)
+  const NEAR_D = 60, LOD_D = 30, CLOSE_D = 7.5;                   // near mesh inside 60 m (face detail inside 30 m, sculpted close mesh inside 7.5 m)
   const RMAX = hi ? 200 : med ? 150 : 100;                        // nothing drawn beyond this
   const NEAR_CAP = hi ? 80 : med ? 50 : 24, FAR_CAP = hi ? 100 : med ? 60 : 30, TOTAL_CAP = hi ? 180 : med ? 110 : 50;
+  const CLOSE_CAP = hi ? 8 : med ? 5 : 3;
   const POOL = hi ? 560 : med ? 336 : 157;                        // walkers kept around the player
   const RECYCLE = Math.min(220, RMAX + 20);                  // nobody is kept beyond what can be drawn
   const uUmb = { value: 0 };
@@ -719,7 +803,8 @@ function buildCrowd(ctx, parent, helpers, o) {
   };
   const near = mkMesh(pedestrianGeometry(), NEAR_CAP, 'pedestrians', hi && !!quality.shadows);
   const far = mkMesh(pedestrianGeometryFar(), FAR_CAP, 'pedestrians_far', false);
-  const triNear = near.mesh.geometry.index.count / 3, triFar = far.mesh.geometry.index.count / 3;
+  const close = mkMesh(pedestrianGeometryClose(), CLOSE_CAP, 'pedestrians_close', !!quality.shadows);
+  const triNear = near.mesh.geometry.index.count / 3, triFar = far.mesh.geometry.index.count / 3, triClose = close.mesh.geometry.index.count / 3;
 
   // ---- where people are: hotspots (malls, Union, WALC, Lawson, ...) and the State St sidewalks
   const hot = [];
@@ -732,7 +817,8 @@ function buildCrowd(ctx, parent, helpers, o) {
     let cx = 0, cz = 0; for (let i = 0; i < b.p.length; i += 2) { cx += b.p[i]; cz += b.p[i + 1]; }
     hot.push(cx / (b.p.length / 2), cz / (b.p.length / 2), /Wilmeth|WALC|Lawson/i.test(b.n) ? 1.3 : 1);
   }
-  for (const a of data.areas) if (a.n === 'Memorial Mall' || a.n === 'Purdue Mall' || a.n === 'Centennial Mall' || a.n === 'Stadium Mall') {
+  const MALL_RE = /^(Memorial Mall|Purdue Mall|Centennial Mall|Stadium Mall)$/;
+  for (const a of data.areas) if (MALL_RE.test(a.n || '')) {
     let cx = 0, cz = 0; for (let i = 0; i < a.p.length; i += 2) { cx += a.p[i]; cz += a.p[i + 1]; }
     hot.push(cx / (a.p.length / 2), cz / (a.p.length / 2), 1.2);
   }
@@ -748,43 +834,116 @@ function buildCrowd(ctx, parent, helpers, o) {
     return b;
   };
 
-  // ---- footway network
-  const paths = [];
-  for (const r of data.roads) {
-    if (!(r.t === 'footway' || r.t === 'pedestrian' || r.t === 'path' || r.t === 'steps') || r.p.length < 4) continue;
-    const nv = r.p.length / 2, cum = new Float32Array(nv);
-    let L = 0;
-    for (let i = 1; i < nv; i++) { L += Math.hypot(r.p[2 * i] - r.p[2 * i - 2], r.p[2 * i + 1] - r.p[2 * i - 1]); cum[i] = L; }
-    if (L < 2.5) continue;
-    const mi = Math.floor(nv / 2), mx = r.p[mi * 2], mz = r.p[mi * 2 + 1];
-    paths.push({ p: r.p, cum, L, nv, hw: Math.max(0.6, Math.min((r.w || 2) / 2, 4)), busy: busyAt(mx, mz), conn: [[], []], ent: [false, false], mx, mz, cross: r.fw === 'crossing' });
+  // ---- footway graph (js/world/life_paths.js): walkers only ever move along unblocked edges
+  const FG = buildFootGraph(data, helpers);
+  const paths = FG.edges;
+  const NX = FG.NX, NZ = FG.NZ;
+
+  // ---- destinations: building doors, benches, lawn spots, the stadium / arena on event days
+  const places = [], placeGrid = new Grid(80);
+  const addPlace = (pl) => { pl.i = places.length; places.push(pl); placeGrid.add(pl.x, pl.z, pl); return pl; };
+  const DINING_RE = /Dining Court|Windsor Halls|Earhart Hall|Hillenbrand Hall|Purdue Student Union/i;
+  const doorNodes = new Set();
+  for (const d of o.doors || []) {
+    const nx = Math.sin(d.ry), nz = Math.cos(d.ry), dx = d.x + nx * 0.45, dz = d.z + nz * 0.45;
+    const n0 = FG.nearestNode(dx, dz, 9, (n) => FG.lineFree(NX[n], NZ[n], dx, dz, 0.2, 0.35));
+    if (n0 < 0) continue;
+    let node = n0, edge = null;
+    if (Math.hypot(NX[n0] - dx, NZ[n0] - dz) > 0.6) { edge = FG.addLeaf(n0, dx, dz, 'door', null, 0.35); if (!edge) continue; node = edge.b; }
+    doorNodes.add(n0);
+    const pl = addPlace({ kind: 'door', node, edge, x: dx, z: dz, ry: d.ry, b: d.b || null, dining: DINING_RE.test(d.b || ''), w: 0.4 + busyAt(dx, dz) * (d.k === 'univ' ? 1 : 0.6) });
+    if (edge) edge.info = pl;
   }
-  const vgrid = new Map(), VC = 2;
-  paths.forEach((pa, pi) => { for (let v = 0; v < pa.nv; v++) { const k = Math.floor(pa.p[2 * v] / VC) * 100003 + Math.floor(pa.p[2 * v + 1] / VC); let l = vgrid.get(k); if (!l) vgrid.set(k, (l = [])); l.push(pi, v); } });
-  const entrances = [];
-  paths.forEach((pa, pi) => {
-    for (let e = 0; e < 2; e++) {
-      const v = e ? pa.nv - 1 : 0, x = pa.p[2 * v], z = pa.p[2 * v + 1];
-      const gx = Math.floor(x / VC), gz = Math.floor(z / VC);
-      for (let ix = gx - 1; ix <= gx + 1; ix++) for (let iz = gz - 1; iz <= gz + 1; iz++) {
-        const l = vgrid.get(ix * 100003 + iz); if (!l) continue;
-        for (let j = 0; j < l.length; j += 2) {
-          const pj = l[j], vj = l[j + 1]; if (pj === pi) continue;
-          const q = paths[pj]; if (Math.hypot(q.p[2 * vj] - x, q.p[2 * vj + 1] - z) < 1.2) pa.conn[e].push(pj, vj);
-        }
-      }
-      if (!pa.conn[e].length && !pa.cross) {
-        const pv = e ? pa.nv - 2 : 1, ux = x - pa.p[2 * pv], uz = z - pa.p[2 * pv + 1], ul = Math.hypot(ux, uz) || 1;
-        let nearB = false;
-        for (const dd of [1.5, 3.5]) if (inBuilding(x + ux / ul * dd, z + uz / ul * dd)) nearB = true;
-        if (!nearB) for (let a = 0; a < 6 && !nearB; a++) nearB = inBuilding(x + Math.cos(a) * 3, z + Math.sin(a) * 3);
-        if (nearB) { pa.ent[e] = true; entrances.push(pi, e); }
+  // footway dead ends that stop at a wall are entrances too (dorms, apartments, smaller buildings)
+  {
+    const deg = FG.deg();
+    for (const e of paths) {
+      if (e.blocked || e.leaf) continue;
+      for (const end of [0, 1]) {
+        const n = end ? e.b : e.a; if (deg[n] !== 1 || doorNodes.has(n)) continue;
+        const v = end ? e.nv - 1 : 0, pv = end ? e.nv - 2 : 1;
+        const x = e.p[2 * v], z = e.p[2 * v + 1], ux = x - e.p[2 * pv], uz = z - e.p[2 * pv + 1], ul = Math.hypot(ux, uz) || 1;
+        let f = null;
+        for (const dd of [0.8, 1.6, 3]) if (!f) f = FG.inBld(x + ux / ul * dd, z + uz / ul * dd);
+        if (!f) for (let k = 0; k < 8 && !f; k++) f = FG.inBld(x + Math.cos(k * 0.785) * 2.2, z + Math.sin(k * 0.785) * 2.2);
+        if (!f || f.lm) continue;
+        doorNodes.add(n);
+        addPlace({ kind: 'door', node: n, edge: null, x, z, ry: Math.atan2(-ux, -uz), b: f.n || null, dining: DINING_RE.test(f.n || ''), w: 0.25 + busyAt(x, z) * 0.6 });
       }
     }
-  });
-  // path grid (by midpoint) for spawning around the player
+  }
+  // benches: even-indexed ones keep a resident sitter (static, below), the others are destinations
+  const BEN = data.benches || [];
+  const benchRy = (bx, bz) => {
+    const ns = nearestSeg(bx, bz, 10, (s) => !s.veh);
+    let ry = ns ? -Math.atan2(ns.s.dz, ns.s.dx) : hash2(bx, bz) * 6.28;
+    if (ns) { const fx = bx - ns.qx, fz = bz - ns.qz; if (fx * Math.sin(ry) + fz * Math.cos(ry) < 0) ry += Math.PI; }
+    return ry;
+  };
+  for (let i = 0; i < BEN.length; i += 2) {
+    if ((i / 2) % 2 === 0) continue;
+    const bx = BEN[i], bz = BEN[i + 1], ry = benchRy(bx, bz), sit = ry + Math.PI;
+    const fx = bx + Math.sin(sit) * 0.8, fz = bz + Math.cos(sit) * 0.8;
+    if (!FG.free(fx, fz)) continue;
+    const n0 = FG.nearestNode(fx, fz, 14, (n) => FG.lineFree(NX[n], NZ[n], fx, fz, 0.2, 0));
+    if (n0 < 0) continue;
+    const edge = Math.hypot(NX[n0] - fx, NZ[n0] - fz) > 0.6 ? FG.addLeaf(n0, fx, fz, 'bench') : null;
+    if (Math.hypot(NX[n0] - fx, NZ[n0] - fz) > 0.6 && !edge) continue;
+    const pl = addPlace({ kind: 'bench', node: edge ? edge.b : n0, edge, x: fx, z: fz, seatX: bx, seatZ: bz, ry: sit, taken: null, w: 0.7 });
+    if (edge) edge.info = pl;
+  }
+  // malls: lawn spots for sitting / studying, also the play areas used by life_social.js
+  const lawnAreas = [];
+  for (const a of data.areas) {
+    if (!MALL_RE.test(a.n || '')) continue;
+    const ring = cleanRing(a.p); if (ring.length < 6) continue;
+    const bb = bbox(ring);
+    lawnAreas.push({ name: a.n, ring, holes: a.holes || null, bb, cx: (bb[0] + bb[2]) / 2, cz: (bb[1] + bb[3]) / 2, r: Math.hypot(bb[2] - bb[0], bb[3] - bb[1]) / 2, games: null });
+  }
+  const lawnOK = (L, x, z) => pointInPoly(x, z, L.ring, L.holes) && !onAnyWay(x, z, 1.2) && FG.free(x, z);
+  const lawnSpot = (L, clear) => {
+    for (let i = 0; i < 60; i++) {
+      const x = L.bb[0] + Math.random() * (L.bb[2] - L.bb[0]), z = L.bb[1] + Math.random() * (L.bb[3] - L.bb[1]);
+      if (!lawnOK(L, x, z)) continue;
+      let ok = true; for (let k = 0; k < 6 && ok; k++) ok = lawnOK(L, x + Math.cos(k * 1.047) * clear, z + Math.sin(k * 1.047) * clear);
+      if (ok) return [x, z];
+    }
+    return null;
+  };
+  {
+    const pr2 = rng(0.4242);
+    for (const L of lawnAreas) {
+      const n = Math.min(hi ? 14 : 8, Math.ceil(L.r / 12));
+      for (let k = 0, tries = 0; k < n && tries < 80; tries++) {
+        const x = L.bb[0] + pr2() * (L.bb[2] - L.bb[0]), z = L.bb[1] + pr2() * (L.bb[3] - L.bb[1]);
+        if (!lawnOK(L, x, z) || onAnyWay(x, z, 2.5)) continue;
+        const n0 = FG.nearestNode(x, z, 30, (m) => FG.lineFree(NX[m], NZ[m], x, z, 0.2, 0));
+        if (n0 < 0) continue;
+        const edge = FG.addLeaf(n0, x, z, 'lawn'); if (!edge) continue;
+        edge.info = addPlace({ kind: 'lawn', node: edge.b, edge, x, z, L, taken: null, w: 0.6 });
+        k++;
+      }
+    }
+  }
+  // Ross–Ade (football Saturdays, Sep–Nov) and Mackey (basketball evenings, Nov–Mar): walks around the venue
+  for (const key of ['rossAde', 'mackey']) {
+    const lm = data.landmarks && data.landmarks[key]; if (!lm || !lm.p) continue;
+    const ring = lm.p, bb = bbox(ring);
+    const seen = new Set();
+    for (let x = bb[0] - 30; x <= bb[2] + 30; x += 18) for (let z = bb[1] - 30; z <= bb[3] + 30; z += 18) {
+      const n = FG.nearestNode(x, z, 10); if (n < 0 || seen.has(n)) continue;
+      if (pointInPoly(NX[n], NZ[n], ring)) continue;
+      let d = 1e9; for (let i = 0; i < ring.length; i += 2) { const j = (i + 2) % ring.length; d = Math.min(d, segDist2(NX[n], NZ[n], ring[i], ring[i + 1], ring[j], ring[j + 1])); }
+      if (d > 30 * 30) continue;
+      seen.add(n); addPlace({ kind: 'event', node: n, edge: null, x: NX[n], z: NZ[n], which: key, w: 1 });
+    }
+  }
+  FG.rebuild();
+  for (const e of paths) e.busy = busyAt(e.mx, e.mz);
+
+  // ---- spawn candidates (edge midpoints) around the player
   const PG = 80, pgrid = new Map();
-  paths.forEach((pa, pi) => { const k = Math.floor(pa.mx / PG) * 100003 + Math.floor(pa.mz / PG); let l = pgrid.get(k); if (!l) pgrid.set(k, (l = [])); l.push(pi); });
+  paths.forEach((pa, pi) => { if (pa.leaf && pa.leaf !== 'door') return; const k = Math.floor(pa.mx / PG) * 100003 + Math.floor(pa.mz / PG); let l = pgrid.get(k); if (!l) pgrid.set(k, (l = [])); l.push(pi); });
   const candI = new Int32Array(paths.length), candW = new Float32Array(paths.length);
   let candN = 0, candSum = 0, candX = 1e9, candZ = 1e9;
   const buildCand = (px, pz) => {
@@ -793,8 +952,10 @@ function buildCrowd(ctx, parent, helpers, o) {
     for (let gx = g0x; gx <= g1x; gx++) for (let gz = g0z; gz <= g1z; gz++) {
       const l = pgrid.get(gx * 100003 + gz); if (!l) continue;
       for (const pi of l) {
-        const pa = paths[pi], d = Math.hypot(pa.mx - px, pa.mz - pz); if (d > R) continue;
-        candSum += Math.min(pa.L, 120) * (0.06 + pa.busy * pa.busy) * Math.pow(18 / Math.max(18, d), 2.2);   // ~uniform in r (plus near bias), not in area
+        const pa = paths[pi]; if (pa.blocked) continue;
+        const d = Math.hypot(pa.mx - px, pa.mz - pz); if (d > R) continue;
+        const len = pa.leaf ? 6 : Math.min(pa.L, 120);
+        candSum += len * (0.06 + pa.busy * pa.busy) * Math.pow(18 / Math.max(18, d), 2.2);   // ~uniform in r (plus near bias), not in area
         candI[candN] = pi; candW[candN] = candSum; candN++;
       }
     }
@@ -802,7 +963,8 @@ function buildCrowd(ctx, parent, helpers, o) {
   const pickCand = (r) => { let lo2 = 0, hi2 = candN - 1; const x = r * candSum; while (lo2 < hi2) { const m = (lo2 + hi2) >> 1; if (candW[m] < x) lo2 = m + 1; else hi2 = m; } return paths[candI[lo2]]; };
 
   // ---- agents
-  const WALK = 0, BENCH = 1, STAND = 2, LAWN = 3, FRIS = 4, WAIT = 5, DOOR = 6;
+  const WALK = 0, BENCH = 1, STAND = 2, LAWN = 3, FRIS = 4, WAIT = 5, DOOR = 6, SOC = 8;
+  const MOVE = 0, SIT = 1, CHAT = 2;                              // walker states (a.st)
   const cal0 = pedCalendar();
   const pr = rng(0.777);
   const agents = [];
@@ -822,15 +984,17 @@ function buildCrowd(ctx, parent, helpers, o) {
       h: (0.91 + pr() * 0.16) * (longH ? 0.96 : 1), g: 0.88 + pr() * 0.28, r: tmp.r, gC: tmp.g, b: tmp.b,
       key: pr(), bits, ph0: pr() * 6.283, freq: 0, D: 0, pushX: 0, pushZ: 0, lodAcc: 0, dist: 0, li: agents.length,
       c: null, s: 0, dir: 1, seg: 0, speed: 0, lat: 0, av: 0, slow: 1, hidden: 0, leader: null, ds: 0, dl: 0,
-      gCode: 0, gStyle: 0, gPants: 0, gCol: 0,
+      gCode: 0, gStyle: 0, gPants: 0, gCol: 0, fade: 0, st: MOVE, route: null, ri: 0, dest: null, grp: null, slot: 0,
+      blend: 0, bx: 0, bz: 0, latS: 0, talk: false, frozen: false, bad: false, travel: 0, ry0: 0, sitT: 0, chatT: 0, cl: null,
     };
     (mk.into || agents).push(a);
     return a;
   };
-  const laneFor = (pa) => 0.2 + Math.random() * Math.max(0.05, pa.hw - 0.55);
   const P = { x: 0, z: 0, dx: 0, dz: 1 };
   const placeOnPath = (a, s, lat) => {
     const pa = a.c, cum = pa.cum, pp = pa.p;
+    if (pa.sA && s < pa.sA) s = pa.sA;
+    if (pa.sB && s > pa.L - pa.sB) s = pa.L - pa.sB;
     let sg = Math.min(a.seg, pa.nv - 2);
     while (sg < pa.nv - 2 && s > cum[sg + 1]) sg++;
     while (sg > 0 && s < cum[sg]) sg--;
@@ -838,75 +1002,184 @@ function buildCrowd(ctx, parent, helpers, o) {
     const ax = pp[2 * sg], az = pp[2 * sg + 1], bx = pp[2 * sg + 2], bz = pp[2 * sg + 3];
     const sl = cum[sg + 1] - cum[sg] || 1, t = Math.max(0, Math.min(1, (s - cum[sg]) / sl));
     const dx = (bx - ax) / sl * a.dir, dz = (bz - az) / sl * a.dir;
+    // keep inside the edge's safe walkway (latL = right of a->b travel)
+    const posMax = a.dir > 0 ? pa.latL : pa.latR, negMax = a.dir > 0 ? pa.latR : pa.latL;
+    // weave round posts / trunks on the walkway
+    if (pa.obs) {
+      const ob = pa.obs;
+      for (let i = 0; i < ob.length; i += 3) {
+        const r = ob[i + 2], ds = Math.abs(s - ob[i]), win = r + 1.1;
+        if (ds > win) continue;
+        const ol = ob[i + 1] * a.dir, c = r + 0.32;
+        if (Math.abs(lat - ol) >= c) continue;
+        let tg = lat >= ol ? ol + c : ol - c;
+        if (tg > posMax || tg < -negMax) tg = lat >= ol ? ol - c : ol + c;
+        const w = ds < r + 0.35 ? 1 : 1 - (ds - r - 0.35) / (win - r - 0.35), ws = w * w * (3 - 2 * w);
+        lat += (tg - lat) * ws;
+      }
+    }
+    lat = lat > posMax ? posMax : lat < -negMax ? -negMax : lat;
+    // junction ends: the clear width right at the node (building corners) blends in over the last 1.2 m
+    if (pa.ends) {
+      const E = pa.ends, dA = s, dB = pa.L - s;
+      if (dA < 1.2) { const mx = a.dir > 0 ? (lat >= 0 ? E[0] : E[1]) : (lat >= 0 ? E[1] : E[0]), cap = mx + (Math.max(posMax, negMax) - mx) * Math.max(0, dA) / 1.2; if (Math.abs(lat) > cap) lat = Math.sign(lat) * cap; }
+      if (dB < 1.2) { const mx = a.dir > 0 ? (lat >= 0 ? E[2] : E[3]) : (lat >= 0 ? E[3] : E[2]), cap = mx + (Math.max(posMax, negMax) - mx) * Math.max(0, dB) / 1.2; if (Math.abs(lat) > cap) lat = Math.sign(lat) * cap; }
+    }
+    if (pa.tA && s < pa.tA) lat *= Math.max(0, s) / pa.tA;
+    if (pa.tB && pa.L - s < pa.tB) lat *= Math.max(0, pa.L - s) / pa.tB;
     P.dx = dx; P.dz = dz;
     P.x = ax + (bx - ax) * t - dz * lat; P.z = az + (bz - az) * t + dx * lat;
   };
+  const laneFor = (pa) => 0.2 + Math.random() * Math.max(0.05, Math.min(pa.hw - 0.55, 1.4));
   let camOK = false, camFX = 0, camFZ = -1, camPX = 0, camPZ = 0;
   const visibleAt = (x, z) => { if (!camOK) return false; _pedSph.center.set(x, pathY + 0.9, z); return _pedFr.intersectsSphere(_pedSph); };
-  // put a walker somewhere busy near the player, out of sight when possible (no pop-in)
+  const nodeAhead = (a) => (a.dir > 0 ? a.c.b : a.c.a);
+
+  // ---- routing
+  let cal = cal0, hourNow = 12, weatherNow = 'clear';
+  const mealTime = (h) => (h >= 7 && h < 9.3) || (h >= 11 && h < 13.6) || (h >= 17 && h < 19.6);
+  const eventOn = (which) => {
+    const d = new Date(), m = +pedMonFmt.format(d), wd = pedDowFmt.format(d);
+    if (which === 'rossAde') return wd === 'Sat' && m >= 9 && m <= 11 && hourNow >= 9 && hourNow < 17;
+    return (m >= 11 || m <= 3) && (wd === 'Tue' || wd === 'Wed' || wd === 'Thu' || wd === 'Sat') && hourNow >= 17 && hourNow < 21.5;
+  };
+  const evCache = { t: -1, rossAde: false, mackey: false };
+  const pickBuf = [];
+  const pickDest = (a, x, z) => {
+    const solo = !a.grp, wet = weatherNow === 'rain' || weatherNow === 'storm' || weatherNow === 'snow';
+    const day = hourNow >= 7 && hourNow < 21.5, meal = mealTime(hourNow);
+    const benchOK = solo && day && !wet, lawnOK2 = (solo || a.grp.length <= 3) && cal.warm && !wet && hourNow >= 9 && hourNow < 19;
+    pickBuf.length = 0; let sum = 0;
+    placeGrid.query(x, z, 300, (pl) => {
+      const d = Math.hypot(pl.x - x, pl.z - z); if (d < 30 || d > 300) return;
+      if (pl.edge && pl.edge.blocked) return;
+      let w = pl.w;
+      if (pl.kind === 'door') { if (pl.dining) w *= meal ? 6 : 0.6; }
+      else if (pl.kind === 'bench') w = benchOK && !pl.taken ? w : 0;
+      else if (pl.kind === 'lawn') w = lawnOK2 && !pl.taken ? w : 0;
+      else if (pl.kind === 'event') w = evCache[pl.which] ? 9 : 0;
+      if (w <= 0) return;
+      w *= d < 70 ? 0.6 : 1;
+      sum += w; pickBuf.push(pl, sum);
+    });
+    if (!pickBuf.length) return null;
+    const r = Math.random() * sum;
+    for (let i = 1; i < pickBuf.length; i += 2) if (pickBuf[i] >= r) return pickBuf[i - 1];
+    return pickBuf[pickBuf.length - 2];
+  };
+  const planRoute = (a) => {
+    for (let tr = 0; tr < 2; tr++) {
+      const pl = pickDest(a, a.x || a.c.mx, a.z || a.c.mz);
+      if (!pl) break;
+      const r = FG.route(nodeAhead(a), pl.node, 6000);
+      if (r) { a.route = r; a.ri = 0; a.dest = pl; return true; }
+    }
+    a.route = null; a.dest = null;
+    return false;
+  };
+  const wanderBuf = [];
+  const wander = (a) => {                                          // no destination: pick a next edge at the node
+    const n = nodeAhead(a); wanderBuf.length = 0; let sum = 0;
+    FG.adj(n, (e) => { if (e === a.c || e.leaf || e.blocked) return; sum += 0.2 + e.busy; wanderBuf.push(e, sum); });
+    if (!wanderBuf.length) return false;
+    const r = Math.random() * sum;
+    let e = wanderBuf[wanderBuf.length - 2];
+    for (let i = 1; i < wanderBuf.length; i += 2) if (wanderBuf[i] >= r) { e = wanderBuf[i - 1]; break; }
+    a.route = Int32Array.of(e.id, e.a === n ? 1 : -1); a.ri = 0; a.dest = null;
+    return true;
+  };
+  const nextEdge = (a) => {
+    if (!a.route || a.ri >= a.route.length) return false;
+    const e = paths[a.route[a.ri]];
+    if (e.blocked) { a.route = null; return false; }
+    a.dir = a.route[a.ri + 1]; a.ri += 2; a.c = e; a.seg = a.dir > 0 ? 0 : e.nv - 2;
+    return true;
+  };
+  // advance along the route; true when it ran out at the end of an edge
+  const follow = (a, d) => {
+    a.s += a.dir * d;
+    for (let guard = 0; (a.s > a.c.L || a.s < 0) && guard < 8; guard++) {
+      const over = a.s > a.c.L ? a.s - a.c.L : -a.s;
+      if (!nextEdge(a)) { a.s = a.s > a.c.L ? a.c.L : a.s < 0 ? 0 : a.s; return true; }
+      a.s = a.dir > 0 ? over : a.c.L - over;
+    }
+    return false;
+  };
+  const freePlace = (a) => { if (a.seat) { a.seat.taken = null; a.seat = null; } };
+  const beginBlend = (a) => { a.bx = a.x; a.bz = a.z; a.blend = 1; };
+  // arrived at the end of the route (a node)
+  const arrive = (a) => {
+    const pl = a.dest;
+    a.dest = null; a.route = null;
+    if (pl && pl.kind === 'door') { a.hidden = 6 + Math.random() * 40; a.fade = 0; return; }     // went inside
+    if (pl && (pl.kind === 'bench' || pl.kind === 'lawn') && !pl.taken) {
+      pl.taken = a; a.seat = pl; a.st = SIT; beginBlend(a);
+      a.sitT = (pl.kind === 'bench' ? 20 : 40) + Math.random() * 70;
+      a.sitPose = pl.kind === 'bench' ? 2 : 4;
+      const r = Math.random(); a.sitD = pl.kind === 'bench' ? (r < 0.25 ? 1 : r < 0.6 ? 2 : 0) : (r < 0.5 ? 1 : 0);
+      return;
+    }
+    if (!planRoute(a) && !wander(a)) { a.dir = -a.dir; a.route = null; }
+    else nextEdge(a);
+  };
+  // put a walker somewhere busy near the player, out of sight when possible (no pop-in); doors are favoured
   const spawnNear = (a, px, pz, anywhere = false, maxD = RECYCLE) => {
     if (!candN) return false;
     for (let tr = 0; tr < 8; tr++) {
       const pa = pickCand(Math.random());
-      const door = pa.ent[0] || pa.ent[1];
-      if (door && Math.random() < 0.5) { const e = pa.ent[1] ? 1 : 0; a.s = e ? pa.L - 0.05 : 0.05; a.dir = e ? -1 : 1; }
-      else { a.s = Math.random() * pa.L; a.dir = Math.random() < 0.5 ? 1 : -1; }
-      a.c = pa; a.seg = 0; a.lat = a.leader ? 0 : laneFor(pa);
+      if (pa.leaf === 'door') { a.s = pa.L - 0.05; a.dir = -1; a.fade = 1; }                 // stepping out of a door
+      else { a.s = Math.random() * pa.L; a.dir = Math.random() < 0.5 ? 1 : -1; a.fade = 0; }
+      a.c = pa; a.seg = a.dir > 0 ? 0 : pa.nv - 2; a.lat = laneFor(pa); a.route = null; a.dest = null; a.st = MOVE;
       placeOnPath(a, a.s, a.lat);
       const d = Math.hypot(P.x - px, P.z - pz);
       const front = !camOK || (P.x - camPX) * camFX + (P.z - camPZ) * camFZ > 0;   // prefer the camera's front half (just outside the view) so people walk into shot
-      if (d < maxD && (anywhere || (!visibleAt(P.x, P.z) && (front || tr >= 5 || Math.random() < 0.3)))) { a.x = P.x; a.z = P.z; a.dist = d; a.hidden = 0; a.ryS = Math.atan2(P.dx, P.dz); return true; }
+      if (d < maxD && (anywhere || pa.leaf === 'door' || (!visibleAt(P.x, P.z) && (front || tr >= 5 || Math.random() < 0.3)))) {
+        freePlace(a); a.x = P.x; a.z = P.z; a.dist = d; a.hidden = 0; a.ryS = Math.atan2(P.dx, P.dz); a.blend = 0;
+        if (a.grp) for (const m of a.grp) { m.x = a.x; m.z = a.z; m.blend = 0; m.st = MOVE; }
+        if (Math.random() < 0.85) planRoute(a);
+        return true;
+      }
     }
     return false;
   };
-  const atEnd = (a, e) => {
-    const pa = a.c, l = pa.conn[e];
-    if (l.length) {
-      let j = Math.floor(Math.random() * (l.length / 2)) * 2;
-      if (l.length > 2 && paths[l[j]] === pa) j = (j + 2) % l.length;
-      const np = paths[l[j]], vi = l[j + 1];
-      a.c = np; a.s = np.cum[vi];
-      a.dir = vi === 0 ? 1 : vi === np.nv - 1 ? -1 : (Math.random() < 0.5 ? 1 : -1);
-      a.seg = Math.min(vi, np.nv - 2);
-      if (a.lat > np.hw) a.lat = Math.max(0.15, np.hw - 0.3);
-    } else if (pa.ent[e]) a.hidden = 3 + Math.random() * 15;        // went inside
-    else { a.s = e ? pa.L : 0; a.dir = -a.dir; }
-  };
 
-  // walkers: solos, pairs, trios, joggers (kept around the player)
+  // walkers: solos and groups of 2-5 friends (kept around the player)
   buildCand(0, -60);
   let nW = 0;
+  const groupSizes = [1, 1, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4, 5];
   while (nW < POOL && candN) {
-    const roll = pr(), size = roll < 0.6 ? 1 : roll < 0.87 ? 2 : 3;
+    const size = groupSizes[Math.floor(pr() * groupSizes.length)];
     const jog = size === 1 && pr() < 0.04;
-    const L = mk(WALK, jog ? 1 : 0, { phone: size === 1 ? 0.18 : 0.04, pack: 0.68 });
-    L.speed = jog ? 2.6 + pr() * 0.7 : (size > 1 ? 1.05 : 1.15) + pr() * 0.35;
+    const L = mk(WALK, jog ? 1 : 0, { phone: size === 1 ? 0.2 : 0.05, pack: 0.68 });
+    L.speed = jog ? 2.6 + pr() * 0.7 : (size > 2 ? 1.0 : size > 1 ? 1.08 : 1.15) + pr() * 0.3;
     L.freq = (Math.PI * 2 * L.speed) / ((jog ? 2.2 : 1.45) * L.h);
-    const pa = pickCand(pr()); L.c = pa; L.s = pr() * pa.L; L.dir = pr() < 0.5 ? 1 : -1; L.lat = size > 1 ? Math.min(pa.hw * 0.4, 0.5) : 0.2 + pr() * Math.max(0.05, pa.hw - 0.55);
+    const pa = pickCand(pr()); L.c = pa; L.s = pr() * pa.L; L.dir = pr() < 0.5 ? 1 : -1; L.lat = 0.2 + pr() * Math.max(0.05, pa.hw - 0.55);
     nW++;
+    if (size > 1) { L.grp = [L]; L.slot = 0; }
     for (let k = 1; k < size; k++) {
-      const Mb = mk(WALK, 0, { phone: 0.03, pack: 0.62 });
+      const Mb = mk(WALK, 0, { phone: 0.04, pack: 0.62 });
       Mb.leader = L; Mb.speed = L.speed; Mb.freq = (Math.PI * 2 * L.speed) / (1.45 * Mb.h); Mb.act = L.act;
-      Mb.ds = (pr() - 0.5) * 0.35; Mb.dl = k === 1 ? -0.62 : 0.62;
+      Mb.ds = (pr() - 0.5) * 0.25; Mb.slot = k; L.grp.push(Mb);
       nW++;
     }
   }
   // bench sitters (benches oriented like props.js: backrest +z faces away from the nearest footway)
-  const BEN = data.benches || [];
   for (let i = 0; i < BEN.length; i += 2) {
+    if ((i / 2) % 2 === 1) continue;
     const bx = BEN[i], bz = BEN[i + 1];
-    const ns = nearestSeg(bx, bz, 10, (s) => !s.veh);
-    let ry = ns ? -Math.atan2(ns.s.dz, ns.s.dx) : hash2(bx, bz) * 6.28;
-    if (ns) { const fx = bx - ns.qx, fz = bz - ns.qz; if (fx * Math.sin(ry) + fz * Math.cos(ry) < 0) ry += Math.PI; }
+    const ry = benchRy(bx, bz);
     const two = pr() < 0.5;
     for (let k = 0; k < (two ? 2 : 1); k++) {
       const a = mk(BENCH, 2, { phone: 0.3, pack: 0.45 });
       const xl = two ? (k ? 0.42 : -0.42) : (pr() - 0.5) * 0.6, zl = 0.02;
       a.x = bx + xl * Math.cos(ry) + zl * Math.sin(ry); a.z = bz - xl * Math.sin(ry) + zl * Math.cos(ry);
       a.ry = a.ryS = ry + Math.PI; a.y = 0; a.head = two ? (k ? -0.35 : 0.35) : 0;
+      const r = pr(); a.D = two ? 0 : r < 0.25 ? 1 : r < 0.55 ? 2 : 0;
     }
   }
+  const clusters = [];
   const cluster = (cx, cz, n, type, actBase, faceX, faceZ) => {
+    const members = [];
     const a0 = pr() * 6.28;
     for (let k = 0; k < n; k++) {
       const ag = mk(type, 3, { phone: type === WAIT ? 0.3 : 0.12, pack: type === DOOR ? 0.8 : 0.6 });
@@ -919,10 +1192,15 @@ function buildCrowd(ctx, parent, helpers, o) {
         ag.ry = ag.ryS = Math.atan2(cx - ag.x, cz - ag.z);
       }
       ag.y = pathY; ag.act = actBase + pr() * 0.1;
+      if (!FG.free(ag.x, ag.z)) ag.bad = true;
+      members.push(ag);
     }
+    if (members.some((m) => m.bad)) for (const m of members) m.bad = true;
+    else if (type !== WAIT && n > 1) { const cl = { members, spk: 0, t: 0, cx, cz }; for (const m of members) m.cl = cl; clusters.push(cl); }
+    return members;
   };
   // chatting clusters beside the busiest wide walks
-  const wide = paths.filter((pa) => pa.hw >= 1.5 && pa.busy > 0.35).sort((a, b) => b.busy - a.busy);
+  const wide = paths.filter((pa) => !pa.blocked && !pa.leaf && pa.hw >= 1.5 && pa.busy > 0.35).sort((a, b) => b.busy - a.busy);
   for (let c = 0; c < (hi ? 26 : med ? 14 : 6) && wide.length; c++) {
     for (let tries = 0; tries < 8; tries++) {
       const pa = wide[Math.floor(Math.pow(pr(), 1.6) * wide.length)];
@@ -930,7 +1208,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       const L = Math.hypot(bx - ax, bz - az); if (L < 4) continue;
       const t = 0.3 + pr() * 0.4, sd = pr() < 0.5 ? 1 : -1, off = pa.hw * 0.6 + 0.4;
       const cx = ax + (bx - ax) * t - (bz - az) / L * off * sd, cz = az + (bz - az) * t + (bx - ax) / L * off * sd;
-      if (inBuilding(cx, cz)) continue;
+      if (!FG.free(cx, cz)) continue;
       cluster(cx, cz, 3 + (pr() < 0.45 ? 1 : 0), STAND, (c / 26) * 0.5);
       break;
     }
@@ -942,32 +1220,32 @@ function buildCrowd(ctx, parent, helpers, o) {
     const lx = -t.fz, lz = t.fx, face = Math.atan2(t.fx, t.fz);
     for (let k = 0; k < 2; k++) {
       const ag = mk(STAND, 3, { phone: 0.05, pack: 0.1 });
-      const o = (k - 0.5) * 1.1;
-      ag.x = t.x - t.fx * 0.75 + lx * o; ag.z = t.z - t.fz * 0.75 + lz * o; ag.ry = ag.ryS = face + (pr() - 0.5) * 0.3; ag.y = pathY; ag.act = 0.02 + pr() * 0.05;
+      const o2 = (k - 0.5) * 1.1;
+      ag.x = t.x - t.fx * 0.75 + lx * o2; ag.z = t.z - t.fz * 0.75 + lz * o2; ag.ry = ag.ryS = face + (pr() - 0.5) * 0.3; ag.y = pathY; ag.act = 0.02 + pr() * 0.05; ag.club = true;
     }
     const n = 1 + Math.floor(pr() * 3);
     for (let k = 0; k < n; k++) {
       const ag = mk(STAND, 3, { phone: 0.15, pack: 0.85 });
-      const o = (k - (n - 1) / 2) * 0.8 + (pr() - 0.5) * 0.3;
-      ag.x = t.x + t.fx * (1.25 + pr() * 0.3) + lx * o; ag.z = t.z + t.fz * (1.25 + pr() * 0.3) + lz * o;
+      const o2 = (k - (n - 1) / 2) * 0.8 + (pr() - 0.5) * 0.3;
+      ag.x = t.x + t.fx * (1.25 + pr() * 0.3) + lx * o2; ag.z = t.z + t.fz * (1.25 + pr() * 0.3) + lz * o2;
       ag.ry = ag.ryS = face + Math.PI + (pr() - 0.5) * 0.5; ag.y = pathY; ag.act = 0.05 + pr() * 0.1;
     }
   }
   // clusters outside the doors of busy buildings
-  const doors = [];
-  for (let i = 0; i < entrances.length; i += 2) { const pa = paths[entrances[i]]; if (pa.busy > 0.3) doors.push(entrances[i], entrances[i + 1], pa.busy); }
-  for (let c = 0, n = 0; c < doors.length && n < (hi ? 30 : med ? 16 : 6); c += 3) {
-    if (pr() > 0.55) continue;
-    const pa = paths[doors[c]], e = doors[c + 1], v = e ? pa.nv - 1 : 0, pv = e ? pa.nv - 2 : 1;
-    const x = pa.p[2 * v], z = pa.p[2 * v + 1], ux = pa.p[2 * pv] - x, uz = pa.p[2 * pv + 1] - z, ul = Math.hypot(ux, uz) || 1;
-    const cx = x + ux / ul * 2.6 + uz / ul * 1.3, cz = z + uz / ul * 2.6 - ux / ul * 1.3;
-    if (inBuilding(cx, cz)) continue;
-    cluster(cx, cz, 2 + Math.floor(pr() * 3), DOOR, pr() * 0.85); n++;
+  {
+    const dl = places.filter((pl) => pl.kind === 'door' && busyAt(pl.x, pl.z) > 0.3);
+    for (let c = 0, n = 0; c < dl.length && n < (hi ? 30 : med ? 16 : 6); c++) {
+      if (pr() > 0.55) continue;
+      const pl = dl[c], ox = Math.sin(pl.ry), oz = Math.cos(pl.ry);
+      const cx = pl.x + ox * 2.6 + oz * 1.6, cz = pl.z + oz * 2.6 - ox * 1.6;
+      if (!FG.free(cx, cz)) continue;
+      cluster(cx, cz, 2 + Math.floor(pr() * 3), DOOR, pr() * 0.85); n++;
+    }
   }
   // waiting at crosswalks (both ends)
   let nx = 0;
   for (const pa of paths) {
-    if (!pa.cross || pa.busy < 0.25 || nx > (hi ? 60 : med ? 30 : 10)) continue;
+    if (!pa.cross || pa.blocked || pa.busy < 0.25 || nx > (hi ? 60 : med ? 30 : 10)) continue;
     for (let e = 0; e < 2; e++) {
       if (pr() > 0.7) continue;
       const v = e ? pa.nv - 1 : 0, ov = e ? 0 : pa.nv - 1;
@@ -976,12 +1254,10 @@ function buildCrowd(ctx, parent, helpers, o) {
       cluster(x - fx * 0.9, z - fz * 0.9, 1 + Math.floor(pr() * 3), WAIT, pr() * 0.7, fx, fz); nx++;
     }
   }
-  // Memorial Mall: lawn sitters and frisbee pairs (warm months)
-  const mall = data.areas.find((a) => a.n === 'Memorial Mall');
+  // Memorial Mall: lawn sitters (warm months); catch / frisbee / hacky sack are staged by life_social.js
+  const mall = lawnAreas.find((L) => L.name === 'Memorial Mall');
   if (mall && cal0.warm) {
-    const ring = cleanRing(mall.p), bb = bbox(ring);
-    const lawnOK = (x, z) => pointInPoly(x, z, ring, mall.holes) && !onAnyWay(x, z, 1.8) && !inBuilding(x, z);
-    const rand = () => { for (let i = 0; i < 40; i++) { const x = bb[0] + pr() * (bb[2] - bb[0]), z = bb[1] + pr() * (bb[3] - bb[1]); if (lawnOK(x, z)) return [x, z]; } return null; };
+    const rand = () => { for (let i = 0; i < 40; i++) { const x = mall.bb[0] + pr() * (mall.bb[2] - mall.bb[0]), z = mall.bb[1] + pr() * (mall.bb[3] - mall.bb[1]); if (lawnOK(mall, x, z) && !onAnyWay(x, z, 1.8)) return [x, z]; } return null; };
     for (let g2 = 0; g2 < (hi ? 8 : 4); g2++) {
       const p0 = rand(); if (!p0) continue;
       const n = pr() < 0.6 ? 2 : 1, face = pr() * 6.28;
@@ -989,19 +1265,11 @@ function buildCrowd(ctx, parent, helpers, o) {
         const a = mk(LAWN, 4, { phone: 0.25, pack: 0.3 });
         a.x = p0[0] + (k ? Math.cos(face) * 1.4 : 0); a.z = p0[1] + (k ? Math.sin(face) * 1.4 : 0); a.y = 0;
         a.ry = a.ryS = Math.atan2((k ? p0[0] : a.x + Math.cos(face)) - a.x, (k ? p0[1] : a.z + Math.sin(face)) - a.z);
-        a.act = g2 / 8 * 0.5;
+        a.act = g2 / 8 * 0.5; a.D = n === 1 && pr() < 0.6 ? 1 : 0;
+        if (!FG.free(a.x, a.z)) a.bad = true;
       }
     }
-    for (let f = 0; f < (hi ? 2 : 1); f++) {
-      const p0 = rand(); if (!p0) continue;
-      const ang = pr() * 6.28, D = 9 + pr() * 4, bx = p0[0] + Math.sin(ang) * D, bz = p0[1] + Math.cos(ang) * D;
-      if (!lawnOK(bx, bz)) continue;
-      const A = mk(FRIS, 5, { phone: 0, pack: 0 }), Bp = mk(FRIS, 6, { phone: 0, pack: 0 });
-      A.x = p0[0]; A.z = p0[1]; A.ry = A.ryS = ang; A.D = D; A.y = 0;
-      Bp.x = bx; Bp.z = bz; Bp.ry = Bp.ryS = ang + Math.PI; Bp.y = 0; Bp.ph0 = A.ph0; Bp.act = A.act = 0.1 + f * 0.2;
-    }
   }
-
 
   // ---- Greek life: chapter members hanging out at the fraternity / sorority houses.
   // Houses are data.buildings with lm === 'greek' (n = chapter, g = letters); activity spots come from
@@ -1173,10 +1441,181 @@ function buildCrowd(ctx, parent, helpers, o) {
     }
   }
 
+  // ---- speech (overheard bubbles) and conversations with the player
+  let tNow = 0, pxNow = 0, pzNow = 0, densNow = 0.5;
+  const speech = [];
+  const say = (a, text, dur = 2.6) => {
+    if (!text) return;
+    for (const sp of speech) if (sp.a === a) { sp.text = text; sp.t1 = tNow + dur; return; }
+    speech.push({ a, text, t1: tNow + dur });
+  };
+  const talkCtx = () => ({ hour: hourNow, weather: weatherNow, x: pxNow, z: pzNow, warm: cal.warm, weekend: cal.weekend, game: evCache.rossAde, hoops: evCache.mackey });
+  const talker = createTalk(data, places);
+  const dialogue = createDialogue();
+  const talkIt = { x: 0, z: 0, r: 0, prompt: '[E] Talk', action: () => onTalkKey() };
+  let talkInstalled = false, talkCand = null, talking = null, talkScan = 0, talkSpeakT = 0;
+  const nearList = [];
+  const talkable = (a) => a.on && !a.free && !a.bad && a.hidden <= 0 && a.fade < 0.3 && (a.type !== SOC || a.talkable) && !(a.type === WALK && a.pose === 1);
+  const groupOf = (a) => (a.type === WALK ? (a.leader || a) : null);
+  function startTalk(a) {
+    talking = a; a.talk = true; a.ry0 = a.ry; a.head0 = a.head; talkSpeakT = 2.6;
+    const L = groupOf(a); if (L) { L.frozen = true; if (L.st === CHAT) L.chatT = Math.max(L.chatT, 5); }
+    const prof = talker.profile(a);
+    const conv = talker.conversation(prof, talkCtx(), { club: !!a.club, sitting: a.pose === 2 || a.pose === 4 || a.st === SIT, group: !!(L && L.grp) });
+    const show = (node) => {
+      if (!node) { endTalk(false); return; }
+      talkSpeakT = 2.2 + node.text.length * 0.03;
+      dialogue.open({ name: prof.name, sub: prof.sub, text: node.text, choices: node.choices.map((c) => c.label) }, (i) => {
+        const c = node.choices[i]; if (!c) return;
+        show(c.next ? c.next() : null);
+      });
+    };
+    show(conv);
+    ctx.audio?.click?.();
+  }
+  function endTalk(sayBye) {
+    const a = talking; talking = null;
+    if (!a) return;
+    a.talk = false;
+    const L = groupOf(a); if (L) L.frozen = false;
+    if (sayBye) say(a, talker.bye(), 1.8);
+    dialogue.close();
+  }
+  function onTalkKey() {
+    if (talking) { endTalk(true); return; }
+    if (talkCand) startTalk(talkCand);
+  }
+  function updateTalk(dt, root) {
+    if (!talkInstalled && root.interact && Array.isArray(root.interact.list)) { root.interact.list.unshift(talkIt); talkInstalled = true; }
+    const pl = root.player;
+    const playing = !!(pl && pl.enabled !== false && !pl.flying && !pl.driving && !(root.interiors && root.interiors.current));
+    if (talking) {
+      const d = Math.hypot(talking.x - pxNow, talking.z - pzNow);
+      if (d > 4.5 || !talking.on || !playing || talking.hidden > 0) endTalk(false);
+      else { talkIt.x = talking.x; talkIt.z = talking.z; talkIt.r = 4.6; talkIt.prompt = '[E] Say bye'; talkSpeakT -= dt; }
+      return;
+    }
+    talkScan -= dt;
+    if (talkScan > 0) return;
+    talkScan = 0.1;
+    talkCand = null;
+    if (playing) {
+      let best = 1e9;
+      for (const a of nearList) {
+        if (!talkable(a)) continue;
+        const ex = a.x - pxNow, ez = a.z - pzNow, d = Math.hypot(ex, ez);
+        if (d > 2.4) continue;
+        const dot = d > 0.01 ? (ex * camFX + ez * camFZ) / d : 1;
+        if (dot < 0.3) continue;
+        const sc = d - dot * 0.8;
+        if (sc < best) { best = sc; talkCand = a; }
+      }
+    }
+    if (talkCand) { talkIt.x = talkCand.x; talkIt.z = talkCand.z; talkIt.r = 2.7; talkIt.prompt = `[E] Talk to ${talker.profile(talkCand).name}`; }
+    else talkIt.r = 0;
+  }
+  // face the player during a conversation (sitters turn the head, standing people turn round)
+  function talkPose(a, dt) {
+    const want = Math.atan2(pxNow - a.x, pzNow - a.z);
+    const sitting = a.pose === 2 || a.pose === 4 || a.pose === 5 || a.pose === 6 || a.pose === 7 || a.pose === 8 || a.pose === 14;
+    if (sitting) { let d = want - a.ry; d = Math.atan2(Math.sin(d), Math.cos(d)); a.head = Math.max(-1.2, Math.min(1.2, d)); return; }
+    let d = want - a.ry; d = Math.atan2(Math.sin(d), Math.cos(d)); a.ry += d * (1 - Math.exp(-6 * dt)); a.ryS = a.ry; a.head = 0;
+    a.pose = 3; a.D = talkSpeakT > 0 ? 1 : 2; a.freq = 0;
+  }
+
+  // ---- social scenes (js/world/life_social.js)
+  const tmpA = { c: null, dir: 1, seg: 0 };
+  const S = {
+    hi, med, pathY,
+    get px() { return pxNow; }, get pz() { return pzNow; }, get warm() { return cal.warm; }, get dens() { return densNow; },
+    mk: () => { const a = mk(SOC, 0, { phone: 0.2, pack: 0.6 }); a.bits0 = a.bits; a.top0 = [a.r, a.gC, a.b]; return a; },
+    reset(a) {
+      Object.assign(a, { on: false, pose: 0, D: 0, freq: 0, fade: 0, head: 0, route: null, ri: 0, leaving: false, hiddenNow: false, helping: false, arrived: false, pinned: false,
+        talkable: false, club: false, talk: false, y: pathY, speed: 1.2, lat: 0, dest: null, st: MOVE, slow: 1, av: 0, exitT: 0, bits: a.bits0, hidden: 0, seen: false, blend: 0, rd: 0 });
+      a.r = a.top0[0]; a.gC = a.top0[1]; a.b = a.top0[2];
+    },
+    style(a, s) {
+      let b = a.bits & ~(1 | 32);
+      if (Math.random() < (s.phone || 0)) b |= 1;
+      if (Math.random() < (s.pack || 0)) b |= 32;
+      a.bits = b;
+      if (s.top) { tmp.set(s.top); a.r = tmp.r; a.gC = tmp.g; a.b = tmp.b; }
+    },
+    randomEdge: () => (candN ? pickCand(Math.random()) : null),
+    visible: (x, z) => visibleAt(x, z),
+    free: (x, z) => FG.free(x, z),
+    putOnEdge(a, e, s, dir, lat) {
+      a.c = e; a.s = Math.max(0, Math.min(e.L, s)); a.dir = dir; a.seg = dir > 0 ? 0 : e.nv - 2; a.lat = lat; a.route = null; a.ri = 0;
+      placeOnPath(a, a.s, lat); a.x = P.x; a.z = P.z; a.travel = a.ry = Math.atan2(P.dx, P.dz); a.on = true; a.y = pathY; a.dist = Math.hypot(a.x - pxNow, a.z - pzNow);
+    },
+    moveOn(a, dt, speed, sT) {
+      let reached = false;
+      if (sT === null || sT === undefined) { a.s += a.dir * speed * dt; if (a.s < 0 || a.s > a.c.L) { a.s = Math.max(0, Math.min(a.c.L, a.s)); reached = true; } }
+      else {
+        sT = Math.max(0, Math.min(a.c.L, sT));
+        const d = sT - a.s, stp = speed * dt;
+        if (Math.abs(d) <= stp) { a.s = sT; reached = true; } else { const nd = d > 0 ? 1 : -1; if (nd !== a.dir) { a.dir = nd; a.lat = -a.lat; } a.s += nd * stp; }
+      }
+      placeOnPath(a, a.s, a.lat); a.x = P.x; a.z = P.z;
+      if (!reached) { a.travel = a.ry = Math.atan2(P.dx, P.dz); a.pose = speed > 2.5 ? 1 : 0; a.freq = (Math.PI * 2 * speed) / ((speed > 2.5 ? 2.2 : 1.45) * a.h); }
+      else { a.pose = 3; a.freq = 0; }
+      return reached;
+    },
+    step(a, dt, speed, useRoute = true, lat) {
+      const end = follow(a, speed * dt);
+      placeOnPath(a, a.s, lat === undefined ? a.lat : lat);
+      a.x = P.x; a.z = P.z; a.y = pathY; a.travel = a.ry = Math.atan2(P.dx, P.dz); a.dist = Math.hypot(a.x - pxNow, a.z - pzNow);
+      a.fade = a.c.leaf === 'door' ? Math.max(0, Math.min(1, 1 - (a.dir > 0 ? a.c.L - a.s : a.s) / 1.3)) : 0;
+      if (end && a.c.leaf === 'door') a.hiddenNow = true;
+      return end;
+    },
+    routeToward(a, e, s) { if (a.c === e) { const nd = s > a.s ? 1 : -1; if (nd !== a.dir) { a.dir = nd; a.lat = -a.lat; } } },
+    randomRoute(a, minLen, wideOnly) {
+      for (let tr = 0; tr < 6; tr++) {
+        const th = Math.random() * 6.283, d = minLen * (1 + Math.random() * 0.8);
+        const n = FG.nearestNode(a.x + Math.cos(th) * d, a.z + Math.sin(th) * d, 40, wideOnly ? (m) => { let ok = false; FG.adj(m, (e) => { if (e.latL + e.latR >= 1.25) ok = true; }); return ok; } : null);
+        if (n < 0) continue;
+        const r = FG.route(nodeAhead(a), n, 8000);
+        if (r && r.length) { a.route = r; a.ri = 0; return true; }
+      }
+      return false;
+    },
+    copyRoute(a, g) { a.c = g.c; a.s = g.s; a.dir = g.dir; a.seg = g.seg; a.route = g.route; a.ri = g.ri; a.on = true; a.y = pathY; a.x = g.x; a.z = g.z; },
+    leave(a) {
+      a.leaving = true; a.exitT = 0; a.pose = 0; a.D = 0; a.pinned = false;
+      if (!a.c) { a.on = false; return; }
+      if (!(a.speed > 2)) a.speed = 1.15 + Math.random() * 0.25;
+      a.lat = Math.abs(a.lat) < 0.15 ? 0.3 : Math.abs(a.lat);
+      // into the nearest reachable door, else just away
+      let best = null, bd = 1e9;
+      placeGrid.query(a.x, a.z, 160, (pl) => { if (pl.kind !== 'door' || (pl.edge && pl.edge.blocked)) return; const d = Math.hypot(pl.x - a.x, pl.z - a.z); if (d > 25 && d < bd) { bd = d; best = pl; } });
+      const r = best ? FG.route(nodeAhead(a), best.node, 6000) : null;
+      if (r) { a.route = r; a.ri = 0; } else S.randomRoute(a, 150);
+    },
+    pointOn(e, s, lat, out) { tmpA.c = e; tmpA.dir = 1; tmpA.seg = 0; placeOnPath(tmpA, Math.max(0, Math.min(e.L, s)), lat); out.push(P.x, P.z); },
+    say: (a, text, dur) => say(a, text, dur),
+    chatLine: (a) => say(a, talker.chat(talkCtx()), 2.8),
+    tourLine: (x, z) => talker.tour(x, z),
+    tourLine2: () => talker.tourFact(),
+    lawnAreas: () => lawnAreas, lawnSpot, lawnOK,
+    flyerPass(sp, dt) {
+      for (const a of nearList) {
+        if (a.type !== WALK || a.leader || a.grp || a.flyerT > 0 || a.tookFlyer || a.st !== MOVE || a.talk) continue;
+        const d = Math.hypot(a.x - sp.x, a.z - sp.z);
+        if (d > 2.4) continue;
+        a.tookFlyer = true;
+        if (Math.random() < 0.35) { a.flyerT = 2.2; a.flyerX = sp.x; a.flyerZ = sp.z; if (Math.random() < 0.5) say(a, LINES.flyerThanks[Math.floor(Math.random() * LINES.flyerThanks.length)], 1.6); }
+      }
+    },
+  };
+  const social = createSocial(ctx, parent, S);
+
   // ---- runtime
-  let frame = 0, densT = 0, calT = 0, cal = cal0, R = RMAX, lastPX = NaN, lastPZ = NaN;
+  let frame = 0, densT = 0, calT = 0, R = RMAX, lastPX = NaN, lastPZ = NaN, validated = false, arrX = null, arrZ = 0;
   const outIdx = new Int32Array(8), NEAR_SHARE = 0.3;
-  const frac = [0, 0, 0, 0, 0, 0, 0];
+  const frac = [0, 0, 0, 0, 0, 0, 0, 0, 1];
+  let rootCtx = ctx; while (Object.getPrototypeOf(rootCtx) && Object.getPrototypeOf(rootCtx) !== Object.prototype) rootCtx = Object.getPrototypeOf(rootCtx);
+  const WALKISH = (p) => p < 1.5 || (p > 14.5 && p < 15.5) || p > 17.5;
   const write = (T, a, x, z) => {
     const k = T.k, o16 = k * 16, cs = Math.cos(a.ry), sn = Math.sin(a.ry), g = a.g, gz = 1 + (g - 1) * 0.6, h = a.h, M = T.M;
     M[o16] = cs * g; M[o16 + 1] = 0; M[o16 + 2] = -sn * g; M[o16 + 3] = 0;
@@ -1184,24 +1623,65 @@ function buildCrowd(ctx, parent, helpers, o) {
     M[o16 + 8] = sn * gz; M[o16 + 9] = 0; M[o16 + 10] = cs * gz; M[o16 + 11] = 0;
     M[o16 + 12] = x; M[o16 + 13] = a.y; M[o16 + 14] = z; M[o16 + 15] = 1;
     T.C[3 * k] = a.r; T.C[3 * k + 1] = a.gC; T.C[3 * k + 2] = a.b;
-    T.PA[4 * k] = a.key; T.PA[4 * k + 1] = a.bits; T.PA[4 * k + 2] = a.ph0; T.PA[4 * k + 3] = a.type === WALK ? a.freq * a.slow : 0;
-    T.AX[4 * k] = a.pose; T.AX[4 * k + 1] = a.head; T.AX[4 * k + 2] = a.dist > LOD_D ? 1 : 0; T.AX[4 * k + 3] = a.D;
+    T.PA[4 * k] = a.key; T.PA[4 * k + 1] = a.bits; T.PA[4 * k + 2] = a.ph0; T.PA[4 * k + 3] = WALKISH(a.pose) ? a.freq * a.slow : 0;
+    T.AX[4 * k] = a.pose; T.AX[4 * k + 1] = a.head; T.AX[4 * k + 2] = a.fade > 0.002 ? -(Math.min(1, a.fade) + (a.dist > LOD_D ? 2 : 0)) : a.dist > LOD_D ? 1 : 0; T.AX[4 * k + 3] = a.D;
     T.GK[4 * k] = a.gCode; T.GK[4 * k + 1] = a.gStyle; T.GK[4 * k + 2] = a.gPants; T.GK[4 * k + 3] = a.gCol;
     T.k = k + 1;
   };
   const upload = (attr, n) => { attr.clearUpdateRanges(); if (n) attr.addUpdateRange(0, n); attr.needsUpdate = true; };
   const finish = (T) => { T.mesh.count = T.k; upload(T.mesh.instanceMatrix, T.k * 16); upload(T.mesh.instanceColor, T.k * 3); upload(T.iPal, T.k * 4); upload(T.iAux, T.k * 4); upload(T.iGrk, T.k * 4); };
 
+  // group formation: rows as wide as the walkway allows (3 abreast on wide malls, 2 on sidewalks, single file on narrow paths)
+  const formation = (L, m, e, dir) => {
+    const n = L.grp.length, posMax = dir > 0 ? e.latL : e.latR, negMax = dir > 0 ? e.latR : e.latL, W = posMax + negMax;
+    const ab = Math.max(1, Math.min(n === 4 ? 2 : 3, Math.floor((W + 0.1) / 0.62) + 1, n));
+    const row = Math.floor(m.slot / ab), col = m.slot % ab, inRow = Math.min(ab, n - row * ab), inRow0 = Math.min(ab, n);
+    const half = (inRow0 - 1) / 2 * 0.62;
+    let gc = Math.max(-negMax + half, Math.min(posMax - half, 0.35));
+    if (-negMax + half > posMax - half) gc = (posMax - negMax) / 2;
+    return [-row * 0.95 + m.ds, gc + (col - (inRow - 1) / 2) * 0.62];
+  };
+  // a group (or a pair) stops beside the walk to talk for a while
+  const tryChat = (L) => {
+    const e = L.c, dir = L.dir, posMax = dir > 0 ? e.latL : e.latR, negMax = dir > 0 ? e.latR : e.latL;
+    const off = posMax >= negMax ? Math.min(posMax + 0.5, 1.3) : -Math.min(negMax + 0.5, 1.3);
+    placeOnPath(L, L.s, 0);
+    const cx = P.x - P.dz * off, cz = P.z + P.dx * off;
+    const n = L.grp.length, rad = 0.5 + 0.09 * n, a0 = Math.atan2(P.dx, P.dz);
+    const pts = [];
+    for (let k = 0; k < n; k++) { const th = a0 + (k / n) * Math.PI * 2 + 0.4, x = cx + Math.sin(th) * rad, z = cz + Math.cos(th) * rad; if (!FG.free(x, z)) return false; pts.push(x, z); }
+    if (!FG.free(cx, cz)) return false;
+    L.st = CHAT; L.chatT = 8 + Math.random() * 14; L.chatSpk = 0; L.chatSw = 0;
+    L.grp.forEach((m, k) => { m.cx = pts[2 * k]; m.cz = pts[2 * k + 1]; m.cry = Math.atan2(cx - m.cx, cz - m.cz); beginBlend(m); m.st = CHAT; });
+    return true;
+  };
+
   function update(dt, env, force = false) {
     const step = Math.min(dt, 0.1);
     frame++;
     const p = env.player, px = p ? p.x : 0, pz = p ? p.z : 0;
     const hour = env.hour ?? 12, w = env.weather || 'clear';
-    calT -= step; if (calT <= 0) { cal = pedCalendar(); calT = 60; }
+    tNow = env.elapsed || 0; pxNow = px; pzNow = pz; hourNow = hour; weatherNow = w;
+    calT -= step; if (calT <= 0) { cal = pedCalendar(); calT = 60; evCache.rossAde = eventOn('rossAde'); evCache.mackey = eventOn('mackey'); }
+    // collider pass over the graph once the landmarks are in (a few ms per frame, then never again)
+    if (!validated) {
+      const col = rootCtx.collision;
+      if (col && (rootCtx.player || force)) {
+        validated = FG.validate(col, force ? 1e9 : 2.5);
+        if (validated) {
+          for (const a of agents) {
+            if (a.type !== WALK && a.type !== SOC && a.type !== GREEK && !FG.free(a.x, a.z)) a.bad = true;
+            if (a.type === WALK && !a.leader && a.c && a.c.blocked) { a.hidden = 0.5; }
+          }
+          for (const pl of places) if (pl.edge && pl.edge.blocked) pl.dead = true;
+        }
+      }
+    }
     densT -= step;
     if (densT <= 0 || force) {
       densT = 0.5;
       const dens = crowdDensity(hour, cal.weekend, w, env.night ?? 0);
+      densNow = dens;
       const day = hour >= 7 && hour < 22, wet = w === 'rain' || w === 'storm' || w === 'snow';
       const mn = (hour % 1) * 60, surge = !cal.weekend && hour >= 8 && hour < 18 ? Math.max(pedGauss(mn - 20, 7), pedGauss(mn - 50, 7), pedGauss(mn + 10, 7)) : 0;
       frac[WALK] = dens;
@@ -1223,12 +1703,33 @@ function buildCrowd(ctx, parent, helpers, o) {
     if (jumped && candN) {                                            // re-seed the whole pool around the new spot at once
       for (let i = 0; i < agents.length; i++) { const a = agents[i]; if (a.type === WALK && !a.leader) { spawnNear(a, px, pz, true); a.seen = false; a.lodAcc = 0; } }
     }
+    // arrival / fast-travel points stay clear: nobody idles within ~3.5 m of where the player was dropped
+    if (jumped) {
+      arrX = px; arrZ = pz;
+      const clear = (a) => { if (Math.hypot(a.x - px, a.z - pz) < 3.6) { a.clear = true; a.on = false; } };
+      for (const a of agents) if (a.type !== WALK && a.type !== SOC) clear(a);
+      for (const H of houses) if (H.agents) for (const a of H.agents) clear(a);
+    } else if (arrX !== null && Math.hypot(px - arrX, pz - arrZ) > 30) {
+      for (const a of agents) a.clear = false;
+      for (const H of houses) if (H.agents) for (const a of H.agents) a.clear = false;
+      arrX = null;
+    }
     uUmb.value = w === 'rain' || w === 'storm' ? 1 : 0;
-    const R2 = R * R, t = env.elapsed || 0;
-    near.k = 0; far.k = 0;
+    social.update(step, env);
+    updateTalk(step, rootCtx);
+    nearList.length = 0;
+    const R2 = R * R, t = tNow;
+    near.k = 0; far.k = 0; close.k = 0;
     let wanted = 0, n60 = 0, nAct = 0, nOut = 0;
     for (let i = 0; i < agents.length; i++) {
       const a = agents[i];
+      if (a.type === SOC) {
+        if (!a.on || a.free) { a.inView = false; continue; }
+        a.dist = Math.hypot(a.x - px, a.z - pz);
+        if (a.talk) talkPose(a, step);
+        wanted += emit(a, px, pz, step);
+        continue;
+      }
       const want = a.act < frac[a.type];
       if (a.type === WALK) {
         const L = a.leader || a;
@@ -1239,23 +1740,68 @@ function buildCrowd(ctx, parent, helpers, o) {
           if (tick) {
             const h = a.lodAcc; a.lodAcc = 0;
             if (a.hidden > 0) { a.hidden -= h; if (a.hidden <= 0 && !spawnNear(a, px, pz)) a.hidden = 1; }
-            else {
-              a.s += a.dir * a.speed * a.slow * h;
-              if (a.s >= a.c.L) atEnd(a, 1); else if (a.s <= 0) atEnd(a, 0);
+            else if (a.talk || a.frozen) { /* stopped for a conversation with the player */ }
+            else if (a.st === SIT) {
+              a.sitT -= h;
+              if (a.sitT <= 0 && !(a.dist < 30 && a.inView && Math.random() < 0.7)) {          // get up, back along the leaf edge, somewhere new
+                freePlace(a); a.st = MOVE; beginBlend(a);
+                a.dir = -a.dir;
+                if (!planRoute(a)) wander(a);
+              }
+            } else if (a.st === CHAT) {
+              a.chatT -= h;
+              if (a.chatT <= 0) { a.st = MOVE; for (const m of a.grp) { m.st = MOVE; beginBlend(m); } }
+            } else {
+              if (a.flyerT > 0) { a.flyerT -= h; a.slow = Math.max(0, a.slow - h * 3); }
+              else if (a.slow < 1 && a.dist >= 9) a.slow = Math.min(1, a.slow + h * 2);
+              const done = follow(a, a.speed * a.slow * h);
+              if (done) arrive(a);
+              else if (a.grp && a.dist < 70 && !a.c.leaf && Math.random() < h * 0.012) tryChat(a);
             }
           }
           if (!a.seen || force || a.hidden > 0 || (!a.inView && a.dist > 40)) a.on = want;
           a.seen = true;
-        } else { a.c = L.c; a.dir = L.dir; a.hidden = L.hidden; a.on = L.on; if (L.seg !== undefined && a.c === L.c) a.seg = Math.min(a.seg, a.c.nv - 2); }
+        } else { a.hidden = L.hidden; a.on = L.on; a.c = L.c; a.dir = L.dir; if (a.st !== L.st && L.st !== SIT) { if (L.st === MOVE && a.st === CHAT) beginBlend(a); a.st = L.st === CHAT ? a.st : MOVE; } }
         if (a.hidden > 0 || !a.on || !a.c) { if (!a.leader) a.dist = Math.hypot(a.x - px, a.z - pz); a.inView = false; continue; }
         if (tick) {
-          const s = a.leader ? Math.max(0, Math.min(a.c.L, L.s + a.ds * a.dir)) : a.s;
-          placeOnPath(a, s, (a.leader ? L.lat + a.dl : a.lat) + a.av);
-          a.x = P.x; a.z = P.z; a.y = pathY;
+          let tx, tz, ry, pose = a.leader ? 0 : L.pose < 1.5 ? L.pose : 0;
+          a.D = 0; a.fade = 0;
+          if (L.st === SIT && !a.leader && a.seat) {                 // on a bench / on the lawn
+            const pl = a.seat;
+            if (pl.kind === 'bench') { tx = pl.seatX + Math.sin(pl.ry) * 0.02; tz = pl.seatZ + Math.cos(pl.ry) * 0.02; ry = pl.ry; }
+            else { tx = pl.x; tz = pl.z; ry = a.ry; }
+            pose = a.sitPose; a.D = a.sitD; a.y = pose === 2 ? 0 : 0;
+          } else if (a.st === CHAT && L.st === CHAT) {
+            tx = a.cx; tz = a.cz; ry = a.cry; pose = 3;
+            if (L.dist < 40) {                                         // take turns: one talks, the others listen / laugh
+              L.chatSw -= step / L.grp.length;
+              if (a === L && L.chatSw <= 0) { L.chatSw = 2.5 + Math.random() * 3; L.chatSpk = Math.floor(Math.random() * L.grp.length); L.laugh = Math.random() < 0.2; if (L.dist < 22) say(L.grp[L.chatSpk], talker.chat(talkCtx()), 2.6); }
+              a.D = L.laugh && L.chatSw < 1.4 ? 3 : (L.grp[L.chatSpk] === a ? 1 : 2);
+            }
+          } else {
+            const e = a.c;
+            let s, lat;
+            if (a.leader || a.grp) {
+              const [ds, dl] = formation(L, a, e, a.dir);
+              s = Math.max(0, Math.min(e.L, L.s + ds * a.dir)); lat = dl;
+            } else { s = a.s; lat = a.lat; }
+            a.latS += (lat + a.av - a.latS) * Math.min(1, step * 3 * every);
+            placeOnPath(a, s, a.latS);
+            tx = P.x; tz = P.z; ry = Math.atan2(P.dx, P.dz) - a.av * 0.15;
+            a.travel = ry;
+            if (e.leaf === 'door') a.fade = Math.max(0, Math.min(1, 1 - (a.dir > 0 ? e.L - s : s) / 1.3));
+            else if (e.sA && s < e.sA + 1.3) a.fade = Math.max(0, Math.min(1, 1 - (s - e.sA) / 1.3));
+            else if (e.sB && s > e.L - e.sB - 1.3) a.fade = Math.max(0, Math.min(1, 1 - (e.L - e.sB - s) / 1.3));
+            else if (L.dest && L.dest.kind === 'door' && !L.dest.edge && (!L.route || L.ri >= L.route.length)) a.fade = Math.max(0, Math.min(1, 1 - (a.dir > 0 ? e.L - s : s) / 1.3));
+            if (L.frozen || L.slow < 0.05) pose = 3;
+            if (a.flyerT > 0) { pose = 3; ry = Math.atan2(a.flyerX - tx, a.flyerZ - tz); }
+          }
+          if (a.blend > 0) { a.blend = Math.max(0, a.blend - step * every / 0.7); const b = a.blend * a.blend * (3 - 2 * a.blend); tx += (a.bx - tx) * b; tz += (a.bz - tz) * b; }
+          a.x = tx; a.z = tz; a.y = pathY; a.pose = pose;
           const ex = a.x - px, ez = a.z - pz; a.dist = Math.sqrt(ex * ex + ez * ez);
           if (!a.leader && a.dist > RECYCLE && !a.inView) { if (spawnNear(a, px, pz)) a.on = want; a.inView = false; continue; }
-          if (!a.leader) { nAct++; if (a.dist < 60) n60++; else if (a.dist > 90 && !a.inView && nOut < 6) outIdx[nOut++] = i; }
-          if (a.dist < 9) { // sidestep the player: drift laterally away, slow down when blocked
+          if (!a.leader) { nAct++; if (a.dist < 60) n60++; else if (a.dist > 90 && !a.inView && nOut < 6 && a.st === MOVE) outIdx[nOut++] = i; }
+          if (a.dist < 9 && a.st === MOVE && pose !== 3) { // sidestep the player: drift laterally away, slow down when blocked
             const rx = px - a.x, rz = pz - a.z, along = rx * P.dx + rz * P.dz, side = -rx * P.dz + rz * P.dx;
             let target = 0, slow = 1;
             if (along > -0.6 && along < 4.5 && Math.abs(side) < 1.1) {
@@ -1264,17 +1810,24 @@ function buildCrowd(ctx, parent, helpers, o) {
             }
             a.av += (target - a.av) * (1 - Math.exp(-5 * step));
             if (!a.leader) a.slow += (slow - a.slow) * (1 - Math.exp(-6 * step));
-          } else if (a.av !== 0 || a.slow !== 1) { a.av *= 1 - Math.min(1, 2 * step * every); if (!a.leader) a.slow = 1; }
-          const ry = Math.atan2(P.dx, P.dz) - a.av * 0.15;
-          if (a.dist < 40) { let d = ry - a.ryS; d = Math.atan2(Math.sin(d), Math.cos(d)); a.ryS += d * (1 - Math.exp(-9 * step)); } else a.ryS = ry;
-          a.ry = a.ryS;
-          a.head = a.leader ? (a.dl > 0 ? -0.35 : 0.35) * (0.5 + 0.5 * Math.sin(t * 0.45 + i)) : 0;
+          } else if (a.av !== 0) { a.av *= 1 - Math.min(1, 2 * step * every); }
+          if (a.talk) talkPose(a, step);
+          else if (a.dist < 40 && ry !== undefined) { let d = ry - a.ryS; d = Math.atan2(Math.sin(d), Math.cos(d)); a.ryS += d * (1 - Math.exp(-9 * step)); a.ry = a.ryS; }
+          else if (ry !== undefined) { a.ryS = ry; a.ry = ry; }
+          if (!a.talk) a.head = a.st === MOVE && a.grp && a.pose === 0 ? (a.slot % 2 ? -0.35 : 0.35) * (0.5 + 0.5 * Math.sin(t * 0.45 + i)) : a.st === SIT && a.seat && a.seat.kind === 'lawn' ? 0.2 * Math.sin(t * 0.2 + i) : 0;
         }
       } else {
         if ((frame + i) % 4 === 0 || force || !a.seen) a.dist = Math.hypot(a.x - px, a.z - pz);
-        if (!a.seen || force || (!a.inView && a.dist > 40)) a.on = want;
+        if (!a.seen || force || (!a.inView && a.dist > 40)) a.on = want && !a.bad && !a.clear;
         a.seen = true;
         if (!a.on) { a.inView = false; continue; }
+        if (a.talk) talkPose(a, step);
+        else if (a.ry0 !== undefined && a.ry0 !== null && (a.head0 !== undefined)) { a.ry = a.ry0; a.head = a.head0; a.ry0 = null; if (a.type === STAND || a.type === DOOR || a.type === WAIT) a.pose = 3; }
+        else if (a.cl && a.dist < 30 && !a.talk) {                       // conversation in the cluster: turns, nods, laughs
+          const cl = a.cl;
+          if (cl.members[0] === a) { cl.t -= step; if (cl.t <= 0) { cl.t = 2.6 + Math.random() * 3.2; cl.spk = Math.floor(Math.random() * cl.members.length); cl.laugh = Math.random() < 0.18; if (a.dist < 20) say(cl.members[cl.spk], talker.chat(talkCtx()), 2.6); } }
+          a.D = cl.laugh && cl.t < 1.3 ? 3 : cl.members[cl.spk] === a ? 1 : 2;
+        } else if (a.cl) a.D = 0;
       }
       wanted += emit(a, px, pz, step);
     }
@@ -1293,35 +1846,52 @@ function buildCrowd(ctx, parent, helpers, o) {
       for (let j = 0; j < H.agents.length; j++) {
         const a = H.agents[j];
         if ((frame + j) % 4 === 0 || force || !a.seen) a.dist = Math.hypot(a.x - px, a.z - pz);
-        if (!a.seen || force || (!a.inView && a.dist > 40)) a.on = a.act < gf;
+        if (!a.seen || force || (!a.inView && a.dist > 40)) a.on = a.act < gf && !a.clear;
         a.seen = true;
         if (!a.on) { a.inView = false; continue; }
+        if (a.talk) talkPose(a, step);
+        else if (a.ry0 !== null && a.ry0 !== undefined && a.head0 !== undefined) { a.ry = a.ry0; a.head = a.head0; a.ry0 = null; }
         wanted += emit(a, px, pz, step);
       }
     }
     // keep the visible count inside the budget by adapting the draw radius
     if (wanted > TOTAL_CAP || far.k >= FAR_CAP) R = Math.max(70, R * 0.97); else if (wanted < TOTAL_CAP * 0.85) R = Math.min(RMAX, R * 1.01 + 0.1);
-    finish(near); finish(far);
+    finish(near); finish(far); finish(close);
+    // overheard speech: bubbles over the nearest talkers in view
+    for (let i = speech.length - 1; i >= 0; i--) if (speech[i].t1 < tNow || !speech[i].a.on || speech[i].a.hidden > 0) speech.splice(i, 1);
+    const ui = rootCtx.ui;
+    const hideB = !camOK || (ui && ui.isMenuOpen && ui.isMenuOpen()) || (rootCtx.player && rootCtx.player.photo);
+    dialogue.bubbles(hideB ? null : speech, cam, talking, pathY);
   }
   function emit(a, px, pz, step) {
       if (a.dist > R) { a.inView = false; return 0; }
       a.inView = a.dist < 18 || !camOK || visibleAt(a.x, a.z);
+      if (a.dist < 3.2) nearList.push(a);
       if (!a.inView) return 0;
       // never overlap the player: smooth push-out (sitters stay on their bench)
       let x = a.x, z = a.z;
-      if (a.dist < 3 && a.type !== BENCH && a.type !== LAWN && !(a.type === GREEK && a.pose === 2)) {
-        const ex = x - px, ez = z - pz, d = Math.hypot(ex, ez), MIN = 0.64;
+      if (a.dist < 3 && a.type !== BENCH && a.type !== LAWN && !(a.type === GREEK && a.pose === 2) && a.pose !== 2 && a.pose !== 4 && !a.pinned && !a.talk) {
+        const ex = x - px, ez = z - pz, d = Math.hypot(ex, ez), stand = !WALKISH(a.pose), MIN = stand ? 1.2 : 0.64;
         let tx = 0, tz = 0;
         if (d < MIN) { const f = (MIN - d) / (d || 1); tx = ex * f; tz = ez * f; if (d < 1e-3) tx = MIN; }
-        a.pushX += (tx - a.pushX) * (1 - Math.exp(-14 * step)); a.pushZ += (tz - a.pushZ) * (1 - Math.exp(-14 * step));
+        if (stand && (tx || tz) && !FG.free(x + tx, z + tz)) { tx = a.pushX; tz = a.pushZ; }
+        const kp = stand ? 5 : 14;
+        a.pushX += (tx - a.pushX) * (1 - Math.exp(-kp * step)); a.pushZ += (tz - a.pushZ) * (1 - Math.exp(-kp * step));
         x += a.pushX; z += a.pushZ;
         const ex2 = x - px, ez2 = z - pz, d2 = Math.hypot(ex2, ez2);
         if (d2 < MIN) { const f = MIN / (d2 || 1); x = px + (d2 > 1e-3 ? ex2 * f : MIN); z = pz + (d2 > 1e-3 ? ez2 * f : 0); }
       } else if (a.pushX !== 0 || a.pushZ !== 0) { a.pushX *= 0.8; a.pushZ *= 0.8; if (Math.abs(a.pushX) + Math.abs(a.pushZ) < 1e-3) a.pushX = a.pushZ = 0; x += a.pushX; z += a.pushZ; }
-      if (near.k + far.k >= TOTAL_CAP) return 1;
-      if (a.dist < NEAR_D && near.k < NEAR_CAP) write(near, a, x, z);
+      if (near.k + far.k + close.k >= TOTAL_CAP + CLOSE_CAP) return 1;
+      if (a.dist < CLOSE_D && close.k < CLOSE_CAP) write(close, a, x, z);
+      else if (a.dist < NEAR_D && near.k < NEAR_CAP) write(near, a, x, z);
       else if (far.k < FAR_CAP) write(far, a, x, z);
       return 1;
   }
-  return { count: agents.length, update, mesh: near.mesh, farMesh: far.mesh, caps: [NEAR_CAP, FAR_CAP, TOTAL_CAP], tris: [triNear, triFar] };
+  rootCtx.crowd = {
+    agents, update, houses, graph: FG, places, social, speech,
+    all: () => agents,
+    stats: () => ({ graph: FG.stats(), validated, places: places.reduce((o2, pl) => { o2[pl.kind] = (o2[pl.kind] || 0) + 1; return o2; }, {}), social: social.stats(), tris: [triClose, triNear, triFar] }),
+    talkTo: (a) => startTalk(a), endTalk: () => endTalk(false),
+  };
+  return { count: agents.length, update, mesh: near.mesh, farMesh: far.mesh, closeMesh: close.mesh, caps: [NEAR_CAP, FAR_CAP, TOTAL_CAP, CLOSE_CAP], tris: [triNear, triFar, triClose] };
 }

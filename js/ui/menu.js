@@ -105,6 +105,8 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
   let rail = null;
   const railLoco = h('span', { class: 'pu-rail-loco', html: TRAIN_ICON });
   const footTxt = h('span', { class: 'pu-foot-txt', text: 'Preparing the line…' });
+  // while the campus streams in, point people at the character customiser
+  const footCta = h('button', { type: 'button', class: 'pu-foot-cta', text: 'Customize your character while you wait', onclick: (e) => { e.stopPropagation(); sfx('click'); if (state.panel !== 'character') togglePanel('character'); } });
   const footKeys = h('span', { class: 'pu-foot-keys' }, h('kbd', { text: '↑' }), h('kbd', { text: '↓' }), ' SELECT ', h('kbd', { text: 'ENTER' }), ' BOARD');
   const board = h('section', { class: 'pu-board', 'aria-label': 'Departures' },
     h('i', { class: 'pu-rivet tl' }), h('i', { class: 'pu-rivet tr' }), h('i', { class: 'pu-rivet bl' }), h('i', { class: 'pu-rivet br' }),
@@ -119,7 +121,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
       h('div', { class: 'pu-rows pu-rows-info' }, wxRow, trRow)),
     h('div', { class: 'pu-board-foot' },
       (rail = h('div', { class: 'pu-rail', 'aria-hidden': 'true' }, railFill, railLoco)),
-      h('div', { class: 'pu-foot-line' }, footTxt, footKeys),
+      h('div', { class: 'pu-foot-line' }, footTxt, footCta, footKeys),
       landingKeyStrip()));
 
   // ---------------------------------------------------------------- ticket stub
@@ -185,6 +187,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     }
     if (id === 'spawn') return 'DEPARTING';
     if (state.panel === id) return 'AT PLATFORM';
+    if (id === 'character' && !state.ready) return 'TRY IT NOW';
     return id === 'destinations' ? 'SELECT' : 'ON TIME';
   }
   function timeFor(r, t) {
@@ -271,6 +274,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     rowEls[0].disabled = false;
     el.classList.add('is-ready');
     refreshPlay();
+    if (state.revealed) setStatus('character');
     setText(footTxt, 'All aboard. Click anywhere or press Enter to board.');
     burst();
     if (state.open && !state.panel && (!document.activeElement || document.activeElement === document.body)) rowEls[0].focus({ preventScroll: true });

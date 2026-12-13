@@ -234,8 +234,16 @@ export function build(ctx, lm) {
   M.box('white', WC - 0.42, CK1 - CK0 - 0.3, WC, 0, (CK0 + 0.3 + CK1) / 2, 0, 0, WS);
   M.box('white', WC + 0.14, 0.28, WC + 0.14, 0, CK1 - 0.14, 0, 0, WS);
   const FZ = WC / 2;
+  // moulded stone bezel the dial sits in (two stepped rings), so the clock reads as set into the wall
+  const ring = (r0, r1, d) => {
+    const sh = new THREE.Shape(); sh.absarc(0, 0, r1, 0, Math.PI * 2, false);
+    const hole = new THREE.Path(); hole.absarc(0, 0, r0, 0, Math.PI * 2, true); sh.holes.push(hole);
+    return new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 40 });
+  };
   for (const psi of FACES) {
-    M.add('clock', new THREE.CircleGeometry(CR, 40), faceM(psi, 0, CLY, FZ + 0.012), 'keep');
+    M.add('white', ring(CR + 0.05, CR + 0.24, 0.07), faceM(psi, 0, CLY, FZ), WS);
+    M.add('white', ring(CR + 0.05, CR + 0.14, 0.12), faceM(psi, 0, CLY, FZ), WS);
+    M.add('clock', new THREE.CircleGeometry(CR + 0.05, 40), faceM(psi, 0, CLY, FZ + 0.012), 'keep');
     M.add('steel', new THREE.TorusGeometry(CR + 0.02, 0.035, 6, 40), faceM(psi, 0, CLY, FZ + 0.015), 'keep');
     M.add('white', new THREE.BoxGeometry(1.8, 0.12, 0.06), faceM(psi, 0, CLY + CR + 0.35, FZ + 0.03), WS);
     M.add('steel', new THREE.BoxGeometry(0.78, 0.22, 0.03), faceM(psi, 0, CK0 + 1.1, FZ + 0.015), 1);       // name plaque
@@ -258,14 +266,39 @@ export function build(ctx, lm) {
   }
   M.box('white', BW - 0.2, 0.14, BW - 0.2, 0, BF0 + 0.07, 0, 0, WS);           // belfry floor (lit)
   M.box('white', BW - 0.2, 0.12, BW - 0.2, 0, BF1 - 0.06, 0, 0, WS);           // belfry ceiling (lit)
-  // inner cross-frame + bell frame
-  M.box('steel', BW - 1.2, 0.18, 0.16, 0, 41.55, 0.5, 0, 1);
-  M.box('steel', BW - 1.2, 0.18, 0.16, 0, 41.55, -0.5, 0, 1);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) M.box('steel', 0.14, BH - 0.3, 0.14, sx * 1.55, BF0 + BH / 2, sz * 0.5, 0, 1);
-  const bellProfile = (s) => lathe([0.001, 0, 0.56, 0, 0.6, 0.06, 0.52, 0.18, 0.4, 0.45, 0.33, 0.8, 0.31, 0.98, 0.22, 1.08, 0.08, 1.12, 0.001, 1.13].map((v) => v * s), 18);
-  for (const [bx, bz, s] of [[1.0, 0.3, 0.55], [-1.05, -0.25, 0.45]]) {
-    M.add('bronze', bellProfile(s), mat(bx, 41.45 - 1.13 * s, bz), 'keep');
-    M.add('steel', new THREE.BoxGeometry(0.1, 0.3, 0.1), mat(bx, 41.5, bz), 1);
+  // bell frame: the four Heavilon Hall bells (1895) hang as a fixed cluster in the centre of the belfry from a
+  // steel frame (two bell beams on four posts with knee braces) and are struck by electric hammers.
+  const FY = 41.75, BZ = [0.42, -0.5], FX = 1.45;
+  const strut = (key, ax, ay, az, bx, by, bz, w) => {
+    const A = new THREE.Vector3(ax, ay, az), B = new THREE.Vector3(bx, by, bz);
+    const g = new THREE.BoxGeometry(w, A.distanceTo(B), w);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()));
+    g.translate((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    M.add(key, g, null, 1);
+  };
+  for (const z of BZ) M.box('steel', 2 * FX + 0.3, 0.22, 0.14, 0, FY - 0.11, z, 0, 1);              // bell beams
+  for (const x of [-FX, FX]) {
+    M.box('steel', 0.14, 0.18, BZ[0] - BZ[1] + 0.3, x, FY - 0.31, (BZ[0] + BZ[1]) / 2, 0, 1);         // end tie
+    for (const z of BZ) {
+      M.box('steel', 0.14, FY - 0.22 - BF0 - 0.14, 0.14, x, (BF0 + 0.14 + FY - 0.22) / 2, z, 0, 1);    // post
+      M.box('steel', 0.3, 0.03, 0.3, x, BF0 + 0.155, z, 0, 1);                                         // base plate
+      strut('steel', x, FY - 1.0, z, x * 0.55, FY - 0.22, z, 0.08);                                    // knee brace
+    }
+  }
+  // bell: hollow mouth (inner surface visible from below), sound bow, waist, shoulder and crown; 1.25*s tall
+  const bellProfile = (s) => lathe([0.001, 0.92, 0.2, 0.9, 0.3, 0.78, 0.36, 0.45, 0.47, 0.14, 0.53, 0.03, 0.56, 0, 0.61, 0.04,
+    0.6, 0.1, 0.52, 0.2, 0.42, 0.45, 0.36, 0.78, 0.34, 0.95, 0.26, 1.05, 0.12, 1.1, 0.12, 1.19, 0.06, 1.24, 0.001, 1.25].map((v) => v * s), 20);
+  const BELLS = [[-0.62, BZ[0], 0.8], [0.66, BZ[0], 0.6], [0.62, BZ[1], 0.52], [-0.56, BZ[1], 0.46]];
+  const bellY = (s) => FY - 0.36 - 1.25 * s;                                                          // mouth height
+  for (const [bx, bz, s] of BELLS.slice(1)) M.add('bronze', bellProfile(s), mat(bx, bellY(s), bz), 'keep');
+  for (const [bx, bz, s] of BELLS) {
+    M.box('steel', 0.36 + 0.3 * s, 0.14, 0.24, bx, FY - 0.29, bz, 0, 1);                               // headstock
+    // electric striker: solenoid box hung from the beam, arm, hammer head just clear of the sound bow
+    if (bx === BELLS[0][0]) continue;                                                                   // big bell's hammer animates
+    const hx = bx + Math.sign(bx) * (0.61 * s + 0.09), hy = bellY(s) + 0.12 * s;
+    M.box('steel', 0.16, 0.2, 0.16, hx, FY - 0.32, bz, 0, 1);
+    M.box('steel', 0.04, FY - 0.42 - hy, 0.04, hx, (FY - 0.42 + hy) / 2, bz, 0, 1);
+    M.box('steel', 0.09, 0.09, 0.14, hx - Math.sign(bx) * 0.02, hy, bz, 0, 1);
   }
 
   // ---------------- stepped white entablature, maroon standing-seam roof with white hips, white spire
@@ -307,14 +340,16 @@ export function build(ctx, lm) {
       const pa = ang + da, px = Math.cos(pa) * 7.55, pz = Math.sin(pa) * 7.55;
       M.add('lime', flat(lathe([0.001, 0, 0.62, 0, 0.62, 0.05, 0.56, 0.08, 0.56, 0.48, 0.64, 0.52, 0.64, 0.58, 0.5, 0.58, 0.5, 0.5, 0.001, 0.5], 8, Math.PI / 8)), mat(px, 0, pz), 1.2);
       M.add('shrub', new THREE.CircleGeometry(0.5, 8, Math.PI / 8).rotateX(-Math.PI / 2), mat(px, 0.52, pz), 1);
-      for (let k = 0; k < 2; k++) {
-        const sa = k * 2.6 + i, sr = k ? 0.2 : 0.0, ss = k ? 0.28 : 0.36;
-        const sg = new THREE.IcosahedronGeometry(ss, 1), sp = sg.attributes.position;
+      // clipped boxwood: a smooth, softly lumpy dome filling the planter (smooth normals, leafy bump map)
+      for (let k = 0; k < 3; k++) {
+        const sa = k * 2.1 + i * 1.3 + da, sr = k ? 0.17 : 0.0, ss = k ? 0.27 : 0.4;
+        const sg = new THREE.SphereGeometry(ss, 16, 10), sp = sg.attributes.position;
         for (let v = 0; v < sp.count; v++) {
-          const x = sp.getX(v), y = sp.getY(v), z = sp.getZ(v), nn = 0.75 + 0.5 * fbm3(x * 4 + px, y * 4 + k, z * 4 + pz, 2);
-          sp.setXYZ(v, x * nn, Math.max(y * nn * 0.8, -0.05), z * nn);
+          const x = sp.getX(v), y = sp.getY(v), z = sp.getZ(v), nn = 0.88 + 0.24 * fbm3(x * 3 + px, y * 3 + k, z * 3 + pz, 2);
+          sp.setXYZ(v, x * nn, Math.max(y * nn * (k ? 0.85 : 0.72), -0.04), z * nn);
         }
-        M.add('shrub', flat(sg), mat(px + Math.cos(sa) * sr, 0.56 + ss * 0.45, pz + Math.sin(sa) * sr), 0.8);
+        sg.computeVertexNormals();
+        M.add('shrub', sg, mat(px + Math.cos(sa) * sr, 0.53 + (k ? 0.1 : 0), pz + Math.sin(sa) * sr), 0.8);
       }
       planters.push([px, pz]);
     }
@@ -331,9 +366,11 @@ export function build(ctx, lm) {
   const white = wx(addNightLight(new THREE.MeshStandardMaterial({ map: limestoneTex(false), bumpMap: noiseBump('lime'), bumpScale: 0.15, roughness: 0.55, color: 0xfffdf8 }), ctx, 0xf4f6ff, 0.5, 1), { wet: 0.2 });
   const roof = wx(new THREE.MeshStandardMaterial({ map: roofTex(), roughness: 0.42, metalness: 0.55 }), { wet: 0.05, snow: 0.6 });
   const plaqT = plaqueTextures('btBronze', 400, 540, [
-    { text: 'PURDUE', font: 'bold 70px Georgia, serif', y: 0.2 }, { text: 'BELL TOWER', font: 'bold 52px Georgia, serif', y: 0.33 },
-    { text: '— ✦ —', font: '34px Georgia, serif', y: 0.46 }, { text: 'DEDICATED', font: '34px Georgia, serif', y: 0.6 },
-    { text: '1995', font: 'bold 64px Georgia, serif', y: 0.72 }, { text: 'PURDUE UNIVERSITY', font: '28px Georgia, serif', y: 0.86 },
+    // the real plaque honours Heavilon Hall, whose four bells hang in the belfry, and the Class of 1948 gift
+    { text: 'PURDUE', font: 'bold 64px Georgia, serif', y: 0.15 }, { text: 'BELL TOWER', font: 'bold 48px Georgia, serif', y: 0.26 },
+    { text: '"ONE BRICK HIGHER"', font: 'italic 30px Georgia, serif', y: 0.38 }, { text: 'THE HEAVILON BELLS', font: '28px Georgia, serif', y: 0.5 },
+    { text: 'GIFT OF THE CLASS OF 1948', font: '24px Georgia, serif', y: 0.62 },
+    { text: 'OCTOBER 14, 1995', font: 'bold 34px Georgia, serif', y: 0.74 }, { text: 'PURDUE UNIVERSITY', font: '26px Georgia, serif', y: 0.87 },
   ], { stone: false });
   const clockMap = clockFaceTex();
   const clock = night.add(new THREE.MeshStandardMaterial({ map: clockMap, emissiveMap: clockMap, emissive: 0xfff3d6, roughness: 0.45 }), 0.0, 1.6);
@@ -365,14 +402,24 @@ export function build(ctx, lm) {
   const halo = HM.build({ h: haloMat }, { group: near, noCast: ['h'], noReceive: ['h'] }).meshes.h;
   halo.renderOrder = 4;
 
-  // ---------------- big bell with yoke (one mesh, swings on the hour)
+  // ---------------- big (hour) bell, fixed, with its electric hammer: the hammer counts the hour at the top of
+  // each hour and the bell shivers slightly on each blow.
+  const [B0x, B0z, B0s] = BELLS[0];
   const bellPivot = new THREE.Group();
-  bellPivot.position.set(0, 41.55, 0);
+  bellPivot.position.set(B0x, FY - 0.36, B0z);
   const BB = new Merger();
-  BB.add('b', bellProfile(0.85).translate(0, -1.0, 0), null, 'keep');
-  BB.add('b', new THREE.BoxGeometry(1.2, 0.18, 0.22), null, 1);
+  BB.add('b', bellProfile(B0s).translate(0, -1.25 * B0s, 0), null, 'keep');
   BB.build({ b: bronze }, { group: bellPivot });
   near.add(bellPivot);
+  const hamX = B0x - (0.61 * B0s + 0.09), hamY = bellY(B0s) + 0.12 * B0s;
+  const hammerPivot = new THREE.Group();
+  hammerPivot.position.set(hamX, FY - 0.32, B0z);
+  const HB = new Merger();
+  HB.add('h', new THREE.BoxGeometry(0.16, 0.2, 0.16), null, 1);
+  HB.add('h', new THREE.BoxGeometry(0.04, FY - 0.42 - hamY, 0.04).translate(0, -(FY - 0.32 - (FY - 0.42 + hamY) / 2), 0), null, 1);
+  HB.add('h', new THREE.BoxGeometry(0.1, 0.1, 0.15).translate(0.02, hamY - (FY - 0.32), 0), null, 1);
+  HB.build({ h: mats.steel }, { group: hammerPivot, noCast: ['h'] });
+  near.add(hammerPivot);
 
   // ---------------- clock hands: one instanced mesh (4 hour + 4 minute instances, scaled unit hand)
   const hs = new THREE.Shape();
@@ -423,7 +470,6 @@ export function build(ctx, lm) {
   ctx.labels.add({ name: 'Purdue Bell Tower', x: lm.x, z: lm.z, r: 35 });
 
   // ---------------- update
-  let swing = 0;
   function update(dt, env) {
     const n = env?.night ?? ctx.uniforms.uNight.value;
     night.update(n);
@@ -433,8 +479,15 @@ export function build(ctx, lm) {
     const minuteIdx = Math.floor(hour * 60);
     if (minuteIdx !== lastMin) { lastMin = minuteIdx; setHands(hour); }
     const secIntoHour = ((hour * 3600) % 3600 + 3600) % 3600;
-    swing += ((secIntoHour < 25 ? 1 : 0) - swing) * Math.min(1, dt * 0.8);
-    bellPivot.rotation.x = Math.sin((env?.elapsed ?? 0) * 2.4) * 0.38 * swing;
+    // strike the hour: one blow every 3 s; the hammer draws back (away from the bell, -z rotation) and snaps in
+    const strikes = Math.floor(((hour % 12) + 12) % 12) || 12, k = Math.floor(secIntoHour / 3), ph = secIntoHour - k * 3;
+    let ham = 0, shiver = 0;
+    if (k < strikes) {
+      ham = ph < 0.55 ? -0.32 * Math.sin((ph / 0.55) * Math.PI * 0.5) : ph < 0.62 ? -0.32 * (1 - (ph - 0.55) / 0.07) : 0;
+      shiver = ph >= 0.62 ? Math.exp(-(ph - 0.62) * 3) : 0;
+    }
+    hammerPivot.rotation.z = ham;
+    bellPivot.rotation.z = 0.012 * shiver * Math.sin((env?.elapsed ?? 0) * 55);
   }
   update(0, ctx.env);
   return { group, update };

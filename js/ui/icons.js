@@ -46,5 +46,7 @@ export const HAT_ICONS = {
   none: '<svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="1.2"><ellipse cx="20" cy="17" rx="9" ry="9.5"/><path d="M11 15 Q12 7 20 7 Q28 7 29 15 Q25 11 20 11 Q15 11 11 15Z"/></svg>',
   cap: '<svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M10 18 Q10 6 20 6 Q30 6 30 18 Z"/><path d="M6 18.5 Q20 24 34 18.5 Q20 15.5 6 18.5Z"/><path d="M20 6 V4.6"/></svg>',
   hardhat: '<svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M9 18 Q9 5 20 5 Q31 5 31 18 Z"/><path d="M5 18 H35 V21 H5 Z"/><path d="M20 5 V18 M16 6 V18 M24 6 V18" opacity=".55"/></svg>',
+  beanie: '<svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M10 20 Q9 7 20 7 Q31 7 30 20 Z"/><path d="M9.5 16.5 H30.5 M9.5 20 H30.5"/><circle cx="20" cy="5" r="2.4"/></svg>',
+  bucket: '<svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M12 17 Q12 6 20 6 Q28 6 28 17 Z"/><path d="M5 21 Q20 13 35 21 L32 23 Q20 17 8 23 Z"/></svg>',
   engineer: '<svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M8 18 Q6 6 20 5 Q34 6 32 18 Z"/><path d="M13 6.5 V18 M18 5.2 V18 M23 5.2 V18 M28 6.5 V18" opacity=".6"/><path d="M12 18 Q20 23 28 18"/></svg>',
 };

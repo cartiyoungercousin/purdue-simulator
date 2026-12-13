@@ -9,13 +9,17 @@
 //
 // Public API (used by player.js):
 //   new Character()            -> this.root (Group, feet at y=0, facing +z)
-//   apply({skin, shirt, pants, shoes, hair, hat, backpack})   live recolour / toggles
+//   apply({skin, shirt, pants, shoes, hair, hat, backpack, hairStyle, glasses, build, height})   live recolour / toggles
 //   animate(dt, speed, grounded, vy)                           every frame
 //   phase      advances by PI per footstep (even step index = left foot plant)
 //   onStep     optional callback (foot 'L'|'R', intensity 0..1) fired at each visible foot plant and on landings
-//   pose       'normal' | 'jetpack' | 'glide' | 'skate'  (blended over ~0.25 s)
+//   pose       'normal' | 'jetpack' | 'glide' | 'skate' | 'ride'  (blended over ~0.25 s)
 //   lean       -1..1 banking (glide / skate / jetpack)
 //   skateDeck  board deck height (m) for the skate pose
+//   skatePush  0..1 push cycle phase of the back foot while skating (0 = foot on the board); skatePop 0..1 ollie crouch/pop
+//   ride       IK targets for the 'ride' pose (bike / scooter, written every frame by rides.js), all root-local:
+//              { hips[3], pitch, roll, spine, chest, look, hand[3] (left grip; right is mirrored in x unless handR set),
+//                handR[3]|null, footL[4], footR[4] (ankle x,y,z + foot pitch), knee (pole outward 0..1) }
 //   pack       the backpack mesh (visibility toggled by player.js)
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -458,7 +462,7 @@ function patchOn(T, nu, nv, map, lift, color, surf = surfAt) {
 }
 
 // ---------------------------------------------------------------- Character
-const POSES = ['normal', 'jetpack', 'glide', 'skate'];
+const POSES = ['normal', 'jetpack', 'glide', 'skate', 'ride'];
 const SIDES = [1, -1];
 const BUF = NB * 4 + 6;                       // quats + base pos + hips pos
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
@@ -476,6 +480,9 @@ export class Character {
     this.pose = 'normal';
     this.lean = 0;
     this.skateDeck = 0.11;
+    this.skatePush = 0; this.skatePop = 0;
+    this.ride = { hips: new Float32Array([0, 0.98, -0.25]), pitch: 0.3, roll: 0, spine: 0.12, chest: 0.08, look: 0,
+      hand: new Float32Array([0.27, 1.02, 0.3]), handR: null, footL: new Float32Array([0.12, 0.3, 0, 0]), footR: new Float32Array([-0.12, 0.3, 0, 0]), knee: 0.15 };
     this.onStep = null;
     this.time = 0;
 
@@ -513,6 +520,7 @@ export class Character {
     this._buildBody();
     this._buildPack();
     this._buildHats();
+    this._buildExtras();
     this.bones[B.head].scale.setScalar(1.05);   // after binding: a slightly bigger head suits the broad frame
 
     // ---- animation state
@@ -527,7 +535,7 @@ export class Character {
       blinkT: 2.5, blink: -1, lookT: 3, lookHold: 0, lookY: 0, lookP: 0, lookTY: 0, lookTP: 0,
     };
     this.hatHair = 1;
-    this.apply({ skin: '#c99a74', shirt: '#cfb991', pants: '#1c1c1c', shoes: '#f2f2f2', hair: '#2b1d14', hat: 'none', backpack: true });
+    this.apply({ skin: '#c99a74', shirt: '#cfb991', pants: '#1c1c1c', shoes: '#f2f2f2', hair: '#2b1d14', hat: 'none', backpack: true, build: 'regular', height: 1.05 });
     this.animate(0, 0, true, 0);
     this.s.stepIdx = Math.floor(this.phase / PI);
   }
@@ -861,6 +869,105 @@ export class Character {
     this.hats = hats;
   }
 
+  // ============================================================ extra looks (customisation menu)
+  // beanie hat, hairstyles (buzz / crop / curly / bun / ponytail / long), glasses. All rigid on the head bone,
+  // hair pieces share a hair-coloured material set in apply().
+  _buildExtras() {
+    const head = this.bones[B.head], P = [0, 0, 0];
+    this.mats.hairX = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide });
+    this.mats.frame = new THREE.MeshStandardMaterial({ color: '#111214', roughness: 0.35, metalness: 0.3 });
+    this.mats.lens = new THREE.MeshStandardMaterial({ color: '#9fb4c4', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.22, depthWrite: false });
+    const mk = (pcs, mat, name, cast = true) => {
+      const m = new THREE.Mesh(mergeGeometries(pcs.map((g) => prep(g, null)), false), mat);
+      m.name = name; m.castShadow = cast; m.receiveShadow = true; m.visible = false; head.add(m); return m;
+    };
+    const capLoft = (thAt, inf, seg, rings, col) => {
+      const rr = []; for (let i = 0; i <= rings; i++) rr.push({ t: i / rings });
+      return loft(rr, seg, (r, phi, o) => { const ph = phi > PI ? phi - TAU : phi; headPt(r.t * thAt(ph), ph, inf(r.t, ph), o); }, { color: col });
+    };
+    const frontBack = (f, b) => (ph) => lerp(b, f, 0.5 + 0.5 * Math.cos(ph));
+    // ---- beanie: black knit with a folded gold-striped cuff and a gold pom
+    {
+      const pcs = [prep(capLoft(frontBack(0.39 * PI, 0.53 * PI), (t) => 0.2 - 0.07 * t + 0.025 * (t > 0.72 ? 1 : 0), 28, 12,
+        (r, ph, p, c) => { const k = r.t > 0.72 ? (r.t > 0.8 && r.t < 0.86 ? -1 : 0.8 + 0.12 * Math.abs(Math.sin(ph * 24))) : 0.9 + 0.1 * Math.abs(Math.sin(ph * 30));
+          if (k < 0) { c[0] = 0.6; c[1] = 0.47; c[2] = 0.26; } else { c[0] = c[1] = c[2] = 0.028 * k; } }), null)];
+      headPt(0, 0, 0.2, P); pcs.push(prep(new THREE.IcosahedronGeometry(0.04, 1).translate(P[0], P[1] + 0.03, P[2]), (x, y, z, o) => { const k = 0.8 + 0.3 * Math.abs(Math.sin(x * 400 + y * 300)); o[0] = 0.6 * k; o[1] = 0.47 * k; o[2] = 0.26 * k; }));
+      this.hats.beanie = mk(pcs, this.mats.cap, 'hat_beanie');
+    }
+    // ---- bucket hat: soft old-gold crown, a downturned brim (truncated cone, tilted with the rim line)
+    {
+      const gold = [0.47, 0.35, 0.18];
+      this.mats.capD = this.mats.capD || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
+      const pcs = [prep(capLoft(frontBack(0.41 * PI, 0.5 * PI), (t) => 0.17 - 0.03 * t, 26, 8, null), gold)];
+      headPt(0.41 * PI, 0, 0.17, P); const yF = P[1], zF = P[2]; headPt(0.5 * PI, PI, 0.17, P); const yB = P[1], zB = P[2];
+      headPt(0.455 * PI, PI / 2, 0.17, P); const rx = P[0];
+      const rz = (zF - zB) / 2, cz = (zF + zB) / 2, tilt = Math.atan2(yF - yB, zF - zB);
+      const brim = new THREE.CylinderGeometry(1, 1.38, 0.045, 36, 1, true).translate(0, -0.0225, 0).scale(rx, 1, rz).rotateX(-tilt).translate(0, (yF + yB) / 2 + 0.004, cz);
+      const band = new THREE.CylinderGeometry(1.005, 1.005, 0.018, 36, 1, true).translate(0, 0.009, 0).scale(rx, 1, rz).rotateX(-tilt).translate(0, (yF + yB) / 2 + 0.004, cz);
+      const mb = new THREE.Mesh(mergeGeometries([prep(brim, gold), prep(band, [0.05, 0.05, 0.05])].map((g) => prep(g, null)), false), this.mats.capD);
+      mb.castShadow = true; mb.receiveShadow = true;
+      this.hats.bucket = mk(pcs, this.mats.cap, 'hat_bucket'); this.hats.bucket.add(mb);
+    }
+    // ---- hairstyles
+    const hairCol = (x, y, z, o) => { const k = 0.72 + 0.22 * (0.5 + 0.5 * Math.sin(x * 260 + z * 170 + y * 90)); o[0] = o[1] = o[2] = k; };
+    const hair = {};
+    { // curly / afro volume: lumpy shell, hairline kept above the brow
+      const g = capLoft(frontBack(0.36 * PI, 0.6 * PI), (t, ph) => 0.4 * (1 - 0.5 * t * t * t) + 0.05 * Math.sin(ph * 9 + t * 11) * Math.sin(t * 13 + ph * 3), 36, 14, null);
+      const pcs = [prep(g, hairCol)];
+      // tight curl clusters scattered over the volume
+      let sd = 7; const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+      for (let i = 0; i < 150; i++) {
+        const ph = (rr() * 2 - 1) * PI, t = Math.sqrt(rr()) * 0.98, th = t * lerp(0.6 * PI, 0.36 * PI, 0.5 + 0.5 * Math.cos(ph));
+        headPt(th, ph, 0.4 * (1 - 0.5 * t * t * t) + 0.01, P);
+        const r = 0.014 + rr() * 0.01;
+        pcs.push(prep(new THREE.IcosahedronGeometry(r, 1).translate(P[0], P[1], P[2]), (x, y, z, o) => { o[0] = o[1] = o[2] = 0.7 + 0.3 * rr(); }));
+      }
+      hair.curly = mk(pcs, this.mats.hairX, 'hair_curly');
+    }
+    { // bun high on the back of the crown
+      headPt(0.24 * PI, PI, 0.26, P);
+      const g = new THREE.IcosahedronGeometry(0.046, 2).translate(P[0], P[1], P[2]);
+      headPt(0.3 * PI, PI, 0.1, P);
+      hair.bun = mk([prep(g, hairCol), prep(new THREE.TorusGeometry(0.03, 0.007, 5, 12).rotateX(0.9).translate(P[0], P[1] + 0.012, P[2] - 0.012), [0.15, 0.15, 0.16])], this.mats.hairX, 'hair_bun');
+    }
+    { // ponytail: tie at the back, tapered tail falling to the shoulders
+      headPt(0.42 * PI, PI, 0.1, P); const T0 = [P[0], P[1], P[2]];
+      const pts = [T0, [0, T0[1] - 0.03, T0[2] - 0.045], [0, T0[1] - 0.12, T0[2] - 0.06], [0, T0[1] - 0.21, T0[2] - 0.045], [0, T0[1] - 0.27, T0[2] - 0.03]];
+      const tail = sweep(pts, { a: (t) => 0.026 * (1 - 0.7 * t) + 0.006 + 0.01 * Math.sin(t * PI), b: (t) => 0.02 * (1 - 0.65 * t) + 0.005, seg: 8, samples: 14, normalFn: (C2, t, o) => o.set(1, 0, 0) });
+      hair.ponytail = mk([prep(tail, hairCol), prep(new THREE.TorusGeometry(0.02, 0.006, 5, 10).rotateX(1.2).translate(T0[0], T0[1] - 0.005, T0[2] - 0.012), [0.75, 0.62, 0.38])], this.mats.hairX, 'hair_ponytail');
+    }
+    { // long: fuller shell over the crown and sides, then a curtain down the back to the shoulder blades
+      const shell = capLoft(frontBack(0.38 * PI, 0.62 * PI), (t) => 0.1 * (1 - 0.3 * t) + 0.012, 32, 12, null);
+      const sides = []; for (let i = 0; i <= 8; i++) sides.push({ t: i / 8 });
+      const curtain = loft(sides, 24, (r, phi, o) => {
+        const ph = PI * 0.5 + (phi / TAU) * PI;          // back half, ear to ear
+        headPt(lerp(0.58 * PI, 0.5 * PI, Math.max(0, Math.cos(ph - PI)) * 0), ph, 0.1, o);
+        const drop = r.t * 0.26, flare = 1 + 0.25 * r.t;
+        o[0] *= flare * (1 - 0.15 * r.t); o[1] -= drop; o[2] = HC[2] + (o[2] - HC[2]) * flare - 0.02 * r.t;
+        o[0] += 0.004 * Math.sin(ph * 14 + r.t * 6);
+      });
+      hair.long = mk([prep(shell, hairCol), prep(curtain, hairCol)], this.mats.hairX, 'hair_long');
+    }
+    this.hairX = hair;
+    // ---- glasses: rounded rectangular frames, lenses, bridge and temples back to the ears
+    {
+      const pcs = [], lens = [];
+      const ex = EYE_S[0], ey = EYE_S[1] + 0.002, ez = EYE_S[2] + 0.016;
+      for (const s of [-1, 1]) {
+        const ring = new THREE.TorusGeometry(0.019, 0.0024, 4, 18); ring.scale(1.12, 0.84, 1);
+        pcs.push(ring.rotateY(s * 0.12).translate(s * ex, ey, ez));
+        lens.push(new THREE.CircleGeometry(0.019, 18).scale(1.12, 0.84, 1).rotateY(s * 0.12).translate(s * ex, ey, ez - 0.001));
+        headPt(0.52 * PI, s * 1.5, 0.06, P);
+        const a = new THREE.Vector3(s * (ex + 0.021), ey + 0.004, ez - 0.004), b2 = new THREE.Vector3(P[0], P[1] + 0.006, P[2]);
+        const L = a.distanceTo(b2), arm = new THREE.BoxGeometry(0.003, 0.004, L);
+        arm.lookAt(b2.clone().sub(a)); arm.translate((a.x + b2.x) / 2, (a.y + b2.y) / 2, (a.z + b2.z) / 2); pcs.push(arm);
+      }
+      const br = new THREE.TorusGeometry(ex - 0.021, 0.0022, 4, 8, PI); br.scale(1, 0.35, 1); pcs.push(br.translate(0, ey + 0.004, ez + 0.002));
+      this.glasses = mk(pcs, this.mats.frame, 'glasses', false);
+      this.glassesLens = mk(lens, this.mats.lens, 'glasses_lens', false);
+    }
+  }
+
   // ============================================================ customisation
   apply(c) {
     if (!c) return;
@@ -874,6 +981,23 @@ export class Character {
     for (const [k, h] of Object.entries(this.hats)) h.visible = c.hat === k;
     this.hatHair = this.hats[c.hat] ? 0.86 : 1;
     if (this.pack) this.pack.visible = !!c.backpack;
+    // hairstyle (curly volume and the bun sit under a hat's crown, so they hide while one is worn), glasses, build
+    const style = c.hairStyle || 'crop', hatOn = !!this.hats[c.hat];
+    if (this.mats.hairX) { this.mats.hairX.color.set(typeof c.hair === 'string' ? c.hair : '#2b1d14'); }
+    if (this.hairX) for (const [k, m] of Object.entries(this.hairX)) m.visible = k === style && !(hatOn && (k === 'curly' || k === 'bun'));
+    this.hairStyleK = style === 'buzz' ? 0.9 : 1;
+    if (this.glasses) { this.glasses.visible = this.glassesLens.visible = !!c.glasses; }
+    // physique: uniform chest scale (bigger torso / shoulders, no shear on the swinging arms), neck counter-scaled
+    // so the head keeps its size; thicker upper arms and thighs in their cross-section only; overall height on the root
+    const PH = { slim: [0.985, 0.97, 0.97, 0.98], regular: [1.035, 1.075, 1.06, 1.03], broad: [1.065, 1.13, 1.1, 1.05] }[c.build] || [1.035, 1.075, 1.06, 1.03];
+    const [ch, arm, th, sh] = PH, Bn = this.bones;
+    Bn[B.chest].scale.setScalar(ch); Bn[B.neck].scale.setScalar(1 / ch);
+    for (const k of [B.armL, B.armR]) Bn[k].scale.set(arm, 1, arm);
+    for (const k of [B.foreL, B.foreR]) Bn[k].scale.set(1 / Math.sqrt(arm), 1, 1 / Math.sqrt(arm));
+    for (const k of [B.thighL, B.thighR]) Bn[k].scale.set(th, 1, th);
+    for (const k of [B.shinL, B.shinR]) Bn[k].scale.set(sh / th, 1, sh / th);
+    const hgt = Math.min(1.1, Math.max(0.94, +c.height || 1.05));
+    this.root.scale.setScalar(hgt);
   }
 
   // ============================================================ animation
@@ -1019,15 +1143,21 @@ export class Character {
 
   _evalSkate(buf) {
     const S = this.s, t = this.time, ln = clamp(fin(this.lean), -1, 1);
-    const c = 0.03 + 0.07 * smooth(0, 11, S.vMeas) + Math.max(0, S.crouch) * 0.15;
+    // travel = root +z (board nose), rider side-on facing -x, left foot forward. skatePush: back foot pushes off the
+    // ground on the toe side while the body opens toward the nose; skatePop: ollie (tail snap + tucked knees).
+    const u = clamp(fin(this.skatePush), 0, 1), pw = u > 0 ? smooth(0, 0.15, u) * (1 - smooth(0.85, 1, u)) : 0;
+    const pt = 1 - clamp(fin(this.skatePop), 0, 1), popOn = this.skatePop > 0;
+    const pAng = popOn && pt < 0.42 ? 0.42 * Math.sin(PI * pt / 0.42) : 0, tuck = popOn ? 0.13 * Math.sin(PI * Math.min(1, pt / 0.7)) : 0;
+    const c = 0.03 + 0.07 * smooth(0, 11, S.vMeas) + Math.max(0, S.crouch) * 0.15 + 0.06 * pw + (popOn ? 0.12 * Math.sin(PI * Math.min(1, pt / 0.7)) : 0);
+    const open = 0.85 * pw;                          // hips / shoulders turn toward the nose while pushing
     buf.fill(0, NB * 4, NB * 4 + 6);
-    buf[NB * 4 + 3] = ln * 0.05; buf[NB * 4 + 4] = HIPS_Y - 0.085 - c + 0.004 * Math.sin(t * 1.7);
+    buf[NB * 4 + 3] = ln * 0.05 - 0.05 * pw; buf[NB * 4 + 4] = HIPS_Y - 0.085 - c + 0.004 * Math.sin(t * 1.7); buf[NB * 4 + 5] = 0.06 * pw;
     this._R(buf, B.base, 0, 0, 0);
-    this._R(buf, B.hips, 0.1 + c * 0.6 - ln * 0.12, -1.38, 0);
-    this._R(buf, B.spine, 0.1 + c * 0.5 - ln * 0.18, 0.22, 0);
-    this._R(buf, B.chest, 0.05, 0.2 + 0.03 * Math.sin(t * 0.9), 0);
-    this._R(buf, B.neck, -0.12 - c * 0.3 + ln * 0.1, 0.35, 0);
-    this._R(buf, B.head, -0.1 - c * 0.4 + ln * 0.1, 0.55, 0);
+    this._R(buf, B.hips, 0.1 + c * 0.6 - ln * 0.12, -1.38 + open, 0);
+    this._R(buf, B.spine, 0.1 + c * 0.5 - ln * 0.18, 0.22 - open * 0.2, 0);
+    this._R(buf, B.chest, 0.05, 0.2 + 0.03 * Math.sin(t * 0.9) - open * 0.25, 0);
+    this._R(buf, B.neck, -0.12 - c * 0.3 + ln * 0.1, 0.35 - open * 0.25, 0);
+    this._R(buf, B.head, -0.1 - c * 0.4 + ln * 0.1, 0.55 - open * 0.3, 0);
     this._R(buf, B.eyes, 0, 0, 0); this._R(buf, B.hair, 0, 0, 0);
     for (let si = 0; si < 2; si++) { const s = SIDES[si];
       const front = s > 0;
@@ -1041,9 +1171,17 @@ export class Character {
     this._apply(buf);
     this.root.updateWorldMatrix(true, false);
     this.root.getWorldQuaternion(_qR);
-    const y = this.skateDeck + AH;
-    this._leg(1, 0.0, y, 0.21, 0, -1.25, -1, 0.25);
-    this._leg(-1, 0.0, y, -0.23, 0, -1.65, -1, -0.25);
+    const deck = (z) => this.skateDeck + AH + tuck + Math.sin(pAng) * (0.36 + z);
+    // front foot: across the board, swivels to point at the nose while pushing
+    this._leg(1, 0.0, deck(0.21), 0.21, 0, -1.25 + 1.0 * pw, -1, 0.25 + 0.6 * pw);
+    // back foot: on the tail, or the push stroke (lift -> plant ahead on the toe side -> drive back -> return)
+    let bx = 0.0, by = deck(-0.23), bz = -0.23, bp = 0, byaw = -1.65;
+    if (u > 0) {
+      if (u < 0.2) { const a = smooth(0, 0.2, u); bx = -0.2 * a; by = lerp(by, AH, a) + 0.09 * Math.sin(PI * a); bz = lerp(-0.23, 0.12, a); byaw = lerp(-1.65, -0.2, a); }
+      else if (u < 0.65) { const a = (u - 0.2) / 0.45; bx = -0.2; by = AH + 0.03 * a; bz = 0.12 - 0.62 * a; bp = 0.55 * a; byaw = -0.2; }
+      else { const a = smooth(0.65, 1, u); bx = -0.2 * (1 - a); by = lerp(AH + 0.03, deck(-0.23), a) + 0.14 * Math.sin(PI * a); bz = lerp(-0.5, -0.23, a); bp = 0.55 * (1 - a); byaw = lerp(-0.2, -1.65, a); }
+    }
+    this._leg(-1, bx, by, bz, bp, byaw, -1, -0.25);
     this._read(buf, LEG_BONES);
   }
 
@@ -1118,6 +1256,47 @@ export class Character {
       this._setEndWorld(up + 2, lw, _qD);
     }
     this._read(buf, ARM_BONES);
+  }
+
+  // bike / scooter: pelvis + trunk from this.ride, hands IK'd to the grips (overhand), feet IK'd to pedals / deck
+  _evalRide(buf) {
+    const R = this.ride, t = this.time, c = Math.max(0, this.s.crouch);
+    buf.fill(0, NB * 4, NB * 4 + 6);
+    buf[NB * 4 + 3] = R.hips[0]; buf[NB * 4 + 4] = R.hips[1] - c * 0.06; buf[NB * 4 + 5] = R.hips[2];
+    this._R(buf, B.base, 0, 0, 0);
+    this._R(buf, B.hips, R.pitch + c * 0.1, 0, R.roll);
+    this._R(buf, B.spine, R.spine + 0.004 * Math.sin(t * 1.9), 0, -R.roll * 0.6);
+    this._R(buf, B.chest, R.chest, 0, -R.roll * 0.3);
+    const tot = R.pitch + R.spine + R.chest + c * 0.1;
+    this._R(buf, B.neck, -tot * 0.4 + R.look * 0.4, 0, -R.roll * 0.1);
+    this._R(buf, B.head, -tot * 0.5 + R.look * 0.6, 0, -R.roll * 0.1);
+    this._R(buf, B.eyes, 0, 0, 0); this._R(buf, B.hair, 0, 0, 0);
+    for (let si = 0; si < 2; si++) { const s = SIDES[si];
+      this._R(buf, s > 0 ? B.clavL : B.clavR, 0, 0, 0);
+      this._R(buf, s > 0 ? B.toeL : B.toeR, 0, 0, 0);
+    }
+    this._fingers(buf, 1.25);
+    this._apply(buf);
+    this.root.updateWorldMatrix(true, false);
+    this.root.getWorldQuaternion(_qR);
+    for (let si = 0; si < 2; si++) { const s = SIDES[si];
+      const up = s > 0 ? B.armL : B.armR, h = s > 0 || !R.handR ? R.hand : R.handR;
+      _T.set(s > 0 || !R.handR ? s * h[0] : h[0], h[1], h[2]); this.root.localToWorld(_T);
+      _bx.set(s * 0.65, -0.55, -0.5).normalize().applyQuaternion(_qR);
+      const lw = this._ik(up, up + 1, L_UA, L_FA, -1, _T, _bx);
+      _by.set(0, 1, 0).applyQuaternion(lw);
+      _bz.set(0, -1, 0).applyQuaternion(_qR);
+      _bz.addScaledVector(_by, -_bz.dot(_by)).normalize();
+      _bx.copy(_bz).multiplyScalar(-s);
+      _bz.crossVectors(_bx, _by);
+      _m4.makeBasis(_bx, _by, _bz); _qD.setFromRotationMatrix(_m4);
+      this._setEndWorld(up + 2, lw, _qD);
+    }
+    for (let si = 0; si < 2; si++) { const s = SIDES[si];
+      const f = s > 0 ? R.footL : R.footR;
+      this._leg(s, f[0], f[1], f[2], f[3], s * 0.06, s * R.knee, 1);
+    }
+    this._read(buf, ARM_BONES); this._read(buf, LEG_BONES);
   }
 
   _step(foot, intensity) {
@@ -1196,7 +1375,8 @@ export class Character {
       if (i === 0) this._evalNormal(buf, speed);
       else if (i === 1) this._evalJetpack(buf);
       else if (i === 2) this._evalGlide(buf);
-      else this._evalSkate(buf);
+      else if (i === 3) this._evalSkate(buf);
+      else this._evalRide(buf);
       const w = this.w[i];
       if (first < 0) { first = i; for (let k = 0; k < BUF; k++) out[k] = buf[k] * w; continue; }
       const ref = this.buf[first];
@@ -1228,7 +1408,7 @@ export class Character {
     let lid = 0;
     if (S.blink >= 0) { S.blink += dt / 0.16; if (S.blink >= 1) S.blink = -1; else lid = Math.sin(PI * S.blink); }
     this.bones[B.eyes].rotation.x = 0.62 * lid;
-    const hs = this.hatHair;
+    const hs = this.hatHair * (this.hairStyleK || 1);
     this.bones[B.hair].scale.set(hs > 0.99 ? 1 : 0.965, hs * (1 + S.hair), hs > 0.99 ? 1 : 0.965);
   }
 }

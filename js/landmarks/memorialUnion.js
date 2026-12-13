@@ -7,14 +7,16 @@
 import {
   THREE, getMats, Bucket, cleanPoly, orientOut, toLocal, edgesOf, wallsGeo, capGeo, bandGeos, corniceGeos, parapetGeos,
   quoinGeos, merlonGeos, gableRoofGeos, hipRoofGeos, facadeWindows, addWindow, frameM, boxGeo, cylGeo, xform,
-  archGlassGeo, archRingGeo, beamGeo, textTex, updateNight, label, rng, traceryGeos, weatherize, brickTex, slateTex, lodify, polyFace, PHOTO,
+  archGlassGeo, archRingGeo, archShape, latheGeo, beamGeo, textTex, updateNight, label, rng, traceryGeos, weatherize, brickTex, slateTex, lodify, polyFace, PHOTO,
 } from './_sharedB.js';
 
 export function build(ctx, lm) {
   if (!lm || !lm.p) return null;
   const M = getMats(ctx);
   const group = new THREE.Group(); group.name = 'Purdue Memorial Union';
-  const P = orientOut(cleanPoly(toLocal(lm.p, 0, 0, 0)));
+  // the footprint's 3.3 m bay at x 247.6-255 is the limestone frontispiece, modelled solid below with a real
+  // doorway, so the brick shell stops at the tower face there instead of running across the opening
+  const P = orientOut(cleanPoly(toLocal(lm.p, 0, 0, 0).map(([x, z]) => (z > 299.4 && x > 247 && x < 255.5 ? [x, 299.2] : [x, z]))));
   const b = new Bucket(); const rnd = rng(1924);
   const add = (k, gs) => (Array.isArray(gs) ? gs : [gs]).forEach((g) => b.add(k, g));
   const EAVE = 13.5, PITCH = THREE.MathUtils.degToRad(39), OH = 0.45;
@@ -198,27 +200,68 @@ export function build(ctx, lm) {
   // limestone frontispiece on the State St face
   {
     const FW = 7.6, FD = 3.45, FH = 17.6, z1 = T.z1 + FD; const m = frameM(TCX, 0, z1, 0, 1); // on the footprint's projecting bay
-    b.add('lime', boxGeo(FW, FH, FD + 0.2), T2(m, 0, FH / 2, -(FD + 0.2) / 2));
+    const ew = 4.3, eh = 6.3, es = eh - ew / 2;   // door opening (round head)
+    const OW = ew + 0.7, OH2 = eh + 0.35;          // outer order of the reveal
+    const SLAB = 0.5, REC = 1.05;                  // front slab thickness, door set-back
+    // front slab with the arched opening cut through it (its extruded hole walls are the outer reveal), then the
+    // core of the bay behind it, set back so the opening reads as a deep doorway
+    {
+      const s = new THREE.Shape(); s.moveTo(-FW / 2, 0); s.lineTo(FW / 2, 0); s.lineTo(FW / 2, FH); s.lineTo(-FW / 2, FH); s.lineTo(-FW / 2, 0);
+      s.holes.push(archShape(OW, OH2, 'round'));
+      b.add('lime', new THREE.ExtrudeGeometry(s, { depth: SLAB, bevelEnabled: false, curveSegments: 14 }).translate(0, 0, -SLAB), m);
+      const s2 = new THREE.Shape(); s2.moveTo(-FW / 2, 0); s2.lineTo(FW / 2, 0); s2.lineTo(FW / 2, FH); s2.lineTo(-FW / 2, FH); s2.lineTo(-FW / 2, 0);
+      s2.holes.push(archShape(ew, eh, 'round'));
+      b.add('lime', new THREE.ExtrudeGeometry(s2, { depth: REC - SLAB, bevelEnabled: false, curveSegments: 14 }).translate(0, 0, -REC), m);
+      const core = FD + 0.2 - REC;
+      b.add('lime', boxGeo(FW, FH, core), T2(m, 0, FH / 2, -REC - core / 2));
+      // roll moulding on the arris of the inner order and a hood mould over the outer one
+      b.add('limeSmooth', archRingGeo(ew, eh, 'round', 0.12, 0.14, 14), T2(m, 0, 0, -SLAB - 0.02));
+      b.add('limeSmooth', archRingGeo(OW, OH2, 'round', 0.32, 0.16, 14), T2(m, 0, 0, 0));
+      for (const sx of [-1, 1]) b.add('limeSmooth', boxGeo(0.6, 0.3, 0.2), T2(m, sx * (OW / 2 + 0.16), OH2 - OW / 2 - 0.15, 0.1)); // label stops
+      // recess floor + granite threshold
+      b.add('granite', boxGeo(OW, 0.16, REC), T2(m, 0, 0.08, -REC / 2));
+    }
     for (const sx of [-1, 1]) b.add('limeSmooth', boxGeo(0.7, FH + 0.4, FD + 0.5), T2(m, sx * (FW / 2 + 0.1), (FH + 0.4) / 2, -(FD + 0.5) / 2 + 0.15));
-    // round-arched entrance: deep moulded reveal, leaded fan tracery, double oak doors
-    const ew = 4.3, eh = 6.3, es = eh - ew / 2;
-    b.add('leadedLit', archGlassGeo(ew, eh, 'round'), T2(m, 0, 0, 0.02));
-    b.add('door', new THREE.PlaneGeometry(ew - 0.3, es).translate(0, es / 2, 0), T2(m, 0, 0, 0.05));
-    for (const x of [-ew / 4, 0, ew / 4]) b.add('wood', boxGeo(0.1, es, 0.1), T2(m, x, es / 2, 0.08));
-    for (let k = 1; k < 6; k++) { const t = (k / 6) * Math.PI; b.add('limeSmooth', boxGeo(0.08, ew / 2 - 0.15, 0.1), T2(m, Math.cos(t) * (ew / 4), es + Math.sin(t) * (ew / 4), 0.06).multiply(new THREE.Matrix4().makeRotationZ(t - Math.PI / 2))); }
-    b.add('limeSmooth', archRingGeo(ew, eh, 'round', 0.45, 0.55), m);
-    b.add('lime', archRingGeo(ew + 0.9, eh + 0.45, 'round', 0.3, 0.3), m);
-    // carved fluted band, mullioned window grid with sculpted figures either side, upper carved band
-    for (let k = -4; k <= 4; k++) b.add('limeSmooth', boxGeo(0.22, 2.4, 0.14), T2(m, k * 0.62, 8.3, 0.07));
+    // leaded fanlight with radiating tracery + double oak doors, all set back in the reveal
+    const zd = -REC;
+    b.add('leadedLit', archGlassGeo(ew, eh, 'round'), T2(m, 0, 0, zd + 0.02));
+    b.add('limeSmooth', boxGeo(ew, 0.22, 0.2), T2(m, 0, es + 0.02, zd + 0.1)); // transom
+    for (let k = 1; k < 6; k++) { const t = (k / 6) * Math.PI; b.add('limeSmooth', boxGeo(0.08, ew / 2 - 0.15, 0.1), T2(m, Math.cos(t) * (ew / 4), es + Math.sin(t) * (ew / 4), zd + 0.06).multiply(new THREE.Matrix4().makeRotationZ(t - Math.PI / 2))); }
+    b.add('limeSmooth', new THREE.TorusGeometry(0.42, 0.07, 5, 16, Math.PI), T2(m, 0, es + 0.1, zd + 0.07));
+    {
+      const dw = ew / 2, dh = es - 0.1;
+      for (const sx of [-1, 1]) {
+        const cx = sx * dw / 2;
+        b.add('door', new THREE.PlaneGeometry(dw - 0.04, dh).translate(cx, dh / 2, 0), T2(m, 0, 0, zd + 0.04));
+        // stiles, rails and raised panels
+        for (const ex of [-1, 1]) b.add('wood', boxGeo(0.16, dh, 0.08), T2(m, cx + ex * (dw / 2 - 0.1), dh / 2, zd + 0.08));
+        for (const y of [0.15, dh * 0.42, dh * 0.72, dh - 0.1]) b.add('wood', boxGeo(dw - 0.2, 0.16, 0.08), T2(m, cx, y, zd + 0.08));
+        for (const [y0, y1] of [[0.25, dh * 0.42 - 0.1], [dh * 0.42 + 0.1, dh * 0.72 - 0.1], [dh * 0.72 + 0.1, dh - 0.2]]) b.add('wood', boxGeo(dw - 0.56, y1 - y0, 0.05), T2(m, cx, (y0 + y1) / 2, zd + 0.07));
+        // bronze pull handle near the meeting stiles
+        b.add('gold', boxGeo(0.04, 0.55, 0.04), T2(m, sx * 0.16, 1.15, zd + 0.18));
+        for (const y of [0.9, 1.4]) b.add('gold', boxGeo(0.04, 0.04, 0.1), T2(m, sx * 0.16, y, zd + 0.13));
+      }
+    }
+    // carved band between the doorway and the window: framed panel of flutes (rails, end blocks, flutes between)
+    for (const y of [7.0, 9.6]) b.add('limeSmooth', boxGeo(6.0, 0.22, 0.24), T2(m, 0, y, 0.12));
+    for (const sx of [-1, 1]) b.add('limeSmooth', boxGeo(0.3, 2.82, 0.24), T2(m, sx * 2.85, 8.3, 0.12));
+    for (let k = -4; k <= 4; k++) b.add('limeSmooth', boxGeo(0.22, 2.38, 0.14), T2(m, k * 0.6, 8.3, 0.07));
     addWindow(b, m, { x: 0, y: 10.0, w: 4.6, h: 5.6, glass: 'leadedLit', trim: 'limeSmooth', surround: 0.2, depth: 0.3, lintel: 'none', mullions: 4, mullKey: 'limeSmooth' });
     for (const y of [11.9, 13.8]) b.add('limeSmooth', boxGeo(4.6, 0.14, 0.14), T2(m, 0, y, 0.07));
+    // sculpted figures either side of the window: corbel, robed figure (lathe), canopy with a crocketed pinnacle
+    const robe = latheGeo([[0.001, 0], [0.4, 0], [0.42, 0.12], [0.36, 0.7], [0.3, 1.15], [0.31, 1.5], [0.34, 1.78], [0.3, 1.95], [0.12, 2.05], [0.1, 2.14], [0.001, 2.16]], 12);
     for (const sx of [-1, 1]) {
-      const x = sx * 3.05;
-      b.add('limeSmooth', boxGeo(1.2, 0.5, 0.7), T2(m, x, 10.0, 0.35)); // corbel
-      b.add('limeSmooth', xform(new THREE.CapsuleGeometry(0.36, 2.6, 3, 8), x, 11.85, 0.45, 0, 0, 0, 1, 1, 0.7), m); // robed figure
-      b.add('limeSmooth', xform(new THREE.SphereGeometry(0.27, 8, 6), x, 13.75, 0.45), m);
-      b.add('limeSmooth', xform(new THREE.CapsuleGeometry(0.22, 1.5, 3, 6), x - sx * 0.5, 11.4, 0.45, 0, 0, 0, 1, 1, 0.7), m); // smaller figure
-      b.add('limeSmooth', boxGeo(1.25, 0.35, 0.75), T2(m, x, 14.5, 0.37)); // canopy
+      const x = sx * 3.0;
+      b.add('limeSmooth', boxGeo(1.1, 0.3, 0.8), T2(m, x, 10.05, 0.4));
+      for (const [w, h, d, y] of [[0.85, 0.22, 0.6, 9.79], [0.6, 0.2, 0.42, 9.58], [0.36, 0.22, 0.26, 9.37]]) b.add('limeSmooth', boxGeo(w, h, d), T2(m, x, y, d / 2)); // stepped corbel
+      b.add('limeSmooth', xform(robe.clone(), 0, 0, 0, 0, 0, 0, 1, 1, 0.72), T2(m, x, 10.2, 0.42));
+      b.add('limeSmooth', xform(new THREE.SphereGeometry(0.17, 10, 8), 0, 2.34, 0), T2(m, x, 10.2, 0.44));
+      b.add('limeSmooth', xform(new THREE.CapsuleGeometry(0.08, 0.62, 2, 6), sx * -0.04, 1.42, 0.2, 0, 0, sx * 1.3), T2(m, x, 10.2, 0.42)); // forearm across the robe
+      b.add('limeSmooth', boxGeo(0.34, 0.44, 0.08), T2(m, x - sx * 0.05, 11.55, 0.73)); // book / shield held at the chest
+      b.add('limeSmooth', boxGeo(1.2, 0.3, 0.85), T2(m, x, 13.15, 0.42)); // canopy
+      for (const ex of [-1, 1]) b.add('limeSmooth', boxGeo(0.12, 0.6, 0.12), T2(m, x + ex * 0.5, 13.6, 0.78));
+      b.add('limeSmooth', xform(new THREE.ConeGeometry(0.32, 1.1, 4, 1, false, Math.PI / 4), 0, 0, 0), T2(m, x, 13.85, 0.42));
+      b.add('limeSmooth', boxGeo(0.08, 1.2, 0.08), T2(m, x, 14.55, 0.42)); // finial
     }
     for (let k = -3; k <= 3; k++) b.add('limeSmooth', boxGeo(0.42, 0.9, 0.24), T2(m, k * 0.95, 16.3, 0.12));
     b.add('limeSmooth', boxGeo(FW + 0.5, 0.35, 0.4), T2(m, 0, FH - 0.2, 0.1));
@@ -228,14 +271,25 @@ export function build(ctx, lm) {
     b.add('limeSmooth', boxGeo(ww, 0.16, 0.2), T2(mw, 0, wys - 0.9, 0.1));
     for (let k = 1; k < 8; k++) { const t = (k / 8) * Math.PI; b.add('limeSmooth', boxGeo(0.1, wr - 0.6, 0.14), T2(mw, Math.cos(t) * (wr / 2 + 0.3), wys + Math.sin(t) * (wr / 2 + 0.3), 0.08).multiply(new THREE.Matrix4().makeRotationZ(t - Math.PI / 2))); }
     b.add('limeSmooth', new THREE.TorusGeometry(wr * 0.42, 0.1, 4, 18, Math.PI), T2(mw, 0, wys, 0.1));
-    // granite steps out to the footprint projection, globe lamp standards on pedestals either side
+    // granite steps out to the footprint projection
     for (let k = 0; k < 4; k++) b.add('granite', boxGeo(FW + 2.6 - k * 0.3, 0.16, 3.2 - k * 0.7), T2(m, 0, 0.08 + k * 0.16, 1.6 - k * 0.35));
+    // cast-iron lamp standards on limestone pedestals: flared base, shaft with collars, a crossarm carrying three
+    // globes on fitter cups (centre one raised on the shaft), each globe capped
     for (const sx of [-1, 1]) {
-      const x = sx * (FW / 2 + 1.45);
-      b.add('limeSmooth', boxGeo(1.1, 1.3, 1.1), T2(m, x, 0.65, 2.3));
-      b.add('black', xform(cylGeo(0.07, 0.11, 3.4, 8), x, 1.3, 2.3), m);
-      for (const [dx, dy] of [[0, 4.95], [-0.42, 4.55], [0.42, 4.55]]) b.add('lamp', xform(new THREE.SphereGeometry(0.21, 10, 8), x + dx, dy, 2.3), m);
-      b.add('black', boxGeo(0.95, 0.06, 0.06), T2(m, x, 4.32, 2.3));
+      const x = sx * (FW / 2 + 1.45), L = (g, y) => b.add('black', g, T2(m, x, y, 2.3));
+      b.add('limeSmooth', boxGeo(1.1, 1.2, 1.1), T2(m, x, 0.6, 2.3));
+      b.add('limeSmooth', boxGeo(1.25, 0.14, 1.25), T2(m, x, 1.25, 2.3));
+      L(cylGeo(0.12, 0.2, 0.55, 12), 1.6);            // flared base
+      L(cylGeo(0.07, 0.09, 2.6, 10), 3.15);           // shaft 1.85 .. 4.45
+      for (const y of [1.95, 3.0]) L(new THREE.TorusGeometry(0.1, 0.035, 5, 12).rotateX(Math.PI / 2), y);
+      L(cylGeo(0.06, 0.06, 0.5, 8), 4.6);             // centre stem up to the top fitter
+      L(boxGeo(1.0, 0.07, 0.07), 4.3);                // crossarm
+      for (const ex of [-1, 1]) { L(xform(new THREE.TorusGeometry(0.12, 0.025, 4, 10, Math.PI), ex * 0.33, 0, 0, 0, 0, ex > 0 ? 0 : Math.PI), 4.42); L(xform(cylGeo(0.035, 0.035, 0.2, 6), ex * 0.47, 0, 0), 4.4); }
+      for (const [dx, y0] of [[0, 4.85], [-0.47, 4.5], [0.47, 4.5]]) {
+        L(xform(cylGeo(0.1, 0.06, 0.12, 10), dx, 0, 0), y0 + 0.06);           // fitter cup
+        b.add('lamp', xform(new THREE.SphereGeometry(0.2, 12, 9), x + dx, y0 + 0.31, 2.3), m);
+        L(xform(cylGeo(0.04, 0.07, 0.06, 8), dx, 0, 0), y0 + 0.54);          // cap
+      }
     }
   }
 

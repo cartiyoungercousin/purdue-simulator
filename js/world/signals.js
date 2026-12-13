@@ -314,13 +314,13 @@ export function buildSignals(ctx, parent, helpers) {
     };
     for (const [r, ro] of [[sg.r1, sg.r2], [sg.r2, sg.r1]]) {
       const dx = r.s.dx, dz = r.s.dz, nx = dz, nz = -dx, hw = r.s.hw, hwo = ro.s.hw;
+      // only where OSM tags a painted bike lane (cycleway=lane|track): bk = 'forward,backward'
+      const bk = String(data.roads[r.s.id]?.bk || '').split(',');
       for (const side of [1, -1]) {
+        if (!/lane|track/.test(bk[side > 0 ? 1 : 0] || '')) continue;   // side -1 = right of the way's direction
         const lat = (hw - 1.1) * side;
-        // dashed green through the junction along the bike lane, plus solid boxes at the crosswalks
-        for (let t = -hwo - 4; t <= hwo + 4; t += 2.2) {
-          const solid = Math.abs(Math.abs(t) - (hwo + 2.5)) < 1.2;
-          quad(sg.x + dx * t + nx * lat, sg.z + dz * t + nz * lat, dx, dz, solid ? 2.0 : 1.1, 1.4);
-        }
+        // dashed green through the junction box only; stops short of the crosswalks
+        for (let t = -hwo + 0.8; t <= hwo - 0.8; t += 2.2) quad(sg.x + dx * t + nx * lat, sg.z + dz * t + nz * lat, dx, dz, 1.1, 1.4);
       }
     }
     const gm = new THREE.MeshStandardMaterial({ color: 0x3f8f52, roughness: 0.75, metalness: 0 });

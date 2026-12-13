@@ -11,11 +11,21 @@
 //  * play loop: huddle -> line up -> set -> snap -> pass (drop, routes, throw arc, catch) / run (handoff, hole) / punt
 //    -> pursuit -> tackle (fall) -> whistle -> spot, downs, chains. Purdue drives to touchdowns (crowd eruption, band +
 //    cheer burst, then a band show on the field that forms a Block P), Indiana goes three-and-out and punts.
-//  * optional subtle WebAudio (crowd bed, whistle, drum cadence, TD roar), distance attenuated, into ctx.audio.sfx.
+//  * crowd variety: build, skin, hair, caps / knit beanies, jackets, a gold student block, face paint, painted chests
+//    spelling P-U-R-D-U-E-! in the student front rows, and props in hand (gameday_props.js): pompoms, hand flags, big
+//    P flags, signs, phones (flashlights at night). The student section bounces on the band's beat; everyone jumps on
+//    touchdowns and big third-down stops, and the stands shake under you (small camera rumble) when you're in them.
+//  * after Purdue touchdowns: flag runners sprint the end zone with big flags, gold smoke cannons + spark gerbs,
+//    confetti over the student section, the Boilermaker Special (parked on the north apron) whistles and steams.
+//  * sound (gameday_audio.js): a full layered stadium mix — crowd beds, chants, claps, stomps, boos, PA, drumline,
+//    an original fight-song arrangement — distance and occlusion aware, into ctx.audio.sfx.
 // Built lazily when the player/camera comes within ~600 m; CPU simulation only within ~350 m.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rossAdeFrame, rossAdeLayout } from './rossAde.js';
+import { createBoilermakerSpecial } from './boilermakerSpecial.js';
+import { createStadiumAudio } from './gameday_audio.js';
+import { propAtlas, propGeometries, createPropMaterial, createFieldFlags, createPyro } from './gameday_props.js';
 
 const YD = 0.9144, GOAL = 45.72, SIDE = 24.38, HASH = 6.1, FY = 0.05;
 const BUILD_R = 600, HIDE_R = 660, SIM_R = 350;
@@ -32,12 +42,16 @@ const ease = (u, v, dt, up, dn) => { u.value += (v - u.value) * Math.min(1, dt *
 
 // =====================================================================================================  GLSL
 const FAN_GLSL = /* glsl */`
-attribute float aPart; attribute float aSlot; attribute vec4 iFan;
+attribute float aPart; attribute float aSlot; attribute vec4 iFan; attribute vec4 iFan2;
 uniform float uTime; uniform float uHome; uniform float uAway; uniform float uJump; uniform float uWaveOn; uniform float uWavePos;
+uniform float uBounce; uniform float uBeatPh; uniform float uPhones; uniform float uNightF;
+float fanPhone = 0.0;
 vec3 fRX(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c + v.z * s, -v.y * s + v.z * c); }
 vec3 fRZ(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z); }
+// iFan = (seed, team 0 home / 1 away / 2 student, wave position, cap); iFan2 = (prop, paint, prop variant | letter, stand bias)
 void fanPose(inout vec3 p, inout vec3 n) {
-  float sd = iFan.x, team = iFan.y, w = iFan.z;
+  float sd = iFan.x, team = iFan.y, w = iFan.z, cap = iFan.w;
+  float prop = iFan2.x, standy = iFan2.w;
   float r1 = fract(sd * 17.31 + 0.13), r2 = fract(sd * 53.71 + 0.37), r3 = fract(sd * 91.13 + 0.71), r4 = fract(sd * 7.77 + 0.53);
   float away = step(0.5, team) * step(team, 1.5), stu = step(1.5, team);
   float t = uTime;
@@ -46,7 +60,9 @@ void fanPose(inout vec3 p, inout vec3 n) {
   float dw = abs(w - uWavePos); dw = min(dw, 1.0 - dw);
   float wave = uWaveOn * exp(-dw * dw * 2600.0) * step(0.08, r3);
   float stand = max(stu, smoothstep(0.18 + r1 * 0.4, 0.28 + r1 * 0.4, ex));
+  stand = max(stand, step(0.8, standy) * smoothstep(0.1, 0.3, ex));   // some fans stand all game
   stand = max(stand, smoothstep(0.2, 0.7, wave));
+  if (prop > 2.5 && prop < 3.5) stand = 1.0;
   float clap = smoothstep(0.28 + r2 * 0.22, 0.36 + r2 * 0.22, ex) * (1.0 - smoothstep(0.62 + r3 * 0.2, 0.7 + r3 * 0.2, ex));
   float up = max(smoothstep(0.62 + r3 * 0.2, 0.7 + r3 * 0.2, ex), smoothstep(0.3, 0.8, wave));
   float cl = sin(t * (11.0 + r4 * 4.0) + r1 * 6.283);
@@ -57,48 +73,113 @@ void fanPose(inout vec3 p, inout vec3 n) {
   float upA = 2.8 + 0.2 * pump;
   flL = mix(flL, upA, up); flR = mix(flR, mix(upA, 2.5 + 0.45 * pump, step(0.55, r4)), up);
   float ab = mix(abC, 0.32 + 0.1 * pump, up);
+  float abL = ab, abR = ab;
   float gest = step(0.94, fract(r2 * 13.0 + floor(t * 0.15 + r1 * 7.0) * 0.618)) * (1.0 - up);
   flR = mix(flR, 2.6 + 0.3 * sin(t * 9.0 + r1 * 5.0), gest);
+  // ---- whatever is in their hands
+  if (prop > 0.5) {
+    if (prop < 1.5) {          // pompoms: always going in the student section, overhead on big moments
+      float act = max(0.55 * stu + 0.25, smoothstep(0.3, 0.55, ex));
+      float sh = sin(t * 17.0 + r1 * 6.283), hi = smoothstep(0.45, 0.7, ex + 0.25 * sin(t * 0.9 + r2 * 6.283));
+      flL = mix(flL, mix(1.0 + 0.3 * sh, 2.75 + 0.18 * sh, hi), act); flR = mix(flR, mix(1.0 - 0.3 * sh, 2.75 - 0.18 * sh, hi), act);
+      abL = mix(abL, 0.3 + 0.18 * sh, act); abR = mix(abR, 0.3 - 0.18 * sh, act);
+    } else if (prop < 2.5) {   // hand flag waved overhead
+      float act = max(0.4, smoothstep(0.25, 0.6, ex));
+      float sw = sin(t * (3.2 + r2) + r1 * 6.283);
+      flR = mix(flR, 2.65 + 0.12 * sw, act); abR = mix(abR, 0.1 + 0.5 * sw, act);
+    } else if (prop < 3.5) {   // big flag on a pole: slow, wide arcs
+      float sw = sin(t * (1.3 + 0.3 * r2) + r1 * 6.283);
+      flL = 2.5; flR = 2.75; abR = 0.05 + 0.6 * sw; abL = -abR;
+    } else if (prop < 4.5) {   // sign: held up on big moments, and now and then
+      float act = max(smoothstep(0.35, 0.55, ex), step(0.62, fract(t * 0.04 + r1)));
+      flL = mix(flL, 2.8, act); flR = mix(flR, 2.8, act); abL = mix(abL, 0.0, act); abR = mix(abR, 0.0, act);
+    } else {                   // phone: filming big plays; flashlights swaying at night
+      fanPhone = max(step(r2, uPhones), step(0.72, ex) * step(0.45, r3));
+      float sway = sin(t * 1.4 + r1 * 6.283);
+      flR = mix(flR, 2.45, fanPhone); abR = mix(abR, -0.05 + 0.35 * sway * uNightF, fanPhone);
+    }
+  }
   float sit = 1.0 - stand;
-  float jump = uJump * step(0.3, r2) * max(0.0, sin(t * (8.0 + r3 * 2.0) + r1 * 6.283)) * 0.24 * stand
-             + stu * 0.06 * max(0.0, sin(t * 6.5 + r1 * 6.283)) * (0.3 + ex);
+  // student section bounces together on the band's beat; everyone jumps on big plays (students in sync)
+  float jph = mix(t * (8.0 + r3 * 2.0) + r1 * 6.283, uBeatPh * 0.5 + r1 * 0.35, stu);
+  float jump = uJump * step(0.3 - 0.3 * stu, r2) * max(0.0, sin(jph)) * 0.26 * stand
+             + stu * (0.04 + 0.11 * uBounce) * max(0.0, sin(uBeatPh + r1 * 0.4)) * (0.3 + ex);
   vec3 q = p, m = n;
   if (aPart < 1.5) { vec3 hip = vec3(0.0, 0.88, 0.0); float th = sit * 1.5708; q = fRX(q - hip, th) + hip; m = fRX(m, th); }
   else if (aPart > 3.5) {
     bool L = aPart < 4.5;
     vec3 sh = vec3(L ? 0.265 : -0.265, 1.40, 0.0);
-    float f_ = L ? flL : flR, a_ = L ? ab : -ab;
+    float f_ = L ? flL : flR, a_ = L ? abL : -abR;
     q = fRX(fRZ(q - sh, a_), f_) + sh; m = fRX(fRZ(m, a_), f_);
-  }
+  } else if (aPart > 2.5 && cap > 4.5 && q.y > 1.6) { q.y += 0.055; q.xz *= 1.07; }   // knit beanie crown
   if (aPart > 1.5) { vec3 piv = vec3(0.0, 0.88, 0.0); float lean = 0.1 * stand * clap + 0.05 * sit; q = fRX(q - piv, -lean) + piv; m = fRX(m, -lean); }
   q += vec3(0.0, -0.46 * sit + jump, -0.38 * sit);
   p = q; n = m;
 }
 `;
+const FAN_VARY = /* glsl */`
+varying vec3 vFanP; varying vec4 vFanK; varying vec3 vSkin; varying vec3 vHair; varying float vLong;
+`;
 const FAN_COLOR = /* glsl */`
   {
     float sd = iFan.x;
     float r1 = fract(sd * 17.31 + 0.13), r2 = fract(sd * 53.71 + 0.37), r3 = fract(sd * 91.13 + 0.71), r4 = fract(sd * 7.77 + 0.53);
-    float k1 = fract(sd * 3.91 + 0.21);
-    vec3 skin = k1 < 0.22 ? vec3(0.78, 0.52, 0.4) : k1 < 0.44 ? vec3(0.64, 0.4, 0.28) : k1 < 0.62 ? vec3(0.46, 0.28, 0.18) : k1 < 0.8 ? vec3(0.26, 0.15, 0.09) : k1 < 0.9 ? vec3(0.13, 0.07, 0.045) : vec3(0.85, 0.6, 0.47);
-    vec3 pants = r3 < 0.45 ? vec3(0.07, 0.11, 0.2) : r3 < 0.72 ? vec3(0.015) : r3 < 0.86 ? vec3(0.4, 0.33, 0.21) : vec3(0.14);
-    float h = fract(sd * 5.31 + 0.4);
-    vec3 hair = h < 0.4 ? vec3(0.01, 0.008, 0.006) : h < 0.72 ? vec3(0.05, 0.025, 0.012) : h < 0.9 ? vec3(0.2, 0.1, 0.04) : vec3(0.5, 0.36, 0.16);
+    float k1 = fract(sd * 3.91 + 0.21), h = fract(sd * 5.31 + 0.4), pj = fract(sd * 2.71 + 0.9);
+    vec3 skin = k1 < 0.14 ? vec3(0.8, 0.55, 0.43) : k1 < 0.3 ? vec3(0.7, 0.46, 0.33) : k1 < 0.44 ? vec3(0.6, 0.38, 0.26) : k1 < 0.56 ? vec3(0.5, 0.31, 0.2)
+              : k1 < 0.68 ? vec3(0.38, 0.22, 0.13) : k1 < 0.8 ? vec3(0.26, 0.15, 0.09) : k1 < 0.88 ? vec3(0.14, 0.075, 0.045) : vec3(0.86, 0.62, 0.5);
+    vec3 pants = pj < 0.42 ? vec3(0.07, 0.11, 0.2) : pj < 0.52 ? vec3(0.16, 0.24, 0.38) : pj < 0.74 ? vec3(0.015) : pj < 0.86 ? vec3(0.4, 0.33, 0.21) : vec3(0.14);
+    vec3 hair = h < 0.32 ? vec3(0.01, 0.008, 0.006) : h < 0.6 ? vec3(0.05, 0.025, 0.012) : h < 0.76 ? vec3(0.17, 0.09, 0.035)
+              : h < 0.86 ? vec3(0.52, 0.38, 0.17) : h < 0.92 ? vec3(0.36, 0.1, 0.03) : vec3(0.42, 0.4, 0.38);
     float cap = iFan.w;
-    vec3 capC = cap < 1.5 ? vec3(0.6, 0.45, 0.2) : cap < 2.5 ? vec3(0.012) : cap < 3.5 ? vec3(0.8) : vec3(0.32, 0.0, 0.0);
+    vec3 capC = cap < 1.5 ? vec3(0.6, 0.45, 0.2) : cap < 2.5 ? vec3(0.012) : cap < 3.5 ? vec3(0.8) : cap < 4.5 ? vec3(0.32, 0.0, 0.0)
+              : cap < 5.5 ? vec3(0.7, 0.5, 0.12) : cap < 6.5 ? vec3(0.02) : vec3(0.25);
     if (cap > 0.5) hair = capC;
     #ifdef USE_INSTANCING_COLOR
       vec3 shirt = instanceColor;
     #else
       vec3 shirt = vec3(0.3);
     #endif
+    float paint = iFan2.y;
     float sl = aSlot; vec3 c_;
     if (sl < 0.5) c_ = pants;
     else if (sl < 1.5) c_ = shirt;
     else if (sl < 2.5) c_ = skin;
     else if (sl < 3.5) c_ = hair;
-    else c_ = r4 < 0.72 ? shirt : skin;   // sleeves (it is football season) or bare arms
+    else c_ = (paint > 2.5 || r4 > 0.8) ? skin : shirt;   // sleeves (it is football season) or bare arms
     vColor = c_;
+    vFanP = position; vFanK = vec4(aSlot, paint, iFan2.z, step(0.5, iFan.y) * step(iFan.y, 1.5)); vSkin = skin; vHair = hair;
+    vLong = (cap < 0.5 && r2 < 0.38) ? 1.0 : 0.0;
+  }
+`;
+// per-fragment head / face paint / painted chests (3x5 bitmap letters spell P-U-R-D-U-E-! across the front row)
+const FAN_FRAG = /* glsl */`
+  {
+    float sl = vFanK.x, paint = vFanK.y, letter = vFanK.z, aw = vFanK.w;
+    vec3 P = vFanP;
+    vec3 pc1 = aw > 0.5 ? vec3(0.42, 0.01, 0.015) : vec3(0.8, 0.55, 0.1), pc2 = aw > 0.5 ? vec3(0.85) : vec3(0.01);
+    if (sl > 1.5 && sl < 3.5) {
+      bool hairy = P.y > 1.625 || (P.z < -0.105 && P.y > (vLong > 0.5 ? 1.445 : 1.56)) || (abs(P.x) > 0.095 && P.y > (vLong > 0.5 ? 1.5 : 1.585));
+      vec3 c = hairy ? vHair : vSkin;
+      if (!hairy && P.z > 0.105) {
+        if (paint > 0.5 && paint < 1.5) { float ax = abs(P.x); if (ax > 0.028 && ax < 0.088 && P.y > 1.5 && P.y < 1.566) c = P.y > 1.533 ? pc1 : pc2; }
+        else if (paint > 1.5 && paint < 2.5) { if (P.y > 1.47) c = P.x > 0.0 ? pc1 : pc2; }
+        else if (paint > 2.5) c = (P.y > 1.555 && P.y < 1.6) ? pc2 : pc1;
+        if (abs(abs(P.x) - 0.045) < 0.013 && abs(P.y - 1.578) < 0.01) c = vec3(0.02);   // eyes
+      }
+      diffuseColor.rgb = c;
+    } else if (paint > 2.5 && sl > 0.5 && sl < 1.5) {
+      vec3 c = pc1;
+      if (P.z > 0.115) {
+        vec2 g = vec2((P.x + 0.135) / 0.27 * 3.0, (1.37 - P.y) / 0.38 * 5.0);
+        if (g.x >= 0.0 && g.x < 3.0 && g.y >= 0.0 && g.y < 5.0) {
+          int li = int(letter + 0.5);
+          int code = li == 0 ? 5103 : li == 1 ? 31597 : li == 2 ? 23275 : li == 3 ? 15211 : li == 4 ? 31597 : li == 5 ? 29391 : 8338;
+          int b = int(g.y) * 3 + int(g.x);
+          if (((code >> b) & 1) == 1) c = pc2;
+        }
+      }
+      diffuseColor.rgb = c;
+    }
   }
 `;
 
@@ -219,6 +300,13 @@ void personPose(inout vec3 p, inout vec3 n) {
     aL = 1.1; aR = 1.1; shL = 0.4; shR = 0.4; lean = -0.25 * smoothstep(0.4, 0.7, u);
   } else if (M == 16) { thL = 1.5708; thR = 1.5708; knL = 1.5708; knR = 1.5708; shL = 0.45; shR = 0.45; elL = 0.9; elR = 0.9; hy = 0.4 * sin(t * 0.3); } // sit
   else if (M == 17) { shR = 1.57; elR = 0.0; aR = 0.0; }   // point / spot
+  else if (M == 18) {                             // flag runner: running legs, both hands up on the pole
+    float f = ph * 6.2831853, a = amp;
+    thL = mix(0.25, 0.9, a) * sin(f); thR = -thL;
+    knL = 0.08 + mix(0.3, 1.5, a) * max(0.0, cos(f)); knR = 0.08 + mix(0.3, 1.5, a) * max(0.0, -cos(f));
+    dy = mix(0.0, 0.04, a) * abs(sin(f)); lean = mix(0.0, 0.18, a);
+    shR = 2.45; aR = 0.12; elR = 0.35; shL = 1.75; aL = -0.32; elL = 0.85;
+  }
   float hL = (0.43 * cos(thL) + 0.47 * cos(thL - knL)) * cos(lgL);
   float hR = (0.43 * cos(thR) + 0.47 * cos(thR - knR)) * cos(lgR);
   if (air < 0.5) dy += max(hL, hR) - 0.9;          // keep the standing foot on the ground
@@ -465,77 +553,6 @@ function letterP(n) {
   return out;
 }
 
-// =====================================================================================================  audio
-function makeAudio(ctx) {
-  let A = null, lastBeat = -1;
-  const ensure = () => {
-    const au = ctx.audio; if (!au || !au.ac || !au.sfx || au.ac.state !== 'running') return null;
-    if (A) return A;
-    const ac = au.ac;
-    const len = ac.sampleRate * 3, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.16; }
-    const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
-    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 650; bp.Q.value = 0.55;
-    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
-    const g = ac.createGain(); g.gain.value = 0;
-    src.connect(bp); bp.connect(lp); lp.connect(g); g.connect(au.sfx); src.start();
-    const bus = ac.createGain(); bus.gain.value = 1; bus.connect(au.sfx);
-    A = { ac, buf, bp, lp, g, bus };
-    return A;
-  };
-  const att = (dist) => { const k = clamp(1 - (dist - 80) / 480, 0, 1); return k * k; };
-  return {
-    update(dist, ex, jump, active) {
-      const a = ensure(); if (!a) return;
-      const k = active ? att(dist) : 0, now = a.ac.currentTime;
-      a.g.gain.setTargetAtTime((0.03 + 0.1 * ex + 0.05 * jump) * k, now, 0.4);
-      a.bp.frequency.setTargetAtTime(450 + 650 * ex, now, 0.5);
-      a.lp.frequency.setTargetAtTime(500 + 2200 * k, now, 0.5);
-    },
-    whistle(dist) {
-      const a = ensure(); if (!a) return; const k = att(dist); if (k < 0.02) return;
-      const t0 = a.ac.currentTime + 0.02;
-      const o = a.ac.createOscillator(), fm = a.ac.createOscillator(), fg = a.ac.createGain(), g = a.ac.createGain();
-      o.frequency.value = 2900; fm.frequency.value = 32; fg.gain.value = 180; fm.connect(fg); fg.connect(o.frequency);
-      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.035 * k, t0 + 0.02); g.gain.setValueAtTime(0.035 * k, t0 + 0.22); g.gain.linearRampToValueAtTime(0, t0 + 0.26);
-      g.gain.linearRampToValueAtTime(0.035 * k, t0 + 0.34); g.gain.setValueAtTime(0.035 * k, t0 + 0.6); g.gain.linearRampToValueAtTime(0, t0 + 0.66);
-      o.connect(g); g.connect(a.bus); o.start(t0); fm.start(t0); o.stop(t0 + 0.7); fm.stop(t0 + 0.7);
-    },
-    roar(dist, amt) {
-      const a = ensure(); if (!a) return; const k = att(dist) * amt; if (k < 0.02) return;
-      const t0 = a.ac.currentTime + 0.02;
-      const s = a.ac.createBufferSource(); s.buffer = a.buf; s.loop = true;
-      const f = a.ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.5; f.frequency.setValueAtTime(500, t0); f.frequency.linearRampToValueAtTime(1300, t0 + 1.2); f.frequency.linearRampToValueAtTime(800, t0 + 6);
-      const g = a.ac.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.13 * k, t0 + 0.6); g.gain.setTargetAtTime(0, t0 + 3.5, 1.4);
-      s.connect(f); f.connect(g); g.connect(a.bus); s.start(t0, Math.random() * 2); s.stop(t0 + 9);
-    },
-    // band cadence: bass drum on 1 & 3, snare on 2 & 4, a brass chord at the top of every bar
-    band(dist, beat, playing) {
-      const a = ensure(); if (!a) return;
-      const bi = Math.floor(beat); if (bi === lastBeat) return; lastBeat = bi;
-      const k = att(dist); if (!playing || k < 0.03) return;
-      const ac = a.ac, t0 = ac.currentTime + 0.03;
-      if (bi % 2 === 0) {
-        const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(90, t0); o.frequency.exponentialRampToValueAtTime(42, t0 + 0.16);
-        g.gain.setValueAtTime(0.09 * k, t0); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.22); o.connect(g); g.connect(a.bus); o.start(t0); o.stop(t0 + 0.25);
-      } else {
-        const s = ac.createBufferSource(); s.buffer = a.buf; const f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1700;
-        const g = ac.createGain(); g.gain.setValueAtTime(0.08 * k, t0); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.12);
-        s.connect(f); f.connect(g); g.connect(a.bus); s.start(t0, Math.random() * 2); s.stop(t0 + 0.14);
-      }
-      if (bi % 4 === 0) {
-        const notes = (bi / 4) % 2 === 0 ? [233.1, 293.7, 349.2] : [261.6, 311.1, 392.0];
-        const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400; const g = ac.createGain();
-        g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.012 * k, t0 + 0.04); g.gain.setTargetAtTime(0, t0 + 0.25, 0.12);
-        f.connect(g); g.connect(a.bus);
-        for (const fr of notes) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; o.connect(f); o.start(t0); o.stop(t0 + 0.8); }
-      }
-    },
-    mute() { if (A) A.g.gain.setTargetAtTime(0, A.ac.currentTime, 0.3); },
-  };
-}
-
 // =====================================================================================================  build
 export function build(ctx, lm) {
   void lm; // gameday has no anchor of its own: it lives in the Ross-Ade field frame
@@ -568,44 +585,57 @@ function createScene(ctx, group, LAY) {
   const U = {
     uTime: ctx.uniforms.uTime, uNightF: ctx.uniforms.uNight,
     uHome: { value: 0.3 }, uAway: { value: 0.15 }, uJump: { value: 0 }, uWaveOn: { value: 0 }, uWavePos: { value: 0 },
+    uBounce: { value: 0 }, uBeatPh: { value: 0 }, uPhones: { value: 0 },
   };
   const nightFrag = (k) => `#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * uNightF * ${k};`;
 
   // ------------------------------------------------------------------------------------------- fans
   const fanMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
-  fanMat.customProgramCacheKey = () => 'gameday-fans-v1';
+  fanMat.customProgramCacheKey = () => 'gameday-fans-v2';
   fanMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + FAN_GLSL)
+      .replace('#include <common>', '#include <common>\n' + FAN_GLSL + FAN_VARY)
       .replace('#include <color_vertex>', FAN_COLOR)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vec3 fP_ = position; fanPose(fP_, objectNormal);')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed = fP_;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNightF;')
+      .replace('#include <common>', '#include <common>\nuniform float uNightF;' + FAN_VARY)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FAN_FRAG)
       .replace('#include <emissivemap_fragment>', nightFrag('0.42'));
   };
   const fanGeo = fanGeometry();
   let fans = null, fansDetail = null;
+  const atlas = propAtlas(), propGeo = propGeometries(), propMat = createPropMaterial(U, FAN_GLSL, atlas);
   const buildFans = (detail) => {
-    if (fans) { for (const m of fans.meshes) { group.remove(m); m.geometry.deleteAttribute('iFan'); m.dispose(); } }
+    if (fans) {
+      for (const m of fans.meshes) { group.remove(m); m.geometry.deleteAttribute('iFan'); m.geometry.deleteAttribute('iFan2'); m.dispose(); }
+      for (const m of fans.props) { group.remove(m); m.dispose(); }
+    }
     fansDetail = detail;
     const fill = detail === 'high' ? 0.94 : detail === 'med' ? 0.62 : 0.34;
     const r = rng(4242);
     const { bowl, rows, Lstr, Lcur, Ltot, WI, inAisle, srows, sx, zl, zr, zcuts } = LAY;
     const WT = Ltot + 62;
     const lists = [[], [], [], []];
+    const NF = 9; // x, y, z, yaw, seed, team, wave pos, painted-chest letter (-1 none), unused
+    let lowerRow = 0;
     for (const R of rows) {
       if (!R.seat) continue;
-      const dS = R.d0 + 0.12;
+      const dS = R.d0 + 0.12, front = R.lower && lowerRow++ < 4;
+      let run = -1; // painted chests in the front rows of the student section spell P-U-R-D-U-E-!
       for (let sig = 0.35; sig < Ltot - 0.3;) {
         const curve = sig > Lstr && sig < Lstr + Lcur;
         const rr = r();
-        if (!inAisle(sig) && rr < fill) {
+        if (inAisle(sig)) run = -1;
+        else if (curve && front && run < 0 && r() < 0.035) run = 0;
+        if (!inAisle(sig) && (rr < fill || run >= 0)) {
           const b = bowl(sig, dS);
           // visitors: the south half of the east stand (as in game-day photos), mostly red with some home fans mixed in
           const east = sig >= Lstr + Lcur, away = east && b[0] < -6 && b[0] > -60 && r() < 0.78;
-          lists[sig < Lstr ? 0 : curve ? 1 : 2].push(b[0], R.y, b[1], Math.atan2(-b[2], -b[3]), r(), away ? 1 : curve && R.lower ? 2 : 0, sig / WT);
+          const stu = curve && R.lower;
+          lists[sig < Lstr ? 0 : curve ? 1 : 2].push(b[0], R.y, b[1], Math.atan2(-b[2], -b[3]), r(), away ? 1 : stu ? 2 : 0, sig / WT, stu && run >= 0 ? run : -1, 0);
+          if (run >= 0 && ++run > 6) run = -1;
         }
         sig += curve ? 0.5 * WI / (WI + dS) : 0.5;
       }
@@ -615,38 +645,59 @@ function createScene(ctx, group, LAY) {
       for (let z = z0; z < z1; z += 0.5) {
         let aisle = false; for (const c of zcuts) if (Math.abs(z - c) < 0.65) aisle = true;
         if (aisle || r() >= fill) continue;
-        lists[3].push(x, R.y, z, Math.PI / 2, r(), 0, (Ltot + (31 - z)) / WT);
+        lists[3].push(x, R.y, z, Math.PI / 2, r(), 0, (Ltot + (31 - z)) / WT, -1, 0);
       }
     }
     const pal = (arr) => arr.map(([h, w]) => [new THREE.Color(h), w]);
-    // game-day photos: mostly black and white, old gold, some greys/denim; bright gold is an accent, not the base
-    const HOME = pal([['#121212', 0.31], ['#ececea', 0.2], ['#c9b37e', 0.15], ['#d2a52a', 0.06], ['#7d8083', 0.08], ['#3a3a3c', 0.07], ['#a8926a', 0.04], ['#2c3a55', 0.04], ['#5d7896', 0.03], ['#b5302a', 0.02]]);
-    const STU = pal([['#111111', 0.4], ['#d9a91c', 0.2], ['#c9b37e', 0.16], ['#efefed', 0.2], ['#5b5d60', 0.04]]);
+    // game-day photos: black and white, old gold, greys, jackets (it's football season); bright gold is an accent.
+    // The student section is a gold block (the free gold student shirts) with black mixed through it.
+    const HOME = pal([['#121212', 0.28], ['#ececea', 0.12], ['#c9b37e', 0.15], ['#d2a52a', 0.1], ['#7d8083', 0.07], ['#3a3a3c', 0.08], ['#8a6a3e', 0.03],
+      ['#2c3a55', 0.05], ['#5d7896', 0.03], ['#b5302a', 0.02], ['#4d5232', 0.02], ['#a8926a', 0.05]]);
+    const STU = pal([['#d9a91c', 0.42], ['#cfb991', 0.18], ['#e6c04a', 0.08], ['#111111', 0.22], ['#efefed', 0.06], ['#5b5d60', 0.04]]);
     const AWAY = pal([['#b3191e', 0.5], ['#8e1015', 0.14], ['#efefed', 0.2], ['#1a1a1a', 0.08], ['#c9b37e', 0.08]]);
     const pick = (P, x) => { for (const [c, w] of P) { if (x < w) return c; x -= w; } return P[0][0]; };
-    const meshes = [], counts = [];
+    const season = ctx.uniforms.uSeason?.value ?? 0.75, cold = season < 0.15 || season > 0.86 || (ctx.uniforms.uNight?.value || 0) > 0.5;
+    const meshes = [], counts = [], plist = { 1: [], 2: [], 3: [], 4: [], 5: [] };
     for (const L of lists) {
-      const n = L.length / 7; if (!n) continue;
+      const n = L.length / NF; if (!n) continue;
       const order = new Uint32Array(n); for (let i = 0; i < n; i++) order[i] = i;
       for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
       const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), fanMat, n);
-      const M = mesh.instanceMatrix.array, col = new Float32Array(n * 3), fan = new Float32Array(n * 4);
+      const M = mesh.instanceMatrix.array, col = new Float32Array(n * 3), fan = new Float32Array(n * 4), fan2 = new Float32Array(n * 4);
       for (let k = 0; k < n; k++) {
-        const o = order[k] * 7, x = L[o], y = L[o + 1], z = L[o + 2], yaw = L[o + 3], sd = L[o + 4], team = L[o + 5], w = L[o + 6];
-        const kid = r() < 0.05, sc = kid ? 0.74 : 0.9 + r() * 0.16, c = Math.cos(yaw) * sc, s = Math.sin(yaw) * sc, m = k * 16;
-        M[m] = c; M[m + 1] = 0; M[m + 2] = -s; M[m + 3] = 0; M[m + 4] = 0; M[m + 5] = sc; M[m + 6] = 0; M[m + 7] = 0;
-        M[m + 8] = s; M[m + 9] = 0; M[m + 10] = c; M[m + 11] = 0; M[m + 12] = x; M[m + 13] = y; M[m + 14] = z; M[m + 15] = 1;
+        const o = order[k] * NF, x = L[o], y = L[o + 1], z = L[o + 2], yaw = L[o + 3], sd = L[o + 4], team = L[o + 5], w = L[o + 6], letter = L[o + 7];
+        // body: height and build vary (some kids), wider people are a bit deeper too
+        const kid = r() < 0.05, sc = kid ? 0.74 : 0.9 + r() * 0.16, wx = kid ? 0.95 : 0.88 + 0.36 * r() ** 2, hy = 0.95 + r() * 0.1;
+        const c = Math.cos(yaw) * sc, s = Math.sin(yaw) * sc, dz = 0.92 + (wx - 0.88) * 0.6, m = k * 16;
+        M[m] = c * wx; M[m + 1] = 0; M[m + 2] = -s * wx; M[m + 3] = 0; M[m + 4] = 0; M[m + 5] = sc * hy; M[m + 6] = 0; M[m + 7] = 0;
+        M[m + 8] = s * dz; M[m + 9] = 0; M[m + 10] = c * dz; M[m + 11] = 0; M[m + 12] = x; M[m + 13] = y; M[m + 14] = z; M[m + 15] = 1;
         const cc = pick(team === 1 ? AWAY : team === 2 ? STU : HOME, r());
         col[k * 3] = cc.r; col[k * 3 + 1] = cc.g; col[k * 3 + 2] = cc.b;
         const cr = r();
         fan[k * 4] = sd; fan[k * 4 + 1] = team; fan[k * 4 + 2] = w;
-        fan[k * 4 + 3] = cr < 0.62 ? 0 : team === 1 ? (cr < 0.85 ? 4 : 3) : cr < 0.78 ? 1 : cr < 0.93 ? 2 : 3;
+        fan[k * 4 + 3] = team === 1 ? (cr < 0.6 ? 0 : cr < 0.8 ? 4 : cr < 0.9 ? 3 : 6)
+          : cold ? (cr < 0.5 ? 0 : cr < 0.66 ? 5 : cr < 0.78 ? 6 : cr < 0.83 ? 7 : cr < 0.92 ? 1 : cr < 0.97 ? 2 : 3)
+            : (cr < 0.62 ? 0 : cr < 0.78 ? 1 : cr < 0.9 ? 2 : cr < 0.95 ? 3 : 6);
+        // what they carry / paint
+        let prop = 0, paint = 0, style = 0;
+        const q = r(), q2 = r(), q3 = r();
+        if (letter >= 0) { paint = 3; style = letter; fan[k * 4 + 3] = 0; }
+        else {
+          if (team === 2) prop = q < 0.16 ? 1 : q < 0.22 ? 2 : q < 0.229 ? 3 : q < 0.26 ? 4 : q < 0.33 ? 5 : 0;
+          else if (team === 1) prop = q < 0.025 ? 2 : q < 0.04 ? 4 : q < 0.1 ? 5 : 0;
+          else prop = q < 0.03 ? 1 : q < 0.055 ? 2 : q < 0.07 ? 4 : q < 0.13 ? 5 : 0;
+          style = prop === 2 ? (team === 1 ? 2 : q2 < 0.6 ? 0 : 1) : prop === 3 ? (q2 < 0.6 ? 0 : 1) : prop === 4 ? (team === 1 ? 6 : Math.floor(q2 * 6)) : 0;
+          if (q3 < (team === 2 ? 0.3 : team === 1 ? 0.05 : 0.06)) paint = 1 + Math.floor(r() * 2);
+        }
+        fan2[k * 4] = prop; fan2[k * 4 + 1] = paint; fan2[k * 4 + 2] = style; fan2[k * 4 + 3] = r();
+        if (prop) { const P = plist[prop]; P.push(k, meshes.length); }
       }
       mesh.instanceColor = new THREE.InstancedBufferAttribute(col, 3);
       // per-chunk geometry sharing the fan's vertex buffers, plus its own per-instance iFan data
       const g = new THREE.BufferGeometry();
       g.index = fanGeo.index; for (const k in fanGeo.attributes) g.setAttribute(k, fanGeo.attributes[k]);
       g.setAttribute('iFan', new THREE.InstancedBufferAttribute(fan, 4));
+      g.setAttribute('iFan2', new THREE.InstancedBufferAttribute(fan2, 4));
       g.boundingSphere = fanGeo.boundingSphere;
       mesh.geometry = g;
       mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 2.5;
@@ -654,7 +705,31 @@ function createScene(ctx, group, LAY) {
       mesh.name = 'gamedayFans'; mesh.userData.total = n;
       group.add(mesh); meshes.push(mesh); counts.push(n);
     }
-    fans = { meshes, total: counts.reduce((a, b) => a + b, 0) };
+    // props: one instanced mesh per kind over the whole bowl, copying the holder's matrix and fan data
+    const props = [];
+    for (const kind of [1, 2, 3, 4, 5]) {
+      const P = plist[kind], n = P.length / 2; if (!n) continue;
+      const ord = new Uint32Array(n); for (let i = 0; i < n; i++) ord[i] = i;
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = ord[i]; ord[i] = ord[j]; ord[j] = t; }
+      const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), propMat, n);
+      const M = mesh.instanceMatrix.array, f1 = new Float32Array(n * 4), f2 = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        const k = P[ord[i] * 2], src = meshes[P[ord[i] * 2 + 1]], g = src.geometry;
+        M.set(src.instanceMatrix.array.subarray(k * 16, k * 16 + 16), i * 16);
+        f1.set(g.attributes.iFan.array.subarray(k * 4, k * 4 + 4), i * 4);
+        f2.set(g.attributes.iFan2.array.subarray(k * 4, k * 4 + 4), i * 4);
+      }
+      const g = new THREE.BufferGeometry(), pg = propGeo[kind];
+      for (const a in pg.attributes) g.setAttribute(a, pg.attributes[a]);
+      g.setAttribute('iFan', new THREE.InstancedBufferAttribute(f1, 4));
+      g.setAttribute('iFan2', new THREE.InstancedBufferAttribute(f2, 4));
+      g.boundingSphere = pg.boundingSphere;
+      mesh.geometry = g; mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 4;
+      mesh.castShadow = false; mesh.receiveShadow = false; mesh.matrixAutoUpdate = false; mesh.updateMatrix();
+      mesh.name = 'gamedayProps'; mesh.userData.total = n; mesh.userData.kind = kind;
+      group.add(mesh); props.push(mesh);
+    }
+    fans = { meshes, props, total: counts.reduce((a, b) => a + b, 0), propTotal: props.reduce((a, m) => a + m.userData.total, 0) };
   };
   buildFans(ctx.quality?.detail || 'high');
 
@@ -764,6 +839,12 @@ function createScene(ctx, group, LAY) {
     const side = k < 4 ? -1 : 1; p.bf = (1.5 - (k % 4)) * 2.6; p.bl = side * (FILES / 2 * SP + 1.8); SILKS.push(p);
   }
   const BANDALL = [...BAND, DM, GG, ...SILKS];
+  // flag runners (spirit squad): big flags across the end zone after Purdue touchdowns
+  const RUNNERS = [];
+  for (let k = 0; k < 5; k++) {
+    const p = person(5, { jersey: k % 2 ? C('#cfb991') : C('#141414'), pants: C('#141414'), hat: C('#cfb991'), mask: mask(BIT.hair), x: 47.5 + k * 1.7, z: -28.4, yaw: 0, scale: 0.98 });
+    p.homeX = 47.5 + k * 1.7; p.homeZ = -28.4; p.cell = [4, 13, 14, 5, 15][k]; p.wpi = 0; p.state = 0; p.team = 0; RUNNERS.push(p);
+  }
   // Block P targets for the halftime-style show (assigned greedily to the nearest member)
   const PPTS = letterP(BAND.length);
 
@@ -814,13 +895,26 @@ function createScene(ctx, group, LAY) {
     const cm = new THREE.Mesh(mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g), false), gold); cm.castShadow = true; drum.add(cm);
   }
   group.add(drum);
+  // the Boilermaker Special, parked on the north apron in the corner (steams and whistles after Purdue scores)
+  const special = createBoilermakerSpecial({ detail: 'high' });
+  special.position.set(62, FY, 19.5); special.rotation.y = Math.PI; special.name = 'gamedaySpecial';
+  group.add(special);
+  const stackTop = special.userData.stackTop || new THREE.Vector3(3.65, 4, 0);
+  // big field flags carried by the runners, TD pyro / confetti / steam
+  const fieldFlags = createFieldFlags(U, atlas, RUNNERS.length);
+  group.add(fieldFlags.mesh);
+  const pyro = createPyro(U, { ezX: GOAL + 6.5, side: SIDE + 2.6, stuX: LAY.XC, stack: { x: 62 - stackTop.x, y: stackTop.y, z: 19.5 } });
+  group.add(pyro.points);
 
   // ------------------------------------------------------------------------------------------- simulation state
-  const audio = makeAudio(ctx);
+  const audio = createStadiumAudio(ctx);
+  const AS = { active: false, vis: 0, lp: 18000, wet: 0.3, stand: 0, inside: true, near: 0, home: 0, away: 0, jump: 0, third: 0, hush: false, bounce: 0,
+    beat: 0, band: 'none', bandX: 66, bandZ: 0, ballX: 0, ballZ: 0, crowdClap: 0, phase: 'huddle', purdueBall: true, panOf: null };
+  const sfx = (name, k = 1) => audio.event(name, AS, k);
   const G = {
     phase: 'huddle', t: 0, off: 0, dir: 1, los: -GOAL + 35 * YD, bz: 0, down: 1, firstX: -GOAL + 45 * YD, play: null,
     spot: 0, result: '', drivePlays: 0, tdTeam: -1, big: 0, bigTeam: 0, forceBig: false, beat: 0, showT: 0, waveT: 70, clock: 0,
-    score: [37, 3], gsec: 3 * 900 + 180, // 4th quarter 12:00, Purdue 37 - Indiana 3 (the next touchdown makes it 44-3)
+    score: [37, 3], gsec: 3 * 900 + 180, tdFx: 999, // 4th quarter 12:00, Purdue 37 - Indiana 3 (the next touchdown makes it 44-3)
   };
   const play = { type: 'pass', t: 0, gain: 0, carrier: null, refX: 0, refDir: 1, thrown: false, target: null, tThrow: 2.2, complete: true, sack: false,
     hole: 1.5, cx: 0, cz: 0, land: 0, retGain: 0, done: false, flightT: 0, outcomeShown: false, handed: false, side: 1 };
@@ -998,7 +1092,17 @@ function createScene(ctx, group, LAY) {
   const endPlay = (spotX, result) => {
     G.phase = 'dead'; G.t = 0; G.result = result; G.spot = clamp(spotX, -GOAL + 0.9, GOAL - 0.9);
     G.lastGain = result === 'inc' ? 0 : (G.spot - play.refX) * play.refDir;
-    audio.whistle(G.camD);
+    sfx('whistle');
+    // crowd reaction
+    const firstD = result !== 'inc' && (G.spot - G.firstX) * G.dir >= 0;
+    if (play.type === 'punt') sfx('cheer', 0.35);
+    else if (G.off === 0) {
+      if (result === 'inc') sfx('groan', 0.7);
+      else if (G.lastGain < -0.5) sfx('groan', 0.9);
+      else if (firstD) { sfx('firstdown'); audio.riff(); }
+    } else if (firstD) { sfx('groan', 0.5); sfx('boo', 0.7); sfx('awayCheer', 0.9); }
+    else if (G.down >= 3) { sfx('cheer', 0.95); bump(0, 0.9, 0.85); }           // third-down stop: the place shakes
+    else if (result === 'inc' || G.lastGain < 1) sfx('cheer', 0.4);
   };
   const tackle = (c, d) => {
     c.fallT = 1; d.fallT = 1; d.yaw = Math.atan2(c.x - d.x, c.z - d.z);
@@ -1013,7 +1117,8 @@ function createScene(ctx, group, LAY) {
   const touchdown = (c) => {
     G.tdTeam = c.team; G.phase = 'td'; G.t = 0; G.score[c.team] += 7;
     bump(c.team, 1, 1);
-    audio.whistle(G.camD); audio.roar(G.camD, c.team === 0 ? 1 : 0.35);
+    sfx('whistle'); sfx('td', c.team === 0 ? 1 : 0.3);
+    if (c.team === 0) G.tdFx = 0;
   };
 
   const live = (dt) => {
@@ -1049,6 +1154,7 @@ function createScene(ctx, group, LAY) {
           play.cx = lx + dir * miss; play.cz = lz; play.flightT = ft;
           throwBall(ballS.x, FY + 2.0, ballS.z, play.cx, FY + 1.35, play.cz, ft, Math.max(1.2, ft * ft * 9.8 / 8 * 0.7), ARR_PASS);
           play.thrown = true; play.tThrown = T;
+          if (G.off === 0 && air > 16) sfx('ooh', 0.8);
         }
       } else { QB.lock = T < play.tThrown + 0.45; if (QB.lock) QB.prm = clamp((T - (play.tThrow - 0.45)) / 0.9, 0, 1); else { QB.mode = 0; QB.prm = 0; } QB.tx = QB.x; QB.tz = QB.z; }
     } else if (play.type === 'run') {
@@ -1173,7 +1279,7 @@ function createScene(ctx, group, LAY) {
     ballS.state = 'spot'; ballS.holder = null;
     choosePlay(); setHuddle();
   };
-  const startBreak = () => { G.phase = 'break'; G.t = 0; G.showT = 0; ball.visible = false; for (let t = 0; t < 2; t++) TEAMS[t].forEach((p, k) => toSideline(p, k)); };
+  const startBreak = () => { sfx('pa'); G.phase = 'break'; G.t = 0; G.showT = 0; ball.visible = false; for (let t = 0; t < 2; t++) TEAMS[t].forEach((p, k) => toSideline(p, k)); };
   const endBreak = () => {
     ball.visible = true;
     G.off = 1; G.dir = -1; G.los = GOAL - 25 * YD; G.bz = 0; G.down = 1; G.firstX = G.los - 10 * YD; G.drivePlays = 0;
@@ -1321,7 +1427,7 @@ function createScene(ctx, group, LAY) {
       if (t < T1) { band.cx = C0X; band.hd = -Math.PI / 2; band.morph = 0; }
       else if (t < T2) { band.cx = C0X - (t - T1) * VB; band.hd = -Math.PI / 2; moving = true; march = 1; }
       else if (t < T3) { band.cx = C1X; band.morph = Math.min(1, (t - T2) / 7); }
-      else if (t < T4) { band.cx = C1X; band.morph = 1; if (t - T3 < dt * 1.5) bump(0, 0.78, 0.2); }
+      else if (t < T4) { band.cx = C1X; band.morph = 1; if (t - T3 < dt * 1.5) { bump(0, 0.78, 0.2); sfx('cheer', 0.7); } }
       else if (t < T5) { band.cx = C1X; band.morph = Math.max(0, 1 - (t - T4) / 7); band.hd = Math.PI / 2; }
       else if (t < T6) { band.cx = C1X + (t - T5) * VB; band.hd = Math.PI / 2; moving = true; march = 1; }
       else { band.cx = C0X; band.hd = -Math.PI / 2; band.morph = 0; }
@@ -1432,26 +1538,113 @@ function createScene(ctx, group, LAY) {
     g.fillText(`Q${q}  ${mm}:${String(ss2).padStart(2, '0')}`, w / 2, y0 + 48);
     RB.tex.needsUpdate = true;
   };
-  const stats = { fans: fans.total, people: N, drawCalls: fans.meshes.length + 1 + 1 + 4 };
+  // ------------------------------------------------------------------------------------------- flag runners
+  const runners = (dt) => {
+    const T = G.tdFx;
+    RUNNERS.forEach((p, k) => {
+      if (p.state === 0 && T > 2 + k * 0.55 && T < 8) p.state = 1;
+      let tx = p.homeX, tz = p.homeZ, spd = 2.2; p.fy = 0;
+      if (p.state === 1) { tx = GOAL + 6.5; tz = -23; spd = 6.6; if (Math.hypot(p.x - tx, p.z - tz) < 1.3) p.state = 2; }
+      else if (p.state === 2) { tx = GOAL + 6.5; tz = 23; spd = 7.2; if (Math.hypot(p.x - tx, p.z - tz) < 1.3) p.state = 3; }
+      else if (p.state === 3) { tx = GOAL + 1.5 + k * 1.8; tz = 27.8; spd = 2.5; p.fy = Math.PI; if (G.phase === 'huddle' || G.phase === 'lineup' || G.phase === 'set') p.state = 4; }
+      else if (p.state === 4) { tx = GOAL + 8; tz = -26 + k * 0.3; spd = 3.6; if (Math.hypot(p.x - tx, p.z - tz) < 1.5) p.state = 0; }
+      p.tx = tx; p.tz = tz; p.maxSpd = spd;
+      step(p, dt); write(p, 18, p.gait, p.amp, 0);
+      // flag: pole in the hands, cloth streaming behind
+      const c = Math.cos(p.yaw), s = Math.sin(p.yaw), o = k * 16, A = fieldFlags.mesh.instanceMatrix.array;
+      const hx = p.x + c * -0.3 + s * 0.2, hz = p.z - s * -0.3 + c * 0.2;
+      A[o] = c; A[o + 1] = 0; A[o + 2] = -s; A[o + 3] = 0; A[o + 4] = 0; A[o + 5] = 1; A[o + 6] = 0; A[o + 7] = 0;
+      A[o + 8] = s; A[o + 9] = 0; A[o + 10] = c; A[o + 11] = 0; A[o + 12] = hx; A[o + 13] = FY + p.y + 0.95; A[o + 14] = hz; A[o + 15] = 1;
+      fieldFlags.flag[k * 4] = p.cell; fieldFlags.flag[k * 4 + 1] = clamp(p.speed / 6.5, 0, 1); fieldFlags.flag[k * 4 + 2] = k * 1.7;
+    });
+    fieldFlags.mesh.instanceMatrix.needsUpdate = true; fieldFlags.attr.needsUpdate = true;
+  };
+
+  // ------------------------------------------------------------------------------------------- listener (camera) in the bowl
+  const { XS: LXS, XC: LXC, WI: LWI, D: LD, YTOP: LYTOP } = LAY;
+  const invM = new THREE.Matrix4(), lisP = new THREE.Vector3(), lisR = new THREE.Vector3(), panOut = [0, 0];
+  const L = { x: 0, y: 0, z: 0, rx: 1, rz: 0, inside: true, din: 0, outerD: 0, stand: 0, field: 0 };
+  AS.panOf = (x, z) => { const dx = x - L.x, dz = z - L.z, d = Math.hypot(dx, dz, L.y * 0.5); panOut[0] = clamp((dx * L.rx + dz * L.rz) / Math.max(d, 1), -1, 1) * 0.85; panOut[1] = d; return panOut; };
+  const listen = (cam) => {
+    invM.copy(group.matrixWorld).invert();
+    lisP.copy(cam.position).applyMatrix4(invM); lisR.set(1, 0, 0).applyQuaternion(cam.quaternion).transformDirection(invM);
+    const x = lisP.x, y = lisP.y, z = lisP.z; L.x = x; L.y = y; L.z = z;
+    const rl = Math.hypot(lisR.x, lisR.z) || 1; L.rx = lisR.x / rl; L.rz = lisR.z / rl;
+    // distance into the stands past the field's inner line (south stand rises southward from x = -62)
+    let din = x >= LXC ? Math.hypot(x - LXC, z) - LWI : Math.abs(z) - LWI;
+    let rise = 0.41, y0 = 3.2;
+    if (x < LXS && Math.abs(z) < 31) { din = -62 - x; rise = 0.47; y0 = 2; }
+    L.din = din;
+    L.inside = din < LD + 1 && x > -96;
+    L.outerD = L.inside ? 0 : Math.max(din - LD, -96 - x, 0);
+    const seatY = y0 + Math.max(0, din) * rise;
+    L.stand = L.inside && din > 0.4 ? clamp(1 - (Math.abs(y - (seatY + 1.2)) - 2.5) / 4, 0, 1) : 0;
+    L.field = L.inside && din <= 0.4 && y < 6 ? 1 : 0;
+  };
+  let interiorT = 0, inInterior = false;
+  const audioFrame = (dt, cam, active, bandPlaying) => {
+    listen(cam);
+    if ((interiorT -= dt) <= 0) { interiorT = 0.5; inInterior = ctx.scene.children.some((o) => o.visible && typeof o.name === 'string' && o.name.startsWith('interior:')); }
+    const above = L.y > LYTOP + 3;
+    let vis = L.inside ? 1 : Math.pow(1 / (1 + L.outerD / 40), 1.1);
+    if (L.y > 50) vis *= 1 / (1 + (L.y - 50) / 70);
+    let lp = L.inside ? 16000 : clamp(5200 - L.outerD * 9, 700, 5200) * (above ? 1 : 0.42);
+    if (inInterior) { vis *= 0.12; lp = 380; }
+    AS.active = active; AS.vis = vis; AS.lp = lp; AS.wet = L.inside ? 0.3 : 0.55; AS.inside = L.inside; AS.stand = L.stand;
+    AS.near = inInterior ? 0 : L.inside ? 1 : clamp(1 - L.outerD / 160, 0, 1);
+    AS.home = U.uHome.value; AS.away = U.uAway.value; AS.jump = U.uJump.value; AS.bounce = U.uBounce.value;
+    AS.third = G.off === 1 && G.down >= 3 && ((G.phase === 'huddle' && G.t > 3) || G.phase === 'lineup' || G.phase === 'set' || (G.phase === 'live' && play.t < 1.3)) ? 1 : 0;
+    AS.hush = G.off === 0 && (G.phase === 'set' || (G.phase === 'lineup' && G.t > 1.5));
+    AS.beat = G.beat; AS.phase = G.phase; AS.purdueBall = G.off === 0;
+    let bm = 'none';
+    if (G.phase === 'td' && G.t > 0.8 && G.tdTeam === 0) bm = 'fight';
+    else if (G.phase === 'break') bm = G.showT < 10 || (G.showT > 21 && G.showT < 41.5) ? 'fight' : 'cadence';
+    else if (bandPlaying && (G.off === 1 || G.phase === 'dead') && Math.floor(G.clock / 26) % 2 === 0) bm = 'cadence';
+    AS.band = bm; AS.crowdClap = bm === 'fight' ? 0.45 + 0.5 * U.uHome.value : 0;
+    AS.bandX = band.cx; AS.bandZ = band.cz; AS.ballX = ballS.x; AS.ballZ = ballS.z;
+    audio.update(dt, AS);
+  };
+
+  // ------------------------------------------------------------------------------------------- the stands shake
+  const shk = { on: false, px: 0, py: 0, pz: 0, dy: 0, roll: 0 };
+  const camShake = (cam, k) => {
+    // undo last frame's offset if nothing re-placed the camera since (normally the player/camera rig re-places it)
+    if (shk.on && cam.position.x === shk.px && cam.position.y === shk.py && cam.position.z === shk.pz) { cam.position.y -= shk.dy; cam.rotateZ(-shk.roll); }
+    shk.on = false;
+    if (k < 0.01) return;
+    const t = U.uTime.value;
+    const dy = k * (0.03 * (Math.max(0, Math.sin(U.uBeatPh.value * 0.5)) - 0.32) + 0.005 * Math.sin(t * 41.3) + 0.003 * Math.sin(t * 67.1 + 1.3));
+    const roll = k * (0.002 * Math.sin(t * 13.7) + 0.001 * Math.sin(t * 29.3 + 0.7));
+    cam.position.y += dy; cam.rotateZ(roll);
+    shk.on = true; shk.px = cam.position.x; shk.py = cam.position.y; shk.pz = cam.position.z; shk.dy = dy; shk.roll = roll;
+  };
+
+  const stats = { fans: fans.total, props: fans.propTotal, people: N, drawCalls: 0 };
   // console debugging: ctx.gameday.bigPlay() (next Purdue play goes the distance), .show() (band show now), .tick(sec) (fast-forward the sim)
-  ctx.gameday = { state: G, stats, bigPlay: () => { G.forceBig = true; }, show: () => { if (G.phase !== 'break') { G.tdTeam = 0; startBreak(); } },
+  ctx.gameday = { state: G, stats, audio, AS, listener: L, bigPlay: () => { G.forceBig = true; }, show: () => { if (G.phase !== 'break') { G.tdTeam = 0; startBreak(); } },
+    td: () => { G.tdFx = 0; sfx('td', 1); bump(0, 1, 1); },
     tick: (sec) => { for (let s = 0; s < sec; s += 1 / 30) update(1 / 30, ctx.env, Math.min(G.camD || 60, SIM_R - 1)); } };
-  console.info(`[gameday] ${fans.total} fans in ${fans.meshes.length} instanced meshes, ${N} field people (1 instanced mesh)`);
+  console.info(`[gameday] ${fans.total} fans in ${fans.meshes.length} instanced meshes (+${fans.propTotal} props in ${fans.props.length}), ${N} field people (1 instanced mesh)`);
 
   const update = (dt, env, camD) => {
     G.camD = camD;
+    const cam = env.camera || ctx.camera;
     // detail changes at runtime rebuild the crowd
-    if ((detailCheck += dt) > 2) { detailCheck = 0; const d = ctx.quality?.detail || 'high'; if (d !== fansDetail) buildFans(d); }
+    if ((detailCheck += dt) > 2) { detailCheck = 0; const d = ctx.quality?.detail || 'high'; if (d !== fansDetail) { buildFans(d); stats.fans = fans.total; stats.props = fans.propTotal; } }
     // field people (~2.7k tris each): no shadows beyond the bowl, hidden when they'd be a few pixels tall
     pplMesh.castShadow = !!ctx.quality?.shadows && camD < 170;
     pplMesh.visible = camD < 560;
+    special.visible = camD < 420;
     // thin the crowd with distance (instances are shuffled, so the first N are a uniform sample)
     const thin = camD < 140 ? 1 : clamp(1 - (camD - 140) / 560, 0.2, 1);
     for (const m of fans.meshes) m.count = Math.max(1, Math.floor(m.userData.total * thin));
-    if (camD > SIM_R) { audio.update(camD, U.uHome.value, U.uJump.value, false); simAccum += dt; return; }
+    for (const m of fans.props) { m.visible = camD < 330; m.count = Math.max(1, Math.floor(m.userData.total * thin)); }
+    stats.drawCalls = fans.meshes.length + (camD < 330 ? fans.props.length : 0) + (pplMesh.visible ? 1 : 0) + 1 + 4 + (special.visible ? 9 : 0) + (fieldFlags.mesh.visible ? 1 : 0) + (pyro.points.visible ? 1 : 0);
+    if (camD > SIM_R) { fieldFlags.mesh.visible = false; pyro.points.visible = false; audioFrame(dt, cam, true, false); simAccum += dt; return; }
     const sdt = Math.min(0.1, dt + simAccum); simAccum = 0;
     G.clock += sdt;
     G.gsec += sdt;
+    G.tdFx += sdt;
     if (G.gsec >= 3600 && G.phase !== 'td') { G.gsec = 0; G.score[0] = 0; G.score[1] = 0; } // final whistle: a new game kicks off
     phaseUpdate(sdt);
     if ((boardT += sdt) > 0.5 && camD < 650) { boardT = 0; drawBoard(); }
@@ -1461,12 +1654,27 @@ function createScene(ctx, group, LAY) {
     for (const p of REFS) { step(p, sdt); writeAuto(p); }
     for (const p of CHAIN) { step(p, sdt); writeAuto(p); }
     for (const p of CHEER) { step(p, sdt); write(p, p.speed > 0.45 ? 1 : p.mode, p.gait, p.amp, p.prm); }
+    runners(sdt);
     const bandPlaying = bandUpdate(sdt);
     updateBall(sdt);
     crowd(sdt);
+    // student bounce follows the band; phones up for the night show and for filming touchdowns
+    const night = U.uNightF.value, fight = AS.band === 'fight';
+    const third = G.off === 1 && G.down >= 3 && G.phase !== 'live' && G.phase !== 'dead' ? 1 : 0;
+    ease(U.uBounce, fight ? 1 : third ? 0.8 : bandPlaying ? 0.35 : 0.12, sdt, 2, 1);
+    U.uBeatPh.value = G.beat * TAU;
+    const phones = night > 0.4 ? (G.phase === 'break' && G.showT > 18 && G.showT < 48 ? 0.85 : G.phase === 'td' ? 0.6 : 0.1) : (G.phase === 'td' ? 0.45 : 0.02);
+    ease(U.uPhones, phones, sdt, 0.6, 0.4);
+    fieldFlags.mesh.visible = camD < 330;
+    const burst = G.tdFx - 1.0;
+    pyro.uniforms.uBurst.value = burst; pyro.uniforms.uSteam.value = G.tdFx - 1.6;
+    pyro.points.visible = burst > -0.5 && burst < 14 && camD < 330;
+    if (pyro.points.visible) { const cm = ctx.camera; pyro.uniforms.uScale.value = (ctx.renderer.domElement.height || 800) * 0.5 / Math.tan(THREE.MathUtils.degToRad((cm.fov || 70) / 2)); }
     pplMesh.instanceMatrix.needsUpdate = true; animAttr.needsUpdate = true;
-    audio.update(camD, U.uHome.value, U.uJump.value, true);
-    audio.band(camD, G.beat, bandPlaying);
+    audioFrame(sdt, cam, true, bandPlaying);
+    // stands rumble under you on big moments (strongest in the stands, a little on the field)
+    const k = (L.stand + 0.3 * L.field) * clamp(U.uJump.value * 1.15 + 0.35 * AS.third + 0.3 * U.uBounce.value * (L.stand > 0.5 && L.x > LXC - 5 ? 1 : 0.3), 0, 1.3);
+    camShake(cam, k);
   };
   return { update, audio };
 }

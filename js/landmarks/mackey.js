@@ -4,7 +4,8 @@
 // seam dome, fitted to the OSM footprint (radius sampled per angle).
 import {
   THREE, getMats, Bucket, toLocal, toWorld, cleanPoly, orientOut, frameM, boxGeo, xform, geoFrom, customTex,
-  nightMat, updateNight, label, rayToPoly, polyFace, wallsGeo, bandGeos, parapetGeos, capGeo, facadeWindows, cylGeo, weatherize, lodify,
+  nightMat, updateNight, label, rayToPoly, polyFace, wallsGeo, bandGeos, parapetGeos, capGeo, facadeWindows, cylGeo, weatherize, lodify, rectFrameGeo,
+  rng, pointInPoly,
 } from './_sharedB.js';
 
 export function build(ctx, lm) {
@@ -55,20 +56,25 @@ export function build(ctx, lm) {
     const Q = toLocal(bd.p, ox, oz, 0);
     if (Q.filter(([x, z]) => Math.hypot(x, z) < 50).length >= 4) ring.push({ Q: orientOut(cleanPoly(Q)), flat: bd.p });
   }
-  const outerAt = (th) => { // farthest crossing of the concourse polygons along a ray (within 75 m), else null
+  const outerHit = (th) => { // farthest crossing of the concourse polygons along a ray (within 75 m) + that wall's frame
     let best = null; const dx = Math.cos(th), dz = Math.sin(th);
     for (const { Q } of ring) for (let i = 0; i < Q.length; i++) {
       const a = Q[i], c = Q[(i + 1) % Q.length], ex = c[0] - a[0], ez = c[1] - a[1], den = dx * ez - dz * ex; if (Math.abs(den) < 1e-9) continue;
       const t = (a[0] * ez - a[1] * ex) / den, u = (a[0] * dz - a[1] * dx) / den;
-      if (t > rAt(th) + 3 && t < 75 && u >= 0 && u <= 1) best = Math.max(best ?? 0, t);
+      if (t > rAt(th) + 3 && t < 75 && u >= 0 && u <= 1 && (!best || t > best.t)) {
+        const l = Math.hypot(ex, ez); let nx = -ez / l, nz = ex / l; if (nx * dx + nz * dz < 0) { nx = -nx; nz = -nz; }
+        best = { t, x: dx * t, z: dz * t, nx, nz, len: l };
+      }
     }
     return best;
   };
+  const outerAt = (th) => outerHit(th)?.t ?? null;
   const HR = 9.6, HD = 19.0, OHE = 1.3, RISE = 8.0;
 
-  const ENTR = [];
+  const ENTR = []; // [x, z, outward nx, nz] on the actual concourse wall the ray hits (so the portal sits square to it)
   for (const deg of [135, 45, 225]) {
-    const th = (deg * Math.PI) / 180; const r = outerAt(th) ?? rAt(th); ENTR.push([Math.cos(th) * r, Math.sin(th) * r]);
+    const th = (deg * Math.PI) / 180; const h = outerHit(th);
+    if (h) ENTR.push([h.x, h.z, h.nx, h.nz]); else { const r = rAt(th); ENTR.push([Math.cos(th) * r, Math.sin(th) * r, Math.cos(th), Math.sin(th)]); }
   }
   // ---- concourse
   for (const { Q } of ring) {
@@ -77,9 +83,21 @@ export function build(ctx, lm) {
     facadeWindows(b, Q, {
       seed: 5, bay: 4.6, margin: 2.0, minLen: 5, glass: 'curtain', trim: 'limeSmooth', litRatio: 0.75,
       skip: (e) => Math.hypot(e.mid[0], e.mid[1]) < rAt(Math.atan2(e.mid[1], e.mid[0])) + 3,
-      skipAt: (x, z) => ENTR.some(([ex, ez]) => Math.hypot(x - ex, z - ez) < 9),
+      skipAt: (x, z) => ENTR.some(([ex, ez], i) => Math.hypot(x - ex, z - ez) < (i === 0 ? 10.5 : 8)),
       floors: [{ y: 1.2, h: 7.0, w: 1.0, lintel: 'none', surround: 0.1, depth: 0.2, frame: false, sill: false }],
     });
+  }
+  // rooftop air handlers / exhaust units on the concourse roof (kept well clear of the drum and the parapets)
+  {
+    const rr = rng(67); let placed = 0;
+    for (let tries = 0; tries < 400 && placed < 9; tries++) {
+      const { Q } = ring[Math.floor(rr() * ring.length)] || {}; if (!Q) break;
+      const bb = Q.reduce((o, [x, z]) => [Math.min(o[0], x), Math.max(o[1], x), Math.min(o[2], z), Math.max(o[3], z)], [1e9, -1e9, 1e9, -1e9]);
+      const x = bb[0] + rr() * (bb[1] - bb[0]), z = bb[2] + rr() * (bb[3] - bb[2]); const w = 3 + rr() * 3, d = 2.2 + rr() * 2, h = 1.4 + rr() * 0.9;
+      if (Math.hypot(x, z) < rAt(Math.atan2(z, x)) + 6) continue;
+      if (![[-w / 2 - 2, -d / 2 - 2], [w / 2 + 2, -d / 2 - 2], [w / 2 + 2, d / 2 + 2], [-w / 2 - 2, d / 2 + 2]].every(([dx, dz]) => ring.some(({ Q: q }) => pointInPoly(q, x + dx, z + dz)))) continue;
+      b.box('metal', x, HR - 0.6 + h / 2, z, w, h, d); b.box('metalDark', x + w * 0.25, HR - 0.6 + h + 0.25, z, 0.9, 0.5, 0.9); placed++;
+    }
   }
   // entrances (main one SW, as photographed) with bronze lettering on a limestone band
   const band = customTex('mackeyBand', 1024, 128, (g, w, h) => {
@@ -88,18 +106,31 @@ export function build(ctx, lm) {
     g.font = 'bold 30px Arial, sans-serif'; g.fillText('SOUTHWEST ENTRANCE', w / 2, h * 0.8);
   }, { clamp: true });
   M.mackeyBand = weatherize(ctx, nightMat(new THREE.MeshStandardMaterial({ map: band, emissiveMap: band, emissive: new THREE.Color('#ffe0b0'), roughness: 0.7 }), 0, 0.35), { wash: 0.8 });
-  ENTR.forEach(([ex, ez], i) => {
-    const th = Math.atan2(ez, ex), nx = Math.cos(th), nz = Math.sin(th); const m = frameM(ex + nx * 0.15, 0, ez + nz * 0.15, nx, nz);
+  // portals: brick piers and a deep limestone header project 1.8 m from the wall, so the glazed doors sit recessed
+  // inside a real reveal (soffit downlights over them) instead of being a panel on the wall face
+  ENTR.forEach(([ex, ez, nx, nz], i) => {
+    const m = frameM(ex, 0, ez, nx, nz);
     const T = (x, y, z) => m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
-    const W = i === 0 ? 15 : 10;
-    b.add('storefrontLit', new THREE.PlaneGeometry(W - 1, 3.4), T(0, 1.7, 0.02));
-    for (let k = 0; k <= 4; k++) b.add('metalDark', boxGeo(0.12, 3.5, 0.12), T(-W / 2 + 0.5 + (k * (W - 1)) / 4, 1.75, 0.08));
-    for (const sx of [-1, 1]) b.add('brick', boxGeo(1.2, 4.6, 1.4), T(sx * (W / 2 + 0.6), 2.3, 0.5));
-    b.add('limeSmooth', boxGeo(W + 2.6, 1.3, 1.5), T(0, 4.95, 0.55));
-    b.add('mackeyBand', new THREE.PlaneGeometry(Math.min(W, 10), 1.1), T(0, 4.95, 1.31));
-    b.add('limeSmooth', boxGeo(W + 2.6, 0.3, 1.7), T(0, 5.75, 0.6));
-    for (let k = 0; k < 5; k++) b.add('lamp', boxGeo(0.4, 0.05, 0.4), T(-W / 2 + (k + 0.5) * (W / 5), 4.28, 0.9));
-    for (let k = 0; k < 6; k++) b.add('black', xform(cylGeo(0.12, 0.12, 0.95, 8), -W / 2 - 3 + (k * (W + 6)) / 5, 0.475, 5.5), m); // bollards
+    const W = i === 0 ? 15 : 10, PD = 1.8, HH = 4.3, gz = 0.16;
+    for (const sx of [-1, 1]) {
+      b.add('brick', boxGeo(1.2, HH + 1.4, PD + 0.3), T(sx * (W / 2 + 0.6), (HH + 1.4) / 2, (PD - 0.3) / 2));
+      b.add('lime', boxGeo(1.3, 0.9, PD + 0.4), T(sx * (W / 2 + 0.6), 0.45, (PD - 0.3) / 2)); // base course wraps the pier
+    }
+    b.add('limeSmooth', boxGeo(W + 2.6, 1.4, PD + 0.3), T(0, HH + 0.7, (PD - 0.3) / 2)); // header
+    b.add('mackeyBand', new THREE.PlaneGeometry(Math.min(W, 10), 1.1), T(0, HH + 0.7, PD + 0.01));
+    b.add('limeSmooth', boxGeo(W + 2.8, 0.3, PD + 0.5), T(0, HH + 1.55, (PD - 0.1) / 2)); // cornice cap
+    for (let k = 0; k < 5; k++) b.add('lamp', boxGeo(0.4, 0.04, 0.4), T(-W / 2 + (k + 0.5) * (W / 5), HH - 0.02, PD * 0.55));
+    b.add('granite', boxGeo(W, 0.04, PD + 0.1), T(0, 0.02, PD / 2)); // threshold paving inside the reveal
+    // glazing: storefront with a transom, door pairs (stiles + push bars), full frame
+    b.add('storefrontLit', new THREE.PlaneGeometry(W, HH), T(0, HH / 2, gz));
+    b.add('metalDark', rectFrameGeo(W, HH, 0.12, 0.1), T(0, 0, gz - 0.04));
+    b.add('metalDark', boxGeo(W, 0.14, 0.14), T(0, 2.7, gz + 0.04));
+    const nd = i === 0 ? 8 : 4, dw = 0.95, x0 = -(nd * dw) / 2;
+    for (let k = 0; k <= nd; k++) b.add('metalDark', boxGeo(0.07, 2.7, 0.12), T(x0 + k * dw, 1.35, gz + 0.04));
+    for (let k = 0; k < nd; k++) b.add('silver', boxGeo(dw * 0.7, 0.04, 0.05), T(x0 + (k + 0.5) * dw, 1.05, gz + 0.12));
+    for (const sx of [-1, 1]) for (let x = nd * dw / 2 + 1.0; x < W / 2 - 0.3; x += 1.2) b.add('metalDark', boxGeo(0.08, HH, 0.12), T(sx * x, HH / 2, gz + 0.04)); // sidelight mullions
+    for (let x = -W / 2 + 1.25; x < W / 2 - 0.5; x += 1.25) b.add('metalDark', boxGeo(0.06, HH - 2.7, 0.1), T(x, 2.7 + (HH - 2.7) / 2, gz + 0.04)); // transom bars
+    for (let k = 0; k < 6; k++) b.add('black', xform(cylGeo(0.12, 0.12, 0.95, 8), -W / 2 - 3 + (k * (W + 6)) / 5, 0.475, 6.0), m); // bollards
   });
 
   // ---- drum: brick with wide limestone pilasters and groups of slit windows

@@ -4,7 +4,9 @@
 // createGadgets(ctx) -> {
 //   jetpack:    { group, setThrust(t 0..1), update(dt, env) }   origin = back mount point (root space ~ (0, 1.18, -0.2))
 //   glider:     { group, setOpen(o 0..1), setBank(b -1..1), update(dt, env) }  origin = control-bar grip (root ~ (0, 1.55, 0.15))
-//   board:      { group, update(dt, env, speed m/s) }             origin = ground under the feet, long axis = local x
+//   board:      { group, update(dt, env, speed m/s, pop 0..1) }   origin = ground under the feet, long axis = local x
+//                                                                 (player.js turns it so the nose points along the rider's +z)
+//   bike, scooter, skateFx: see rides.js
 //   speedLines: { object, setAmount(a 0..1), update(dt, env, camera) }  lead adds object to the scene
 // }
 // Character root convention: feet at y=0, faces +z, shoulders ~1.45, back of torso ~z=-0.18.
@@ -12,6 +14,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { createRides } from './rides.js';
 
 const GOLD = 0xcfb991, RUSH = 0xdaaa00, INK = 0x131315;
 
@@ -969,10 +972,17 @@ function buildBoard(ctx, hi) {
   return {
     group,
     deckTop: DECK_Y + T, // ~0.093 m: height of the grip surface between the trucks (lift the rider by this)
-    update(dt, env, speed = 0) {
+    // pop: 1 -> 0 over the ollie (player.ride.pop). Tail snaps down (nose up, pivoting on the tail), the board rises
+    // with the rider's tucked feet, then levels out for the landing.
+    update(dt, env, speed = 0, pop = 0) {
       dt = Math.min(dt || 0, 0.1);
       SP[0] = (SP[0] - ((+speed || 0) / WHEEL_R) * dt) % (Math.PI * 2);   // positive speed rolls toward local +x
       if (SP[0] !== SP[1]) placeWheels();
+      const t = pop > 0 ? 1 - pop : 1;
+      const ang = pop > 0 ? 0.42 * Math.sin(Math.PI * Math.min(1, t / 0.42)) * (t < 0.42 ? 1 : 0) : 0;
+      const tuck = pop > 0 ? 0.13 * Math.sin(Math.PI * Math.min(1, t / 0.7)) : 0;
+      group.rotation.z = ang;
+      group.position.y = Math.sin(ang) * (L - 0.04) + tuck;
     },
   };
 }
@@ -1056,10 +1066,13 @@ function buildSpeedLines(ctx, hi) {
 // ================================================================== entry
 export function createGadgets(ctx) {
   const hi = (ctx.quality?.detail || 'high') !== 'low';
+  let rides = {};
+  try { rides = createRides(ctx); } catch (e) { console.warn('[gadgets] rides unavailable', e); }
   return {
     jetpack: buildJetpack(ctx, hi),
     glider: buildGlider(ctx, hi),
     board: buildBoard(ctx, hi),
     speedLines: buildSpeedLines(ctx, hi),
+    bike: rides.bike, scooter: rides.scooter, skateFx: rides.skate, // js/core/rides.js
   };
 }

@@ -263,13 +263,21 @@ export function drawMerch(g, w, h) {
   }
 }
 
-// ribbon board: scrolling messages
-export function drawRibbon(g, w, h) {
+// ribbon board: scrolling messages; st (optional) = live score shown in the first segment
+export function drawRibbon(g, w, h, st = null) {
   g.fillStyle = '#050505'; g.fillRect(0, 0, w, h);
   const segs = [['BOILER UP!', GOLD], ['PURDUE BASKETBALL', '#ffffff'], ['HAMMER DOWN', RUSH], ['PAINT CREW', GOLD], ['MACKEY ARENA', '#ffffff'], ['GO BOILERS', RUSH]];
+  if (st && st.msg) segs[3] = [st.msg, st.msgCol || RUSH];
   const sw = w / segs.length;
   segs.forEach(([t, c], i) => {
     g.fillStyle = i % 2 ? '#0d0d0d' : '#141006'; g.fillRect(i * sw, 0, sw, h);
+    if (st && i === 0) {
+      g.fillStyle = GOLD; g.fillRect(i * sw, 0, sw * 0.5, h); g.fillStyle = '#9b111e'; g.fillRect(i * sw + sw * 0.5, 0, sw * 0.5, h);
+      fitText(g, `PUR ${st.home}`, i * sw + sw * 0.25, h * 0.53, h * 0.72, sw * 0.44, { color: '#111' });
+      fitText(g, `IU ${st.away}`, i * sw + sw * 0.75, h * 0.53, h * 0.72, sw * 0.44, { color: '#fff' });
+      return;
+    }
+    if (st && i === 2) { fitText(g, `${st.period}  ${st.clock}`, i * sw + sw / 2, h * 0.53, h * 0.72, sw * 0.86, { color: '#fff', spacing: 3 }); return; }
     fitText(g, t, i * sw + sw / 2, h * 0.53, h * 0.72, sw * 0.86, { color: c, spacing: 3 });
   });
   // LED pixel grid
@@ -277,50 +285,215 @@ export function drawRibbon(g, w, h) {
   for (let x = 0; x < w; x += 4) g.fillRect(x, 0, 1, h);
   for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1);
 }
-export function drawLedBoard(g, w, h) {
+// baseline / scorer's-table LED boards: rotating sponsor-free messages, or a live call ("DEFENSE", "THREE!", ...)
+export function drawLedBoard(g, w, h, msg = null, phase = 0) {
   g.fillStyle = '#060606'; g.fillRect(0, 0, w, h);
-  const segs = [['PURDUE', GOLD], ['BOILERMAKERS', '#fff'], ['BOILER UP!', RUSH], ['#BOILERUP', '#fff']];
-  const sw = w / segs.length;
-  segs.forEach(([t, c], i) => {
-    if (i % 2) { g.fillStyle = '#1a1405'; g.fillRect(i * sw, 0, sw, h); }
-    motionP(g, i * sw + h * 0.6, h * 0.5, h * 0.55, { fill: GOLD });
-    fitText(g, t, i * sw + sw * 0.58, h * 0.53, h * 0.55, sw * 0.68, { color: c, spacing: 2 });
-  });
+  if (msg) {
+    const n = 4, sw = w / n;
+    for (let i = 0; i < n; i++) {
+      const on = (i + phase) % 2 === 0;
+      g.fillStyle = on ? (msg.bg || '#1a1405') : '#060606'; g.fillRect(i * sw, 0, sw, h);
+      if (msg.fence) { // DEFENSE with a picket fence
+        g.fillStyle = on ? GOLD : '#f4f2ea';
+        for (let k = 0; k < 9; k++) { const x = i * sw + sw * 0.06 + k * sw * 0.1; g.fillRect(x, h * 0.2, sw * 0.03, h * 0.7); g.beginPath(); g.moveTo(x - 2, h * 0.2); g.lineTo(x + sw * 0.015, h * 0.06); g.lineTo(x + sw * 0.03 + 2, h * 0.2); g.fill(); }
+        g.fillRect(i * sw + sw * 0.05, h * 0.38, sw * 0.88, h * 0.07); g.fillRect(i * sw + sw * 0.05, h * 0.68, sw * 0.88, h * 0.07);
+        fitText(g, msg.t, i * sw + sw / 2, h * 0.55, h * 0.62, sw * 0.8, { color: on ? '#111' : GOLD, stroke: on ? GOLD : '#000', strokeW: 6, spacing: 4 });
+      } else fitText(g, msg.t, i * sw + sw / 2, h * 0.53, h * 0.62, sw * 0.86, { color: on ? (msg.c || GOLD) : '#fff', spacing: 4, italic: !!msg.italic });
+    }
+  } else {
+    const segs = [['PURDUE', GOLD], ['BOILERMAKERS', '#fff'], ['BOILER UP!', RUSH], ['#BOILERUP', '#fff']];
+    const sw = w / segs.length;
+    segs.forEach(([t, c], i) => {
+      if (i % 2) { g.fillStyle = '#1a1405'; g.fillRect(i * sw, 0, sw, h); }
+      motionP(g, i * sw + h * 0.6, h * 0.5, h * 0.55, { fill: GOLD });
+      fitText(g, t, i * sw + sw * 0.58, h * 0.53, h * 0.55, sw * 0.68, { color: c, spacing: 2 });
+    });
+  }
   g.fillStyle = 'rgba(0,0,0,0.3)'; for (let x = 0; x < w; x += 3) g.fillRect(x, 0, 1, h);
 }
 
-// centre-hung videoboard (redrawn live)
+// shot-clock / game-clock unit on top of each backboard (both faces use the same canvas)
+export function drawShotClock(g, w, h, st) {
+  g.fillStyle = '#050505'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#333'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4);
+  fitText(g, st.clock || '', w / 2, h * 0.24, h * 0.3, w * 0.86, { color: '#ffcf3a', font: '"Courier New", monospace', weight: '700' });
+  const sc = st.shot;
+  fitText(g, sc === '' ? '' : String(sc), w / 2, h * 0.68, h * 0.56, w * 0.8, { color: sc !== '' && +sc <= 5 ? '#ff2a1a' : '#ff5a2a', font: '"Courier New", monospace', weight: '700' });
+  g.fillStyle = 'rgba(0,0,0,0.3)'; for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);
+}
+
+// prop atlas for the crowd (8 x 4 square cells): 16 "big head" cut-outs, 4 signs (2 cells wide), 3 flags, a towel, white
+const SKINS = ['#f1c9a5', '#e0ac85', '#c68a62', '#a86c48', '#7a4b30', '#55331f'];
+const HAIRS = ['#1a1209', '#3a2412', '#6b4423', '#b88a4a', '#d8b86a', '#8a2d12', '#222', '#555'];
+export function drawPropAtlas(g, W, H) {
+  const cw = W / 8, ch = H / 4, r = rnd(42);
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+  // big heads
+  for (let i = 0; i < 16; i++) {
+    const cx = (i % 8) * cw + cw / 2, cy = Math.floor(i / 8) * ch + ch / 2, R = cw * 0.47;
+    g.save(); g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.clip();
+    g.fillStyle = i % 3 === 0 ? GOLD : i % 3 === 1 ? '#111' : '#f4f2ea'; g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+    if (i === 14 || i === 15) { // Purdue Pete style: hard hat, big grin
+      g.fillStyle = '#f2d2b0'; g.beginPath(); g.ellipse(cx, cy + R * 0.12, R * 0.62, R * 0.7, 0, 0, TAU); g.fill();
+      g.fillStyle = '#d9a520'; g.beginPath(); g.ellipse(cx, cy - R * 0.38, R * 0.72, R * 0.42, 0, Math.PI, TAU); g.fill(); g.fillRect(cx - R * 0.85, cy - R * 0.42, R * 1.7, R * 0.12);
+      g.fillStyle = '#111'; fitText(g, 'P', cx, cy - R * 0.6, R * 0.3, R, { color: '#111' });
+      g.fillStyle = '#111'; g.beginPath(); g.arc(cx - R * 0.22, cy, R * 0.07, 0, TAU); g.arc(cx + R * 0.22, cy, R * 0.07, 0, TAU); g.fill();
+      g.strokeStyle = '#6b1d0e'; g.lineWidth = R * 0.07; g.beginPath(); g.arc(cx, cy + R * 0.22, R * 0.3, 0.15, Math.PI - 0.15); g.stroke();
+      g.restore(); g.strokeStyle = '#fff'; g.lineWidth = R * 0.08; g.beginPath(); g.arc(cx, cy, R * 0.96, 0, TAU); g.stroke();
+      continue;
+    }
+    if (i === 13) { motionP(g, cx + R * 0.05, cy, R * 1.1, { fill: GOLD }); g.restore(); continue; }
+    const skin = SKINS[Math.floor(r() * SKINS.length)], hair = HAIRS[Math.floor(r() * HAIRS.length)], style = Math.floor(r() * 5);
+    // hair back (long)
+    if (style === 3) { g.fillStyle = hair; g.beginPath(); g.ellipse(cx, cy + R * 0.15, R * 0.75, R * 0.85, 0, 0, TAU); g.fill(); }
+    // face
+    g.fillStyle = skin; g.beginPath(); g.ellipse(cx, cy + R * 0.08, R * 0.58, R * 0.7, 0, 0, TAU); g.fill();
+    // ears
+    g.beginPath(); g.ellipse(cx - R * 0.58, cy + R * 0.1, R * 0.1, R * 0.16, 0, 0, TAU); g.ellipse(cx + R * 0.58, cy + R * 0.1, R * 0.1, R * 0.16, 0, 0, TAU); g.fill();
+    // hair top
+    g.fillStyle = hair;
+    if (style === 0) { g.beginPath(); g.ellipse(cx, cy - R * 0.42, R * 0.6, R * 0.32, 0, Math.PI, TAU); g.fill(); }
+    else if (style === 1) { for (let k = 0; k < 14; k++) { g.beginPath(); g.arc(cx - R * 0.55 + k * R * 0.085, cy - R * 0.45 - Math.sin(k / 13 * Math.PI) * R * 0.18, R * 0.14, 0, TAU); g.fill(); } }
+    else if (style === 2) { g.fillStyle = i % 2 ? GOLD : '#111'; g.beginPath(); g.ellipse(cx, cy - R * 0.4, R * 0.62, R * 0.38, 0, Math.PI, TAU); g.fill(); g.fillRect(cx - R * 0.64, cy - R * 0.45, R * 1.28, R * 0.12); }
+    else if (style === 3) { g.beginPath(); g.ellipse(cx, cy - R * 0.4, R * 0.62, R * 0.34, 0, Math.PI, TAU); g.fill(); }
+    // brows, eyes (some winking / sunglasses), nose, big mouth (yelling or grinning)
+    const eyeY = cy - R * 0.02;
+    g.strokeStyle = hair; g.lineWidth = R * 0.05;
+    g.beginPath(); g.moveTo(cx - R * 0.34, eyeY - R * 0.16); g.lineTo(cx - R * 0.12, eyeY - R * 0.2); g.moveTo(cx + R * 0.34, eyeY - R * 0.16); g.lineTo(cx + R * 0.12, eyeY - R * 0.2); g.stroke();
+    if (style === 4) { g.fillStyle = '#111'; g.fillRect(cx - R * 0.42, eyeY - R * 0.1, R * 0.36, R * 0.18); g.fillRect(cx + R * 0.06, eyeY - R * 0.1, R * 0.36, R * 0.18); g.fillRect(cx - R * 0.1, eyeY - R * 0.06, R * 0.2, R * 0.04); }
+    else {
+      g.fillStyle = '#fff'; g.beginPath(); g.ellipse(cx - R * 0.22, eyeY, R * 0.1, R * 0.08, 0, 0, TAU); g.ellipse(cx + R * 0.22, eyeY, R * 0.1, R * 0.08, 0, 0, TAU); g.fill();
+      g.fillStyle = '#2a1a0e'; g.beginPath(); g.arc(cx - R * 0.2, eyeY, R * 0.05, 0, TAU); g.arc(cx + R * 0.24, eyeY, R * 0.05, 0, TAU); g.fill();
+    }
+    g.strokeStyle = 'rgba(80,40,20,0.6)'; g.lineWidth = R * 0.035; g.beginPath(); g.moveTo(cx, eyeY + R * 0.05); g.lineTo(cx - R * 0.06, eyeY + R * 0.24); g.lineTo(cx + R * 0.04, eyeY + R * 0.26); g.stroke();
+    g.fillStyle = '#5a1410';
+    if (r() < 0.5) { g.beginPath(); g.ellipse(cx, cy + R * 0.42, R * 0.2, R * 0.16, 0, 0, TAU); g.fill(); g.fillStyle = '#fff'; g.fillRect(cx - R * 0.14, cy + R * 0.29, R * 0.28, R * 0.05); }
+    else { g.beginPath(); g.arc(cx, cy + R * 0.3, R * 0.26, 0.1, Math.PI - 0.1); g.fill(); g.fillStyle = '#fff'; g.fillRect(cx - R * 0.2, cy + R * 0.32, R * 0.4, R * 0.06); }
+    // face paint stripes on some
+    if (r() < 0.4) { g.fillStyle = GOLD; g.fillRect(cx - R * 0.48, cy + R * 0.12, R * 0.16, R * 0.06); g.fillStyle = '#111'; g.fillRect(cx + R * 0.32, cy + R * 0.12, R * 0.16, R * 0.06); }
+    g.restore();
+    g.strokeStyle = '#fff'; g.lineWidth = R * 0.08; g.beginPath(); g.arc(cx, cy, R * 0.96, 0, TAU); g.stroke();
+  }
+  // signs (row 2, 2 cells wide)
+  const SIGNS = [
+    { t: 'BOILER UP!', bg: '#111', fg: GOLD },
+    { t: 'PAINT CREW', bg: GOLD, fg: '#111', sub: 'LOUD & PROUD' },
+    { t: 'HAMMER DOWN', bg: '#f4f2ea', fg: '#111', sub: 'BEAT IU' },
+    { t: 'DE-FENSE', bg: '#111', fg: '#f4f2ea', fence: true },
+  ];
+  SIGNS.forEach((s, i) => {
+    const x = i * 2 * cw, y = 2 * ch, w = 2 * cw, h = ch;
+    g.fillStyle = s.bg; g.fillRect(x, y, w, h);
+    g.strokeStyle = s.fg; g.lineWidth = 8; g.strokeRect(x + 10, y + 10, w - 20, h - 20);
+    if (s.fence) { g.fillStyle = GOLD; for (let k = 0; k < 8; k++) { const fx = x + 40 + k * 60; g.fillRect(fx, y + h * 0.6, 22, h * 0.32); } g.fillRect(x + 30, y + h * 0.7, w - 60, 10); }
+    fitText(g, s.t, x + w / 2, y + h * (s.sub ? 0.42 : s.fence ? 0.36 : 0.52), h * 0.36, w * 0.86, { color: s.fg, spacing: 2 });
+    if (s.sub) fitText(g, s.sub, x + w / 2, y + h * 0.77, h * 0.16, w * 0.8, { color: s.fg, weight: '700' });
+  });
+  // flags (row 3)
+  for (let i = 0; i < 3; i++) {
+    const x = i * 2 * cw, y = 3 * ch, w = 2 * cw, h = ch;
+    if (i === 0) { g.fillStyle = '#111'; g.fillRect(x, y, w, h); motionP(g, x + w * 0.5, y + h * 0.5, h * 0.7, { fill: GOLD }); }
+    else if (i === 1) { g.fillStyle = GOLD; g.fillRect(x, y, w, h); fitText(g, 'BOILER UP!', x + w / 2, y + h * 0.5, h * 0.34, w * 0.88, { color: '#111', italic: true }); }
+    else { for (let k = 0; k < 6; k++) { g.fillStyle = k % 2 ? '#111' : GOLD; g.fillRect(x, y + k * h / 6, w, h / 6 + 1); } g.fillStyle = '#111'; g.beginPath(); g.arc(x + w * 0.5, y + h * 0.5, h * 0.36, 0, TAU); g.fill(); motionP(g, x + w * 0.52, y + h * 0.5, h * 0.44, { fill: GOLD }); }
+  }
+  // rally towel (tinted per instance): white with a black block P
+  { const x = 6 * cw, y = 3 * ch; g.fillStyle = '#ffffff'; g.fillRect(x, y, cw, ch); g.strokeStyle = '#999'; g.lineWidth = 6; g.strokeRect(x + 8, y + 8, cw - 16, ch - 16); motionP(g, x + cw * 0.55, y + ch * 0.5, ch * 0.5, { fill: '#ffffff', outline: '#111' }); }
+  // white (sticks, untextured)
+  g.fillStyle = '#ffffff'; g.fillRect(7 * cw, 3 * ch, cw, ch);
+}
+
+// centre-hung videoboard (redrawn live). st: { home, away, clock, shot, period, fouls:[h,a], tos:[h,a], bonus:[h,a],
+//   frame, players:[{x,z,team}], ball:{x,z}, mode: 'live'|'msg'|'defense'|'noise'|'fan'|'final', msg, msgSub, flash, meter }
 export function drawVideoboard(g, w, h, st) {
-  // live game shot (stylised): court, players, crowd
-  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1b1712'); gr.addColorStop(0.45, '#2b2219'); gr.addColorStop(1, '#3a2a1a');
-  g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  // crowd band
-  const r = rnd(7 + (st.frame % 4));
-  for (let i = 0; i < 500; i++) { const c = ['#111', GOLD, '#eee', '#555'][Math.floor(r() * 4)]; g.fillStyle = c; g.fillRect(r() * w, h * 0.06 + r() * h * 0.26, 5, 7); }
-  // court in perspective
-  g.fillStyle = '#c99c62'; g.beginPath(); g.moveTo(w * 0.02, h * 0.82); g.lineTo(w * 0.98, h * 0.82); g.lineTo(w * 0.82, h * 0.36); g.lineTo(w * 0.18, h * 0.36); g.closePath(); g.fill();
-  g.fillStyle = '#17120e'; g.beginPath(); g.moveTo(w * 0.62, h * 0.82); g.lineTo(w * 0.82, h * 0.82); g.lineTo(w * 0.72, h * 0.42); g.lineTo(w * 0.6, h * 0.42); g.closePath(); g.fill();
-  motionP(g, w * 0.42, h * 0.58, h * 0.16);
-  // players (from the live sim)
-  for (const p of st.players || []) {
-    const u = 0.5 + p.x / 18, v = 0.5 + p.z / 34;
-    const X = w * (0.18 + 0.64 * v + (u - 0.5) * 0.25 * 0), Y = h * (0.38 + 0.42 * u);
-    g.fillStyle = p.team ? '#9b111e' : '#f4f4f2'; g.fillRect(X - 6, Y - 30, 12, 22);
-    g.fillStyle = '#5a3a26'; g.fillRect(X - 4, Y - 40, 8, 9); g.fillRect(X - 5, Y - 8, 4, 10); g.fillRect(X + 1, Y - 8, 4, 10);
+  const top = h * 0.84;
+  const mode = st.mode || 'live';
+  const r = rnd(7 + (st.frame % 6));
+  if (mode === 'live' || mode === 'fan') {
+    const gr = g.createLinearGradient(0, 0, 0, top); gr.addColorStop(0, '#1b1712'); gr.addColorStop(0.45, '#2b2219'); gr.addColorStop(1, '#3a2a1a');
+    g.fillStyle = gr; g.fillRect(0, 0, w, top);
+    // crowd band (bobbing)
+    for (let i = 0; i < 700; i++) { const c = ['#111', GOLD, '#eee', '#555', RUSH][Math.floor(r() * 5)]; g.fillStyle = c; g.fillRect(r() * w, top * 0.05 + r() * top * 0.33 + (st.frame % 2) * 2 * r(), 6, 8); }
+    if (mode === 'fan') {
+      // "fan cam": a few big crowd heads
+      for (let i = 0; i < 7; i++) {
+        const x = w * (0.08 + i * 0.14), y = top * 0.68 + Math.sin(st.frame * 0.9 + i) * 10;
+        g.fillStyle = i % 2 ? GOLD : '#111'; g.fillRect(x - 46, y, 92, top - y);
+        g.fillStyle = SKINS[i % SKINS.length]; g.beginPath(); g.ellipse(x, y - 34, 34, 42, 0, 0, TAU); g.fill();
+        g.fillStyle = i % 3 ? '#111' : GOLD; g.fillRect(x - 34, y - 40, 34, 10); g.fillStyle = i % 3 ? GOLD : '#111'; g.fillRect(x, y - 40, 34, 10);
+        g.fillStyle = '#5a1410'; g.beginPath(); g.ellipse(x, y - 14, 14, 12, 0, 0, TAU); g.fill();
+        g.strokeStyle = SKINS[i % SKINS.length]; g.lineWidth = 16; g.beginPath(); g.moveTo(x - 40, y + 10); g.lineTo(x - 60, y - 90 - Math.sin(st.frame + i) * 20); g.moveTo(x + 40, y + 10); g.lineTo(x + 60, y - 90 - Math.cos(st.frame + i) * 20); g.stroke();
+      }
+      fitText(g, st.msg || 'PAINT CREW CAM', w / 2, top * 0.14, top * 0.13, w * 0.8, { color: GOLD, stroke: '#000', strokeW: 8, italic: true });
+    } else {
+      // court in perspective with the live players
+      g.fillStyle = '#c99c62'; g.beginPath(); g.moveTo(w * 0.02, top * 0.98); g.lineTo(w * 0.98, top * 0.98); g.lineTo(w * 0.82, top * 0.43); g.lineTo(w * 0.18, top * 0.43); g.closePath(); g.fill();
+      const P = (x, z) => { const v = 0.5 + z / 30, u = clamp01(0.5 + x / 16); const y = top * (0.43 + 0.55 * u); const half = w * (0.32 + 0.16 * u); return [w / 2 + (v - 0.5) * 2 * half, y]; };
+      g.fillStyle = '#17120e'; for (const s of [-1, 1]) { const a = P(-1.83, s * 14.3), b = P(1.83, s * 14.3), c = P(1.83, s * 8.5), d = P(-1.83, s * 8.5); g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.lineTo(...c); g.lineTo(...d); g.closePath(); g.fill(); }
+      g.strokeStyle = '#111'; g.lineWidth = 2; { const a = P(0, -14.3), b = P(0, 14.3); void a; void b; const m0 = P(-7.6, 0), m1 = P(7.6, 0); g.beginPath(); g.moveTo(...m0); g.lineTo(...m1); g.stroke(); }
+      const [mx, my] = P(0, 0); motionP(g, mx, my, top * 0.12);
+      const ps = (st.players || []).slice().sort((a, b) => a.x - b.x);
+      for (const p of ps) {
+        const [X, Y] = P(p.x, p.z), k = 0.7 + 0.5 * clamp01(0.5 + p.x / 16);
+        g.fillStyle = p.team ? '#9b111e' : '#f4f4f2'; g.fillRect(X - 7 * k, Y - 34 * k, 14 * k, 24 * k);
+        g.fillStyle = '#5a3a26'; g.fillRect(X - 4 * k, Y - 45 * k, 8 * k, 10 * k); g.fillRect(X - 5 * k, Y - 10 * k, 4 * k, 10 * k); g.fillRect(X + 1 * k, Y - 10 * k, 4 * k, 10 * k);
+      }
+      if (st.ball) { const [X, Y] = P(st.ball.x, st.ball.z); g.fillStyle = '#d8661e'; g.beginPath(); g.arc(X, Y - (st.ball.y || 0) * 14, 6, 0, TAU); g.fill(); }
+      g.fillStyle = '#e02020'; g.beginPath(); g.arc(w * 0.04, h * 0.05, 8, 0, TAU); g.fill();
+      fitText(g, 'LIVE', w * 0.085, h * 0.05, h * 0.035, w * 0.08, { color: '#fff', font: 'Arial, sans-serif', weight: '700' });
+    }
+  } else {
+    // full-screen graphics
+    const bg = mode === 'defense' ? ['#0c0c0c', '#2b2205'] : mode === 'noise' ? ['#2a1e04', '#0a0a0a'] : mode === 'final' ? ['#111', '#3b2f12'] : ['#1d1606', '#060606'];
+    const gr = g.createLinearGradient(0, 0, w, top); gr.addColorStop(0, bg[0]); gr.addColorStop(1, bg[1]);
+    g.fillStyle = gr; g.fillRect(0, 0, w, top);
+    // radiating stripes
+    g.save(); g.translate(w / 2, top * 0.55); g.rotate(st.frame * 0.06);
+    for (let i = 0; i < 16; i++) { g.rotate(TAU / 16); g.fillStyle = i % 2 ? 'rgba(207,185,145,0.10)' : 'rgba(0,0,0,0.12)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, -w * 0.2); g.lineTo(w, w * 0.2); g.fill(); }
+    g.restore();
+    if (mode === 'defense') {
+      g.fillStyle = GOLD;
+      for (let k = 0; k < 13; k++) { const x = w * 0.06 + k * w * 0.072, y = top * 0.55; g.fillRect(x, y, w * 0.03, top * 0.38); g.beginPath(); g.moveTo(x - 3, y); g.lineTo(x + w * 0.015, y - 22); g.lineTo(x + w * 0.03 + 3, y); g.fill(); }
+      g.fillRect(w * 0.04, top * 0.66, w * 0.92, 14); g.fillRect(w * 0.04, top * 0.84, w * 0.92, 14);
+      const on = st.frame % 2 === 0;
+      fitText(g, 'DE-FENSE!', w / 2, top * 0.3, top * 0.3, w * 0.9, { color: on ? GOLD : '#fff', stroke: '#000', strokeW: 12, italic: true, spacing: 6 });
+    } else if (mode === 'noise') {
+      fitText(g, 'MAKE SOME', w / 2, top * 0.2, top * 0.17, w * 0.8, { color: '#fff', stroke: '#000', strokeW: 8, spacing: 6 });
+      fitText(g, 'NOISE!', w / 2, top * 0.43, top * 0.3, w * 0.86, { color: GOLD, stroke: '#000', strokeW: 12, italic: true, spacing: 6 });
+      const m = clamp01(st.meter ?? 0.5), bw = w * 0.8, bx = w * 0.1, by = top * 0.66, bh = top * 0.16;
+      g.fillStyle = '#111'; g.fillRect(bx, by, bw, bh); g.strokeStyle = GOLD; g.lineWidth = 6; g.strokeRect(bx, by, bw, bh);
+      for (let i = 0; i < 30; i++) { if (i / 30 > m) break; g.fillStyle = i < 18 ? GOLD : i < 25 ? RUSH : '#ff4a1a'; g.fillRect(bx + 6 + i * (bw - 12) / 30, by + 6, (bw - 12) / 30 - 4, bh - 12); }
+      fitText(g, `${Math.round(88 + m * 30)} dB`, w / 2, top * 0.93, top * 0.08, w * 0.4, { color: '#fff' });
+    } else if (mode === 'final') {
+      fitText(g, 'FINAL', w / 2, top * 0.18, top * 0.16, w * 0.5, { color: '#fff', spacing: 8 });
+      fitText(g, `PURDUE ${st.home}  ·  INDIANA ${st.away}`, w / 2, top * 0.42, top * 0.15, w * 0.92, { color: GOLD, stroke: '#000', strokeW: 8 });
+      fitText(g, st.home > st.away ? 'BOILERS WIN!' : 'GOOD GAME', w / 2, top * 0.7, top * 0.2, w * 0.86, { color: st.home > st.away ? GOLD : '#fff', stroke: '#000', strokeW: 10, italic: true });
+    } else {
+      const k = 1 + 0.06 * Math.sin(st.frame * 1.7);
+      g.save(); g.translate(w / 2, top * 0.42); g.scale(k, k);
+      fitText(g, st.msg || 'BOILER UP!', 0, 0, top * 0.36, w * 0.9, { color: GOLD, stroke: '#000', strokeW: 14, italic: true, spacing: 4 });
+      g.restore();
+      if (st.msgSub) fitText(g, st.msgSub, w / 2, top * 0.78, top * 0.11, w * 0.86, { color: '#fff', stroke: '#000', strokeW: 6, spacing: 4 });
+      motionP(g, w * 0.08, top * 0.85, top * 0.14); motionP(g, w * 0.94, top * 0.85, top * 0.14);
+    }
   }
   // score bug
-  g.fillStyle = 'rgba(0,0,0,0.85)'; g.fillRect(0, h * 0.84, w, h * 0.16);
-  g.fillStyle = GOLD; g.fillRect(0, h * 0.84, w * 0.36, h * 0.16);
-  g.fillStyle = '#9b111e'; g.fillRect(w * 0.64, h * 0.84, w * 0.36, h * 0.16);
-  fitText(g, 'PURDUE', w * 0.12, h * 0.92, h * 0.085, w * 0.2, { color: '#111' });
+  g.fillStyle = 'rgba(0,0,0,0.92)'; g.fillRect(0, top, w, h - top);
+  g.fillStyle = GOLD; g.fillRect(0, top, w * 0.36, h - top);
+  g.fillStyle = '#9b111e'; g.fillRect(w * 0.64, top, w * 0.36, h - top);
+  fitText(g, 'PURDUE', w * 0.115, h * 0.905, h * 0.07, w * 0.19, { color: '#111' });
   fitText(g, String(st.home), w * 0.29, h * 0.92, h * 0.12, w * 0.12, { color: '#111' });
-  fitText(g, 'INDIANA', w * 0.88, h * 0.92, h * 0.085, w * 0.2, { color: '#fff' });
+  fitText(g, 'INDIANA', w * 0.885, h * 0.905, h * 0.07, w * 0.19, { color: '#fff' });
   fitText(g, String(st.away), w * 0.71, h * 0.92, h * 0.12, w * 0.12, { color: '#fff' });
-  fitText(g, st.clock, w * 0.5, h * 0.895, h * 0.08, w * 0.2, { color: '#fff' });
-  fitText(g, '2ND  ·  SHOT ' + st.shot, w * 0.5, h * 0.965, h * 0.045, w * 0.22, { color: RUSH, weight: '700', font: 'Arial, sans-serif' });
-  if (st.flash > 0) {
-    g.fillStyle = `rgba(0,0,0,${Math.min(0.85, st.flash)})`; g.fillRect(0, 0, w, h * 0.84);
-    fitText(g, st.msg || 'BOILER UP!', w / 2, h * 0.42, h * 0.26, w * 0.9, { color: GOLD, stroke: '#000', strokeW: 10, italic: true });
+  const tf = (n) => '•'.repeat(Math.max(0, Math.min(4, n)));
+  fitText(g, `TOL ${tf(st.tos?.[0] ?? 0)}${st.bonus?.[0] ? '  BONUS' : ''}`, w * 0.115, h * 0.968, h * 0.03, w * 0.2, { color: '#111', weight: '700', font: 'Arial, sans-serif' });
+  fitText(g, `${st.bonus?.[1] ? 'BONUS  ' : ''}TOL ${tf(st.tos?.[1] ?? 0)}`, w * 0.885, h * 0.968, h * 0.03, w * 0.2, { color: '#fff', weight: '700', font: 'Arial, sans-serif' });
+  fitText(g, st.clock, w * 0.5, h * 0.89, h * 0.08, w * 0.2, { color: '#fff' });
+  fitText(g, `${st.period || '2ND'}${st.shot !== '' && st.shot !== undefined ? '  ·  SHOT ' + st.shot : ''}`, w * 0.5, h * 0.962, h * 0.042, w * 0.24, { color: RUSH, weight: '700', font: 'Arial, sans-serif' });
+  if (st.arrow !== undefined) { g.fillStyle = '#fff'; const ax = st.arrow === 0 ? w * 0.385 : w * 0.615, d = st.arrow === 0 ? -1 : 1; g.beginPath(); g.moveTo(ax + d * 10, h * 0.92); g.lineTo(ax - d * 6, h * 0.9); g.lineTo(ax - d * 6, h * 0.94); g.fill(); }
+  if (st.flash > 0 && (mode === 'live')) {
+    g.fillStyle = `rgba(0,0,0,${Math.min(0.85, st.flash)})`; g.fillRect(0, 0, w, top);
+    fitText(g, st.msg || 'BOILER UP!', w / 2, top * 0.48, top * 0.3, w * 0.9, { color: GOLD, stroke: '#000', strokeW: 10, italic: true });
   }
   g.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);
 }
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);

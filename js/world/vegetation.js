@@ -82,8 +82,14 @@ export class InstanceSet {
 }
 
 // ---------------------------------------------------------------- species choice
-const HEIGHT = { oak: [12, 20], maple: [10, 17], locust: [10, 15], crabapple: [4.5, 6.5], redbud: [5, 7.5], spruce: [9, 18], pine: [12, 21], thuja: [4.5, 8] };
+const HEIGHT = { oak: [12, 20], maple: [10, 17], locust: [10, 15], crabapple: [4.5, 6.5], redbud: [5, 7.5], elm: [14, 22], linden: [10, 16], ginkgo: [9, 15], spruce: [9, 18], pine: [12, 21], thuja: [4.5, 8] };
 
+// Mix of a Midwest campus: oaks, sugar/red maples, honey locust, elms, lindens, ginkgo, crabapples and redbuds, with
+// spruce/pine groups and arborvitae screens near buildings. Plantings come in groups: inside a ~45 m cell a single
+// species often repeats (an avenue of locusts, a grove of oaks).
+const CAMPUS = [['oak', 0.2], ['maple', 0.22], ['locust', 0.13], ['elm', 0.09], ['linden', 0.1], ['ginkgo', 0.05], ['crabapple', 0.12], ['redbud', 0.09]];
+const WOOD = [['oak', 0.4], ['maple', 0.3], ['elm', 0.12], ['locust', 0.08], ['linden', 0.1]];
+const pickW = (tab, u) => { for (const [k, w] of tab) { if (u < w) return SP[k]; u -= w; } return SP[tab[0][0]]; };
 function pickSpecies(r, isWood, nb5, nb12, clus) {
   const conP = isWood ? 0.14 : Math.min(0.62, 0.12 + (nb5 ? 0.22 : 0) + (nb12 ? 0.1 : 0) + (clus > 0.8 ? 0.32 : 0));
   if (r() < conP) {
@@ -91,8 +97,9 @@ function pickSpecies(r, isWood, nb5, nb12, clus) {
     return nb5 && c < 0.45 ? SP.thuja : c < 0.62 ? SP.spruce : SP.pine;
   }
   const d = r();
-  if (isWood) return d < 0.45 ? SP.oak : d < 0.85 ? SP.maple : SP.locust;
-  return d < 0.27 ? SP.oak : d < 0.57 ? SP.maple : d < 0.78 ? SP.locust : d < 0.9 ? SP.crabapple : SP.redbud;
+  if (isWood) return pickW(WOOD, d);
+  if (hash1(d * 7919.3) < 0.4) return pickW(CAMPUS, (clus * 7.13) % 1); // the group's species (no extra r(): sizes/yaws stay put)
+  return pickW(CAMPUS, d);
 }
 
 // ---------------------------------------------------------------- main
@@ -109,7 +116,9 @@ export async function buildVegetation(ctx, parent, helpers) {
   VU.uFar.value.set(Math.min(quality.drawDistance || 1600, 2400), detail === 'high' ? 260 : 180);
   const hedgeD = detail === 'high' ? 170 : detail === 'med' ? 120 : 0;
 
-  const geos = buildSpeciesGeometries();
+  const geos = buildSpeciesGeometries(detail);
+  // scale trees by the real model height (the crown envelope is irregular), so target heights are met exactly
+  geos.forEach((g, i) => { if (!SPECIES[i].shrub) SPECIES[i].H = g.boundingBox.max.y; });
   const hedgeGeo = buildHedgeGeometry();
   setupImpostorUniforms(geos);
   await yieldFrame();

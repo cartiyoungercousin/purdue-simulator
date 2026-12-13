@@ -225,12 +225,14 @@ export function buildDetail(ctx, parent, helpers) {
   }
   const inGrid = (G, x, z) => G.query(x, z, 0, (f) => x >= f.bb[0] && x <= f.bb[2] && z >= f.bb[1] && z <= f.bb[3] && pointInPoly(x, z, f.p, f.holes));
 
+  const lmPl = [['engineeringFountain', 15.6], ['loebFountain', 15]].map(([k, R]) => data.landmarks?.[k] && [data.landmarks[k].x, data.landmarks[k].z, R]).filter(Boolean);
+  const inLmPlaza = (x, z) => lmPl.some(([px, pz, R]) => Math.hypot(x - px, z - pz) < R);
   // mulch rings around lawn trees, iron grates for plaza trees
   const T = data.trees;
   let rings = 0, grates = 0;
   for (let i = 0; i < T.length; i += 2) {
     const x = T[i], z = T[i + 1];
-    if (inBuilding(x, z)) continue;
+    if (inBuilding(x, z) || inLmPlaza(x, z)) continue;
     if (inGrid(plazaGrid, x, z)) { square(x, z, 1, 0, 1.5, 1.5, 2, 11.95); grates++; continue; }
     const h = hash1(i * 13 + 7);
     if (h > 0.55 || onAnyWay(x, z, 1.4)) continue;
@@ -310,8 +312,19 @@ export function buildDetail(ctx, parent, helpers) {
 
   // tactile pads at crossing ends; drain grates along kerbed road edges
   let pads = 0, drains = 0;
+  // tactile warning pads on the kerb ramps of every carriageway crossing (roads.js publishes the kerb points),
+  // just behind the kerb line, the full ramp width, facing the road
+  for (const cw of ctx.crosswalks || []) {
+    if (!cw.kerbs) continue;
+    for (const K of cw.kerbs) {
+      let dx = cw.x - K[0], dz = cw.z - K[1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+      square(K[0] - dx * 0.45, K[1] - dz * 0.45, dx, dz, 0.6, Math.min(3.6, (cw.W || 3) * 0.85), 3, 12.6);
+      pads++;
+    }
+  }
   for (const rd of data.roads) {
     if (rd.fw === 'crossing' && rd.p.length >= 4) {
+      if (ctx.crosswalks) continue; // placed at the real kerb ramps below
       const n = rd.p.length / 2;
       const w = Math.max(2.4, Math.min(rd.w || 3, 4));
       for (const [i, j] of [[0, 1], [n - 1, n - 2]]) {
