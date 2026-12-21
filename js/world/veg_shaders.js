@@ -9,8 +9,8 @@ import { SPECIES, FIRST_SHRUB } from './veg_trees.js';
 const NS = SPECIES.length;
 
 // albedo calibration (linear): foliage ~0.08-0.12, bark ~0.12-0.15. Index = atlas cell.
-export const LEAF_GAIN_PROC = [0.62, 0.6, 0.58, 0.6, 1.0, 1.0, 0.95, 1.4, 0.75, 0.6, 0.62, 0.6];
-export const LEAF_GAIN_PHOTO = [0.3, 0.43, 0.42, 0.33, 1.45, 1.0, 1.05, 2.2, 0.5, 0.45, 1.0, 0.3];
+export const LEAF_GAIN_PROC = [0.62, 0.6, 0.58, 0.6, 1.0, 1.0, 0.95, 2.1, 0.75, 0.6, 0.62, 0.6];
+export const LEAF_GAIN_PHOTO = [0.3, 0.43, 0.42, 0.33, 1.45, 1.0, 1.05, 3.4, 0.5, 0.45, 1.0, 0.3];
 export const VU = {
   uTime: null, uWind: { value: 1 },
   uViewPos: { value: new THREE.Vector3() },
@@ -92,7 +92,7 @@ vec3 vegSeason(vec3 c, float cell, float prof, float cardR, float treeR, vec4 S)
   else au = vec3(0.4, 0.32, 0.05);                                                                 // redbud yellow
   float t = clamp(S.y * 1.7 - (1.0 - cardR) * (prof > 2.5 ? 0.15 : 0.7) + (treeR - 0.5) * 0.35, 0.0, 1.0);
   c = mix(c, au * k, t);
-  if (cell < 0.5 && prof < 0.5) c = mix(c, vec3(0.13, 0.075, 0.035) * k, clamp((1.0 - S.x) * (1.0 - S.z) * 1.3, 0.0, 1.0)); // winter-held oak leaves
+  if (cell < 0.5 && prof < 0.5) c = mix(c, vec3(0.33, 0.2, 0.105) * mix(1.0, k, 0.6), clamp((1.0 - S.x) * (1.0 - S.z) * 1.3, 0.0, 1.0)); // winter-held oak leaves
   c = mix(c, c * vec3(1.2, 1.32, 0.68), S.z * 0.55);  // spring flush
   if (prof < 0.5 && (cell > 2.5 && cell < 3.5 || cell > 9.5)) {        // blossoms
     float b = S.z * step(0.3, fract(cardR * 5.3)) * (1.0 - S.x * 0.6);
@@ -113,11 +113,19 @@ void RE_Direct_Veg(const in IncidentLight directLight, const in vec3 geometryPos
     float wrap = clamp((nl + 0.45) / 1.45, 0.0, 1.0) - clamp(nl, 0.0, 1.0);
     float through = clamp(-nl, 0.0, 1.0);
     float fwd = pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), 4.0);
-    reflectedLight.directDiffuse += directLight.color * gVegTC * gVegT * (0.35 * wrap + 0.45 * through + 1.6 * fwd * (0.4 + 0.6 * through)) * RECIPROCAL_PI;
+    reflectedLight.directDiffuse += directLight.color * gVegTC * gVegT * (0.55 * wrap + 0.6 * through + 1.6 * fwd * (0.4 + 0.6 * through)) * RECIPROCAL_PI;
   }
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Veg
+// skylight inside a crown has bounced off (and passed through) other leaves: it arrives warmer and greener than raw blue sky
+void RE_IndirectDiffuse_Veg(const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
+  vec3 ir = irradiance;
+  if (gVegT > 0.0) { float l = dot(ir, vec3(0.2126, 0.7152, 0.0722)); ir = mix(ir, l * vec3(1.12, 1.06, 0.74), 0.65 * gVegT) * (1.0 + 0.45 * gVegT); }
+  RE_IndirectDiffuse_Physical(ir, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+}
+#undef RE_IndirectDiffuse
+#define RE_IndirectDiffuse RE_IndirectDiffuse_Veg
 `;
 
 const PERTURB = /* glsl */`
@@ -213,7 +221,8 @@ const NEAR_COLOR = /* glsl */`
     float cell_ = vegCardCell(vV.y, prof_, vCard, vTreeR, uSeasonV);
     if (vegThin(cell_, vCard)) discard;
     vec2 auv_ = vegCellUV(cell_, vUv2);
-    a_ = vegMipAlpha(tLeafA, auv_);
+    // bare twigs thin out with distance instead of filling in: a winter crown is a haze you can see the sky through
+    a_ = cell_ > 6.5 && cell_ < 7.5 ? mix(vegMipAlpha(tLeafA, auv_), texture2D(tLeafA, auv_).r, 0.55) : vegMipAlpha(tLeafA, auv_);
     // very close to the camera, cutouts shrink smoothly (no dotted dither); edge-on cards fade out
     a_ -= (1.0 - smoothstep(0.35, 1.6, cdist_)) * 0.7;
     vec3 gN_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
@@ -261,7 +270,7 @@ export function nearMaterial(ctx) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: msaa, roughness: 0.8, metalness: 0 });
   VU.uTime = ctx.uniforms.uTime;
   patch(m, {
-    key: 'veg-near-v2', world: true, clouds: true, season: true,
+    key: 'veg-near-v3', world: true, clouds: true, season: true,
     uniforms: {
       uTime: ctx.uniforms.uTime, uWind: VU.uWind, uViewPos: VU.uViewPos, uFadeN: VU.uFadeN,
       tLeafC: VT.tLeafC, tLeafA: VT.tLeafA, tBark0C: VT.tBark0C, tBark0N: VT.tBark0N, tBark1C: VT.tBark1C, tBark1N: VT.tBark1N,
@@ -276,7 +285,7 @@ export function nearMaterial(ctx) {
       color_fragment: { after: NEAR_COLOR },
       normal_fragment_maps: { after: NEAR_NORMAL },
       roughnessmap_fragment: { after: 'roughnessFactor = kind_ < 1.5 ? 0.93 : 0.62;' },
-      lights_physical_fragment: { before: weatherGLSL(0.9, 0.18, 0.35) },
+      lights_physical_fragment: { before: weatherGLSL(0.9, 0.18, 0.35), after: 'material.specularColor *= kind_ < 1.5 ? 0.45 : 0.4; material.specularF90 = 0.35;' },
     },
   });
   return m;
@@ -356,7 +365,9 @@ void vegImp(float row, out vec4 c, out vec4 n) {
   c.a *= 1.0 + clamp(lod, 0.0, 5.0) * 0.18;
 }
 float vegImpLeaf(float prof, float cell, float bareRow, vec2 uv, out float cardR) {
-  cardR = vegH12(floor(uv * vec2(14.0, 18.0)) + vImpI.w * 91.0);
+  vec2 cu = uv * vec2(24.0, 31.0); float cs = vImpI.w * 40.0;     // ragged leaf clumps (warped cells), not a visible grid
+  cu += 0.55 * sin(cu.yx * vec2(2.3, 2.9) + cs) + 0.3 * sin(cu.yx * vec2(7.1, 6.3) - cs);
+  cardR = vegH12(floor(cu) + vImpI.w * 91.0);
   if (bareRow < 0.0) return 1.0;
   float cc = vegCardCell(cell, prof, cardR, vImpI.w, uSeasonV);
   return cc < 6.5 || cc > 7.5 ? 1.0 : 0.0;
@@ -370,7 +381,7 @@ const IMP_COLOR = /* glsl */`
   float cell_ = uSpCell[spI_];
   vec4 cL_, nL_, cB_ = vec4(0.0), nB_ = vec4(0.5, 0.5, 1.0, 0.0);
   vegImp(vImpI.x, cL_, nL_);
-  if (br_ >= 0.0) vegImp(br_, cB_, nB_);
+  if (br_ >= 0.0) { vegImp(br_, cB_, nB_); cB_.a *= 0.8; }
   float cardR_;
   float prof_ = uSpProf[spI_];
   float on_ = vegImpLeaf(prof_, cell_, br_, vImpUv, cardR_);
@@ -401,7 +412,7 @@ export function impostorMaterial(ctx) {
   const msaa = ctx.quality?.name !== 'low';
   const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: msaa, roughness: 0.75, metalness: 0 });
   patch(m, {
-    key: 'veg-imp-v2', world: true, clouds: true, season: true,
+    key: 'veg-imp-v4', world: true, clouds: true, season: true,
     uniforms: impUniforms(ctx),
     vertexPars: 'uniform vec3 uSunDirW;' + IMP_VPARS,
     vBegin: IMP_VBEGIN,
@@ -423,7 +434,7 @@ export function impostorMaterial(ctx) {
       lights_physical_pars_fragment: { after: VEG_RE },
       color_fragment: { after: IMP_COLOR },
       normal_fragment_maps: { after: 'normal = normalize((viewMatrix * vec4(impNW_, 0.0)).xyz);' },
-      lights_physical_fragment: { before: weatherGLSL(0.8, 0.15, 0.2) },
+      lights_physical_fragment: { before: weatherGLSL(0.8, 0.15, 0.2), after: 'material.specularColor *= 0.4; material.specularF90 = 0.35;' },
     },
   });
   return m;
@@ -432,7 +443,7 @@ export function impostorDepthMaterial(ctx) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
   m.defines = { IMP_SHADOW: '' };
   patch(m, {
-    key: 'veg-imp-depth-v2', season: true,
+    key: 'veg-imp-depth-v3', season: true,
     uniforms: impUniforms(ctx),
     vertexPars: 'uniform vec3 uSunDirW;' + IMP_VPARS,
     vBegin: IMP_VBEGIN,

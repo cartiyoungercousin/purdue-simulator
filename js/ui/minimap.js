@@ -1,8 +1,12 @@
-// Circular rotating minimap + full-screen blueprint site plan.
+// The pocket map (round, brass rim, turns with you) and the fold-out campus map (M).
 import { h, clamp } from './dom.js';
-import { drawCampus, drawTrainGlyph, MAP_COLORS } from './campusMap.js';
-import { CLOSE_ICON } from './icons.js';
+import { drawCampus, drawTrainGlyph, iconImage, MAP_COLORS } from './campusMap.js';
+import { CLOSE_ICON, ICONS } from './icons.js';
+import { placeInfo } from './lore.js';
 
+const HAND = 'Kalam, "Segoe Print", cursive', SIGN = 'Overpass, "Segoe UI", sans-serif';
+
+const ROSE = `<svg viewBox="0 0 64 64" stroke="#241e19" stroke-width="1.6" stroke-linejoin="round"><circle cx="32" cy="34" r="20" fill="#fbf6ea"/><circle cx="32" cy="34" r="16" fill="none" stroke-dasharray="1.5 3.500"/><path d="M32 8 L37 34 H27Z" fill="#c2452d"/><path d="M32 60 L27 34 H37Z" fill="#fff"/><path d="M8 34 L32 30 V38Z M56 34 L32 38 V30Z" fill="#cfb991"/><path d="M32 8 L37 34 H32Z" fill="#8f2f1d" stroke="none"/><circle cx="32" cy="34" r="3" fill="#daaa00"/><text x="32" y="7" text-anchor="middle" font-family="Graduate, serif" font-size="9" fill="#241e19" stroke="none">N</text></svg>`;
 const RANGE_M = 150; // meters from centre to ring
 
 function ringSVG() {
@@ -67,8 +71,8 @@ export class Minimap {
     const ppm = r / RANGE_M; // device px per meter
     c.translate(r, r);
     c.rotate(heading);
-    const pre = this.pre;
-    if (pre) {
+    for (const pre of this.pre ? [this.pre, this.pre.airport] : []) {
+      if (!pre) continue;
       const k = ppm / pre.s;
       c.save();
       c.scale(k, k);
@@ -79,15 +83,18 @@ export class Minimap {
       if (sx1 > sx0 && sz1 > sz0) c.drawImage(pre.canvas, sx0, sz0, sx1 - sx0, sz1 - sz0, sx0 - ox, sz0 - oz, sx1 - sx0, sz1 - sz0);
       c.restore();
     }
-    // blueprint grid every 50 m (world-aligned)
-    c.strokeStyle = 'rgba(207,185,145,0.07)';
-    c.lineWidth = 1;
-    c.beginPath();
-    const g = 50, ext = RANGE_M * 1.5;
-    for (let gx = Math.ceil((x - ext) / g) * g; gx <= x + ext; gx += g) { c.moveTo((gx - x) * ppm, -ext * ppm); c.lineTo((gx - x) * ppm, ext * ppm); }
-    for (let gz = Math.ceil((z - ext) / g) * g; gz <= z + ext; gz += g) { c.moveTo(-ext * ppm, (gz - z) * ppm); c.lineTo(ext * ppm, (gz - z) * ppm); }
-    c.stroke();
     c.restore();
+    // landmark stickers, kept upright
+    if (this.model) {
+      const cs = Math.cos(heading), sn = Math.sin(heading), sz = Math.max(16, W * 0.125);
+      for (const l of this.model.labels) {
+        if (!l.lm) continue;
+        const dx = (l.x - x) * ppm, dz = (l.z - z) * ppm, px = dx * cs - dz * sn, pz = dx * sn + dz * cs;
+        if (px * px + pz * pz > (r - sz * 0.6) ** 2 || px * px + pz * pz < (sz * 0.7) ** 2) continue;
+        const k = placeInfo(l.name).icon, im = iconImage(k, ICONS[k]);
+        if (im) c.drawImage(im, r + px - sz / 2, r + pz - sz / 2, sz, sz); else this.dirty = true;
+      }
+    }
     // collectibles (found only), kept upright
     if (collectibles && collectibles.length) {
       const cs = Math.cos(heading), sn = Math.sin(heading);
@@ -103,16 +110,16 @@ export class Minimap {
     // view cone + player arrow (always pointing up)
     const u = W / 100;
     const grad = c.createRadialGradient(r, r, 0, r, r, r * 0.55);
-    grad.addColorStop(0, 'rgba(218,170,0,0.28)'); grad.addColorStop(1, 'rgba(218,170,0,0)');
+    grad.addColorStop(0, 'rgba(169,81,58,0.42)'); grad.addColorStop(1, 'rgba(169,81,58,0)');
     c.fillStyle = grad;
     c.beginPath(); c.moveTo(r, r); c.arc(r, r, r * 0.55, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55); c.closePath(); c.fill();
     c.beginPath();
     c.moveTo(r, r - 5.2 * u); c.lineTo(r + 3.6 * u, r + 3.8 * u); c.lineTo(r, r + 2 * u); c.lineTo(r - 3.6 * u, r + 3.8 * u); c.closePath();
-    c.fillStyle = '#daaa00'; c.strokeStyle = '#0b0b0c'; c.lineWidth = Math.max(1.5, 0.9 * u); c.lineJoin = 'round';
-    c.stroke(); c.fill();
-    // inner vignette
-    const vg = c.createRadialGradient(r, r, r * 0.72, r, r, r);
-    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+    c.fillStyle = '#c2452d'; c.strokeStyle = '#fffdf5'; c.lineWidth = Math.max(3, 2 * u); c.lineJoin = 'round';
+    c.stroke(); c.fill(); c.strokeStyle = '#241e19'; c.lineWidth = Math.max(1, 0.5 * u); c.stroke();
+    // glass edge
+    const vg = c.createRadialGradient(r, r, r * 0.8, r, r, r);
+    vg.addColorStop(0, 'rgba(60,40,15,0)'); vg.addColorStop(1, 'rgba(60,40,15,0.42)');
     c.fillStyle = vg; c.beginPath(); c.arc(r, r, r, 0, Math.PI * 2); c.fill();
   }
 }
@@ -130,19 +137,18 @@ export class FullMap {
       this.canvas,
       h('div', { class: 'pu-map-frame', 'aria-hidden': 'true' }),
       h('header', { class: 'pu-map-head' },
-        h('div', { class: 'pu-bubble' }, h('span', { text: '0' }), h('span', { text: 'A-001' })),
-        h('div', null, h('div', { class: 'pu-map-title', text: 'Site Plan' }), h('div', { class: 'pu-map-sub', text: 'PURDUE UNIVERSITY · WEST LAFAYETTE CAMPUS · DATUM: BELL TOWER (0,0)' })),
-        h('button', { class: 'pu-map-close', type: 'button', 'aria-label': 'Close map', onclick: () => this.onClose?.(), html: `${CLOSE_ICON}<span>M · ESC</span>` })),
+        h('div', { class: 'pu-map-cart' }, h('span', { class: 'pu-map-rose', 'aria-hidden': 'true', html: ROSE }), h('div', null, h('div', { class: 'pu-map-title', text: 'Purdue, all of it' }), h('div', { class: 'pu-map-sub', text: 'Folded wrong at least twice. North is up.' }))),
+        h('button', { class: 'pu-x pu-map-close', type: 'button', 'aria-label': 'Close map', onclick: () => this.onClose?.() }, h('span', { class: 'pu-x-ico', html: CLOSE_ICON }), h('kbd', { text: 'M' }))),
       h('div', { class: 'pu-map-legend' },
-        ...[['lm', 'Landmark'], ['bldg', 'Building'], ['grass', 'Lawn / park'], ['water', 'Water'], ['parking', 'Parking'], ['road', 'Road'], ['foot', 'Footpath']]
+        ...[['lm', 'Can’t miss it'], ['bldg', 'Class, probably'], ['grass', 'Good for a nap'], ['water', 'Water'], ['parking', 'Parking (ha)'], ['road', 'Street'], ['foot', 'Shortcut']]
           .map(([k, t]) => h('div', null, h('i', { style: { background: MAP_COLORS[k] === MAP_COLORS.bldg ? MAP_COLORS.bldgUniv : MAP_COLORS[k] }, class: `k-${k}` }), t)),
-        h('div', null, h('i', { class: 'k-you' }), 'You'),
-        h('div', null, h('i', { class: 'k-train' }), 'Train found')),
+        h('div', null, h('i', { class: 'k-you' }), 'You!'),
+        h('div', null, h('i', { class: 'k-train', html: ICONS.train }), 'Train you found')),
       h('div', { class: 'pu-map-tools' },
         btn('+', 'Zoom in', () => this.zoomBy(1.4)),
         btn('&minus;', 'Zoom out', () => this.zoomBy(1 / 1.4)),
         btn('<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="10" cy="10" r="3"/><circle cx="10" cy="10" r="7"/><path d="M10 0v4M10 16v4M0 10h4M16 10h4"/></svg>', 'Centre on me', () => this.center())),
-      h('div', { class: 'pu-map-foot' }, this.scaleBar, h('div', { class: 'pu-map-hint' }, 'SCROLL ZOOM · DRAG PAN · ', this.coordTxt)),
+      h('div', { class: 'pu-map-foot' }, this.scaleBar, h('div', { class: 'pu-map-hint' }, matchMedia('(pointer: coarse)').matches ? 'Drag to move, + and − to zoom. ' : 'Drag to move, scroll to zoom. ', this.coordTxt)),
     );
     this.model = null; this.pre = null;
     this.open = false;
@@ -185,7 +191,7 @@ export class FullMap {
     const r = this.canvas.getBoundingClientRect();
     const wx = this.view.cx + (e.clientX - r.left - this.W / 2) / this.view.scale;
     const wz = this.view.cz + (e.clientY - r.top - this.H / 2) / this.view.scale;
-    this.coordTxt.textContent = `${wx >= 0 ? 'E' : 'W'} ${Math.abs(wx).toFixed(0)} m · ${wz >= 0 ? 'S' : 'N'} ${Math.abs(wz).toFixed(0)} m`;
+    this.coordTxt.textContent = (() => { const d = Math.hypot(wx - this.player.x, wz - this.player.z); return d < 25 ? 'You’re right here.' : `That’s a ${Math.max(1, Math.round(d / 80))} minute walk.`; })();
   }
   _minScale() {
     if (!this.model) return 0.15;
@@ -239,12 +245,12 @@ export class FullMap {
   render(t = 0) {
     const c = this.ctx, dpr = this.dpr, W = this.W, H = this.H, v = this.view;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = '#0e0e0d';
+    c.fillStyle = '#d9d5b4';
     c.fillRect(0, 0, this.canvas.width, this.canvas.height);
     if (!this.model) {
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c.fillStyle = 'rgba(207,185,145,.7)'; c.font = '12px "JetBrains Mono", monospace'; c.textAlign = 'center';
-      c.fillText('SURVEYING CAMPUS…', W / 2, H / 2);
+      c.fillStyle = '#5e4a2e'; c.font = `22px ${HAND}`; c.textAlign = 'center';
+      c.fillText('Unfolding...', W / 2, H / 2);
       return;
     }
     const k = v.scale * dpr; // device px per meter
@@ -257,29 +263,20 @@ export class FullMap {
       c.imageSmoothingQuality = 'high';
       c.setTransform(q, 0, 0, q, ox + pre.minx * k, oz + pre.minz * k);
       c.drawImage(pre.canvas, 0, 0);
+      const a = pre.airport;
+      if (a) { const qa = k / a.s; c.setTransform(qa, 0, 0, qa, ox + a.minx * k, oz + a.minz * k); c.drawImage(a.canvas, 0, 0); }
     } else {
       c.setTransform(k, 0, 0, k, ox, oz);
       c.fillStyle = MAP_COLORS.bg;
       c.fillRect(view[0], view[1], view[2] - view[0], view[3] - view[1]);
       drawCampus(c, this.model, view, k);
+      if (this.model.airport) drawCampus(c, this.model.airport, view, k);
     }
-    // grid
+    // fold lines every 500 m, like a map that has lived in a back pocket
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const steps = [25, 50, 100, 250, 500, 1000];
-    const step = steps.find((st) => st * v.scale >= 90) || 1000;
-    c.lineWidth = 1;
-    c.font = '500 10px "JetBrains Mono", ui-monospace, monospace';
-    c.textBaseline = 'top';
     const sx = (wx) => (wx - v.cx) * v.scale + W / 2, sz = (wz) => (wz - v.cz) * v.scale + H / 2;
-    c.beginPath();
-    for (let gx = Math.ceil(view[0] / step) * step; gx <= view[2]; gx += step) { const X = Math.round(sx(gx)) + 0.5; c.moveTo(X, 0); c.lineTo(X, H); }
-    for (let gz = Math.ceil(view[1] / step) * step; gz <= view[3]; gz += step) { const Y = Math.round(sz(gz)) + 0.5; c.moveTo(0, Y); c.lineTo(W, Y); }
-    c.strokeStyle = 'rgba(207,185,145,0.075)';
-    c.stroke();
-    c.fillStyle = 'rgba(207,185,145,0.5)';
-    c.textAlign = 'left';
-    for (let gx = Math.ceil(view[0] / step) * step; gx <= view[2]; gx += step) c.fillText(gx === 0 ? '0' : `${gx > 0 ? 'E' : 'W'}${Math.abs(gx)}`, Math.round(sx(gx)) + 4, 74);
-    for (let gz = Math.ceil(view[1] / step) * step; gz <= view[3]; gz += step) if (sz(gz) > 90) c.fillText(gz === 0 ? '0' : `${gz > 0 ? 'S' : 'N'}${Math.abs(gz)}`, 34, Math.round(sz(gz)) + 4);
+    for (let gx = Math.ceil(view[0] / 500) * 500; gx <= view[2]; gx += 500) { const X = Math.round(sx(gx)); c.fillStyle = 'rgba(255,255,255,.38)'; c.fillRect(X - 1, 0, 1, H); c.fillStyle = 'rgba(90,66,34,.2)'; c.fillRect(X, 0, 2, H); }
+    for (let gz = Math.ceil(view[1] / 500) * 500; gz <= view[3]; gz += 500) { const Y = Math.round(sz(gz)); c.fillStyle = 'rgba(255,255,255,.38)'; c.fillRect(0, Y - 1, W, 1); c.fillStyle = 'rgba(90,66,34,.2)'; c.fillRect(0, Y, W, 2); }
 
     // labels
     this._labels(c, sx, sz, W, H);
@@ -294,18 +291,18 @@ export class FullMap {
     // player
     const P = this.player, X = sx(P.x), Y = sz(P.z);
     const pulse = (t / 1400) % 1;
-    c.strokeStyle = `rgba(218,170,0,${0.6 * (1 - pulse)})`;
-    c.lineWidth = 1.5;
-    c.beginPath(); c.arc(X, Y, 8 + pulse * 22, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = `rgba(194,69,45,${0.75 * (1 - pulse)})`;
+    c.lineWidth = 2.5;
+    c.beginPath(); c.arc(X, Y, 10 + pulse * 24, 0, Math.PI * 2); c.stroke();
     c.save();
     c.translate(X, Y); c.rotate(-P.heading);
-    c.beginPath(); c.moveTo(0, -12); c.lineTo(8, 9); c.lineTo(0, 4.5); c.lineTo(-8, 9); c.closePath();
-    c.fillStyle = '#daaa00'; c.strokeStyle = '#0b0b0c'; c.lineWidth = 2.2; c.lineJoin = 'round';
-    c.stroke(); c.fill();
+    c.beginPath(); c.moveTo(0, -15); c.lineTo(10, 11); c.lineTo(0, 5.5); c.lineTo(-10, 11); c.closePath();
+    c.fillStyle = '#c2452d'; c.strokeStyle = '#fffdf5'; c.lineWidth = 6; c.lineJoin = 'round';
+    c.stroke(); c.fill(); c.strokeStyle = '#241e19'; c.lineWidth = 1.6; c.stroke();
     c.restore();
-    c.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
+    c.font = `700 19px ${HAND}`;
     c.textAlign = 'left'; c.textBaseline = 'middle';
-    this._halo(c, 'YOU', X + 16, Y - 10, '#daaa00');
+    this._halo(c, 'you are here', X + 18, Y - 12, '#a83721');
 
     // scale bar (DOM, only when changed)
     if (this._lastScale !== v.scale) {
@@ -317,7 +314,7 @@ export class FullMap {
     }
   }
   _halo(c, txt, x, y, fill) {
-    c.lineWidth = 3.5; c.strokeStyle = 'rgba(12,12,11,0.9)'; c.lineJoin = 'round';
+    c.lineWidth = 4; c.strokeStyle = 'rgba(255,252,240,0.92)'; c.lineJoin = 'round';
     c.strokeText(txt, x, y);
     c.fillStyle = fill; c.fillText(txt, x, y);
   }
@@ -334,22 +331,25 @@ export class FullMap {
       if (Y < 60 || Y > H - 40 || X < -300 || X > W + 300) continue;
       const pxArea = l.area * v.scale * v.scale;
       if (!l.lm && !l.poi && pxArea < 380) continue;
-      let txt, font, color;
+      let txt, font, color, ico = null;
       if (l.lm) {
-        txt = l.name; font = `700 ${Math.round(clamp(13 + v.scale * 2, 14, 20))}px "Barlow Condensed", "Arial Narrow", sans-serif`; color = '#e9d7ad';
+        txt = l.name; font = `700 ${Math.round(clamp(14 + v.scale * 2, 15, 21))}px ${HAND}`; color = '#3a2a12';
       } else {
         const short = v.scale < 0.75 && l.code;
         if (v.scale < 0.45 && !l.code && !l.poi) continue;
-        txt = (short ? l.code : l.name).toUpperCase();
-        font = `500 ${v.scale > 2.5 ? 11 : 10}px "JetBrains Mono", ui-monospace, monospace`;
-        color = l.poi ? 'rgba(170,200,150,0.85)' : 'rgba(236,228,212,0.82)';
+        txt = short ? l.code : l.name;
+        font = `700 ${v.scale > 2.5 ? 13 : 11.5}px ${SIGN}`;
+        color = l.poi ? '#3f6126' : '#4c2a1e';
       }
+      if (l.lm || v.scale > 1.6) { const k = placeInfo(l.name).icon; ico = iconImage(k, ICONS[k]); }
+      const is = ico ? (l.lm ? clamp(26 + v.scale * 5, 28, 46) : 24) : 0;
       c.font = font;
       const w = c.measureText(txt).width;
-      const r = [X - w / 2 - 4, Y - 8, X + w / 2 + 4, Y + 8];
+      const r = [X - Math.max(w, is) / 2 - 4, Y - 9 - is, X + Math.max(w, is) / 2 + 4, Y + 9];
       if (r[0] < 24 || r[2] > W - 24 || hit(r)) continue;
       placed.push(r);
-      this._halo(c, txt, X, Y, color);
+      if (ico) c.drawImage(ico, X - is / 2, Y - is - 5, is, is);
+      this._halo(c, txt, X, Y + (ico ? 3 : 0), color);
       n++;
     }
   }

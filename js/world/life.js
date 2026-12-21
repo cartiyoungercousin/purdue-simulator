@@ -6,8 +6,9 @@ import { patch } from './shaders.js';
 import { InstanceSet, cullStatic } from './instances.js';
 import { layerY } from './ground.js';
 import { SHADOW_PASS } from '../core/shadows.js';
-import { pedestrianGeometry, pedestrianGeometryFar } from '../core/character.js';
+import { pedestrianGeometryFar } from '../core/character.js';
 import { pedestrianGeometryClose } from './ped_close.js';
+import { carParts, CAR_GLSL, CAR_VARY, CAR_VERT } from './car_model.js';
 import { buildFootGraph } from './life_paths.js';
 import { createSocial, LINES } from './life_social.js';
 import { createTalk } from './life_talk.js';
@@ -36,68 +37,9 @@ function part(g, col, body = 0.5, extra = null) {
 const boxG = (w, h, d, x, y, z) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return g; };
 
 // Hexahedron with a narrower top (car cabins). Bottom x0..x1 width wb at y0, top tx0..tx1 width wt at y1.
-function cabin(x0, x1, tx0, tx1, wb, wt, y0, y1) {
-  const v = [
-    [x0, y0, -wb / 2], [x1, y0, -wb / 2], [x1, y0, wb / 2], [x0, y0, wb / 2],
-    [tx0, y1, -wt / 2], [tx1, y1, -wt / 2], [tx1, y1, wt / 2], [tx0, y1, wt / 2],
-  ];
-  const faces = [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]];
-  const pos = [];
-  const c = new THREE.Vector3(((x0 + x1 + tx0 + tx1) / 4), (y0 + y1) / 2, 0);
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Vector3();
-  for (const f of faces) {
-    const P = f.map((i) => v[i]);
-    a.fromArray(P[0]); b.fromArray(P[1]); d.fromArray(P[2]);
-    n.subVectors(b, a).cross(m.subVectors(d, a));
-    m.fromArray(P[0]).sub(c);
-    const order = n.dot(m) >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-    for (const k of order) pos.push(...P[k]);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
-  return g;
-}
-
-function wheel(r, w, x, z) {
-  const g = new THREE.CylinderGeometry(r, r, w, 10);
-  g.rotateX(Math.PI / 2);
-  g.translate(x, r, z);
-  return g;
-}
 
 const DARK = lin('#16181a'), GLASS = lin('#1b2630'), TYRE = lin('#141414'), RIM = lin('#8d9196');
 const TAIL = lin('#7a1010'), HEAD = lin('#e8e4d8'), WHITE = [1, 1, 1];
-
-function carGeo(type) {
-  const P = [];
-  let L, W, h0, h1, r, cab;
-  if (type === 0) { L = 4.6; W = 1.8; h0 = 0.3; h1 = 0.9; r = 0.32; cab = [-1.45, 0.95, -1.0, 0.35, 1.38]; }      // sedan
-  else if (type === 1) { L = 4.75; W = 1.92; h0 = 0.38; h1 = 1.12; r = 0.38; cab = [-2.15, 1.05, -2.0, 0.6, 1.78]; } // SUV
-  else { L = 4.05; W = 1.76; h0 = 0.3; h1 = 0.92; r = 0.31; cab = [-1.85, 0.75, -1.75, 0.1, 1.5]; }                // hatch
-  // lower body with slightly chamfered nose
-  P.push(part(boxG(L, h1 - h0, W, 0, (h0 + h1) / 2, 0), WHITE, 1));
-  P.push(part(cabin(cab[0], cab[1], cab[2], cab[3], W * 0.94, W * 0.8, h1, cab[4]), GLASS, 0));
-  P.push(part(boxG(cab[3] - cab[2] - 0.1, 0.05, W * 0.78, (cab[2] + cab[3]) / 2, cab[4] + 0.02, 0), WHITE, 1)); // roof
-  // pillars (B-pillar)
-  P.push(part(boxG(0.12, cab[4] - h1, W * 0.88, (cab[0] + cab[1]) / 2 - 0.1, (h1 + cab[4]) / 2, 0), WHITE, 1));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    P.push(part(wheel(r, 0.24, sx * (L / 2 - 0.85), sz * (W / 2 - 0.1)), TYRE, 0.5));
-    P.push(part(wheel(r * 0.55, 0.26, sx * (L / 2 - 0.85), sz * (W / 2 - 0.1)), RIM, 0.5));
-  }
-  P.push(part(boxG(0.06, 0.12, W * 0.8, L / 2, h1 - 0.15, 0), HEAD, 0.5));
-  P.push(part(boxG(0.06, 0.12, W * 0.85, -L / 2, h1 - 0.14, 0), TAIL, 0.5));
-  P.push(part(boxG(L + 0.04, 0.12, W + 0.02, 0, h0 + 0.06, 0), DARK, 0.5)); // bumper/sill band
-  const g = mergeGeometries(P);
-  g.computeBoundingSphere();
-  return g;
-}
-function carLoGeo() {
-  const g = mergeGeometries([part(boxG(4.5, 0.75, 1.8, 0, 0.62, 0), WHITE, 1), part(boxG(2.4, 0.5, 1.5, -0.3, 1.24, 0), GLASS, 0)]);
-  g.computeBoundingSphere();
-  return g;
-}
 
 // bike along local +x, in the XY plane
 function rod(ax, ay, bx, by, r, col, body, z = 0) {
@@ -180,9 +122,9 @@ function planterGeo() {
 function vehMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.4 });
   return patch(m, {
-    key: 'world-veh-v1',
-    vertexPars: 'attribute float aBody; varying float vBody;',
-    vBegin: 'vBody = aBody;',
+    key: 'world-veh-v2',
+    vertexPars: 'attribute float aBody; varying float vBody;' + CAR_VARY,
+    vBegin: 'vBody = aBody;' + CAR_VERT,
     vert: {
       color_vertex: {
         replace: `
@@ -196,10 +138,11 @@ function vehMaterial() {
         `,
       },
     },
-    fragmentPars: 'varying float vBody;',
+    fragmentPars: 'varying float vBody;' + CAR_GLSL,
     frag: {
-      roughnessmap_fragment: { after: 'roughnessFactor = vBody < 0.25 ? 0.08 : (vBody < 0.75 ? 0.75 : 0.32);' },
-      metalnessmap_fragment: { after: 'metalnessFactor = vBody < 0.25 ? 0.75 : (vBody < 0.75 ? 0.05 : 0.55);' },
+      color_fragment: { after: ' float cR_ = 0.5, cM_ = 0.0, cL_ = 0.0; if (vBody > 9.0) { vec3 cc_ = diffuseColor.rgb; cL_ = carPaint(floor(vBody + 0.5), cc_, cR_, cM_); diffuseColor.rgb = cc_; }' },
+      roughnessmap_fragment: { after: 'roughnessFactor = vBody > 9.0 ? cR_ : vBody < 0.25 ? 0.08 : (vBody < 0.75 ? 0.75 : 0.32);' },
+      metalnessmap_fragment: { after: 'metalnessFactor = vBody > 9.0 ? cM_ : vBody < 0.25 ? 0.75 : (vBody < 0.75 ? 0.05 : 0.55);' },
     },
   });
 }
@@ -214,10 +157,11 @@ export function buildLife(ctx, parent, helpers) {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   const col = new THREE.Color();
   const setM = (x, y, z, ry, s = 1) => { pv.set(x, y, z); q.setFromAxisAngle(Y, ry); sc.setScalar(s); return m4.compose(pv, q, sc); };
-  const CAR_COLS = ['#f2f2f0', '#f2f2f0', '#141516', '#141516', '#9ea2a6', '#9ea2a6', '#5b6066', '#1f3354', '#8c1c1c', '#5a1820', '#c9bfa8', '#33463a', '#6f8fa8', '#b8862b'];
+  const CAR_COLS = ['#f2f2f0', '#f2f2f0', '#141516', '#141516', '#9ea2a6', '#9ea2a6', '#5b6066', '#1f3354', '#8c1c1c', '#5a1820', '#c9bfa8', '#33463a', '#6f8fa8', '#7d8287', '#e8e8e6', '#3a3d41'];
 
   // ---- parked cars
-  const carSets = [0, 1, 2].map((t) => new InstanceSet(carGeo(t), carLoGeo(), veh, lo ? 1500 : 6000));
+  const carG = (t, far) => { const g = mergeGeometries(carParts(t, { lo: far })); g.deleteAttribute('aLight'); g.computeBoundingSphere(); return g; };
+  const carSets = [0, 1, 2].map((t) => new InstanceSet(carG(t, lo), carG(t, true), veh, lo ? 1500 : 6000));
   const parkCar = (x, z, ry, h, y = layerY(9.5)) => {
     const t = h < 0.5 ? 0 : h < 0.78 ? 1 : 2;
     const c = CAR_COLS[Math.floor(hash1(Math.floor(h * 1e6)) * CAR_COLS.length)];
@@ -672,7 +616,7 @@ const PED_COLOR = /* glsl */`
     float sk_ = fract(k_ * 1.37);
     vec3 skin_ = sk_ < 0.18 ? vec3(0.94, 0.76, 0.63) : sk_ < 0.36 ? vec3(0.86, 0.64, 0.5) : sk_ < 0.54 ? vec3(0.74, 0.52, 0.38) : sk_ < 0.7 ? vec3(0.57, 0.38, 0.26) : sk_ < 0.85 ? vec3(0.4, 0.26, 0.18) : vec3(0.9, 0.7, 0.55);
     float pk_ = fract(k_ * 7.13);
-    vec3 pants_ = pk_ < 0.38 ? vec3(0.28, 0.38, 0.55) : pk_ < 0.5 ? vec3(0.18, 0.24, 0.38) : pk_ < 0.68 ? vec3(0.12) : pk_ < 0.8 ? vec3(0.7, 0.62, 0.47) : pk_ < 0.9 ? vec3(0.45) : vec3(0.33, 0.36, 0.27);
+    vec3 pants_ = pk_ < 0.38 ? vec3(0.27, 0.34, 0.46) : pk_ < 0.5 ? vec3(0.18, 0.24, 0.38) : pk_ < 0.68 ? vec3(0.12) : pk_ < 0.8 ? vec3(0.7, 0.62, 0.47) : pk_ < 0.9 ? vec3(0.45) : vec3(0.33, 0.36, 0.27);
     float sh_ = fract(k_ * 3.71);
     vec3 shoes_ = sh_ < 0.45 ? vec3(0.93) : sh_ < 0.75 ? vec3(0.12) : sh_ < 0.88 ? vec3(0.58) : vec3(0.62, 0.47, 0.32);
     float hk_ = fract(k_ * 5.31);
@@ -688,7 +632,7 @@ const PED_COLOR = /* glsl */`
     #endif
     bool shorts_ = pBit(b_, 3.0) > 0.5, tee_ = pBit(b_, 4.0) > 0.5;
     float gp_ = iGrk.z;                  // Greek outfit pants: 1 khaki, 2 athletic, 3 black leggings, 4 jeans
-    if (gp_ > 0.5) pants_ = gp_ < 1.5 ? vec3(0.72, 0.64, 0.48) : gp_ < 2.5 ? vec3(0.2, 0.22, 0.28) : gp_ < 3.5 ? vec3(0.07) : vec3(0.28, 0.38, 0.55);
+    if (gp_ > 0.5) pants_ = gp_ < 1.5 ? vec3(0.72, 0.64, 0.48) : gp_ < 2.5 ? vec3(0.2, 0.22, 0.28) : gp_ < 3.5 ? vec3(0.07) : vec3(0.27, 0.34, 0.46);
     vec3 capC_ = uGrkCol[int(floor(iGrk.w / 16.0 + 0.001))];
     vec3 c_;
     float cat_ = aCat;
@@ -780,12 +724,13 @@ function buildCrowd(ctx, parent, helpers, o) {
   const { hi, detail, pathY } = o;
   const med = detail === 'med';
   const { inBuilding, onAnyWay, nearestSeg } = helpers;
-  const NEAR_D = 60, LOD_D = 30, CLOSE_D = 7.5;                   // near mesh inside 60 m (face detail inside 30 m, sculpted close mesh inside 7.5 m)
+  const NEAR_D = 60, LOD_D = 42, CLOSE_D = 7.5, MID_D = hi ? 24 : 15;                   // near mesh inside 60 m (face detail inside 30 m, sculpted close mesh inside 7.5 m)
   const RMAX = hi ? 200 : med ? 150 : 100;                        // nothing drawn beyond this
   const NEAR_CAP = hi ? 80 : med ? 50 : 24, FAR_CAP = hi ? 100 : med ? 60 : 30, TOTAL_CAP = hi ? 180 : med ? 110 : 50;
-  const CLOSE_CAP = hi ? 8 : med ? 5 : 3;
+  const CLOSE_CAP = hi ? 8 : med ? 5 : 3, MID_CAP = hi ? 36 : med ? 16 : 6;
   const POOL = hi ? 560 : med ? 336 : 157;                        // walkers kept around the player
   const RECYCLE = Math.min(220, RMAX + 20);                  // nobody is kept beyond what can be drawn
+  let closeR = CLOSE_D, midR = MID_D, camX = 0, camZ = 0, camLow = true;
   const uUmb = { value: 0 };
   const { m: mat, d: depthMat } = crowdMaterials(ctx, uUmb);
   const DYN = THREE.DynamicDrawUsage;
@@ -803,8 +748,9 @@ function buildCrowd(ctx, parent, helpers, o) {
     parent.add(mesh);
     return { mesh, iPal, iAux, iGrk, M: mesh.instanceMatrix.array, C: mesh.instanceColor.array, PA: iPal.array, AX: iAux.array, GK: iGrk.array, k: 0, cap };
   };
-  const near = mkMesh(pedestrianGeometry(), NEAR_CAP, 'pedestrians', hi && !!quality.shadows);
-  const far = mkMesh(pedestrianGeometryFar(), FAR_CAP, 'pedestrians_far', false);
+  const near = mkMesh(pedestrianGeometryClose(hi ? 0.25 : 0.2), NEAR_CAP, 'pedestrians', hi && !!quality.shadows);
+  const far = mkMesh(hi ? pedestrianGeometryClose(0.12) : pedestrianGeometryFar(), FAR_CAP, 'pedestrians_far', false);
+  const mid = mkMesh(pedestrianGeometryClose(0.45), MID_CAP, 'pedestrians_mid', hi && !!quality.shadows);
   const close = mkMesh(pedestrianGeometryClose(), CLOSE_CAP, 'pedestrians_close', !!quality.shadows);
   // the sculpted close-up people (7.5 m) are always inside the near shadow cascade: leave them out of the far one
   close.mesh.onBeforeShadow = () => { if (SHADOW_PASS.cascade) close.mesh.count = 0; };
@@ -1629,7 +1575,9 @@ function buildCrowd(ctx, parent, helpers, o) {
     M[o16 + 12] = x; M[o16 + 13] = a.y; M[o16 + 14] = z; M[o16 + 15] = 1;
     T.C[3 * k] = a.r; T.C[3 * k + 1] = a.gC; T.C[3 * k + 2] = a.b;
     T.PA[4 * k] = a.key; T.PA[4 * k + 1] = a.bits; T.PA[4 * k + 2] = a.ph0; T.PA[4 * k + 3] = WALKISH(a.pose) ? a.freq * a.slow : 0;
-    T.AX[4 * k] = a.pose; T.AX[4 * k + 1] = a.head; T.AX[4 * k + 2] = a.fade > 0.002 ? -(Math.min(1, a.fade) + (a.dist > LOD_D ? 2 : 0)) : a.dist > LOD_D ? 1 : 0; T.AX[4 * k + 3] = a.D;
+    // someone standing right in front of the lens dissolves instead of filling the screen with the inside of a jacket
+    const cd_ = a.dist < 9 ? hypot(x - camX, z - camZ) : 9, fd_ = cd_ < 1.15 && camLow ? Math.max(a.fade, Math.min(1, (1.15 - cd_) / 0.45)) : a.fade;
+    T.AX[4 * k] = a.pose; T.AX[4 * k + 1] = a.head; T.AX[4 * k + 2] = fd_ > 0.002 ? -(Math.min(1, fd_) + (a.dist > LOD_D ? 2 : 0)) : a.dist > LOD_D ? 1 : 0; T.AX[4 * k + 3] = a.D;
     T.GK[4 * k] = a.gCode; T.GK[4 * k + 1] = a.gStyle; T.GK[4 * k + 2] = a.gPants; T.GK[4 * k + 3] = a.gCol;
     T.k = k + 1;
   };
@@ -1724,7 +1672,11 @@ function buildCrowd(ctx, parent, helpers, o) {
     updateTalk(step, rootCtx);
     nearList.length = 0;
     const R2 = R * R, t = tNow;
-    near.k = 0; far.k = 0; close.k = 0;
+    // the best models always go to the nearest people: tighten their radius whenever a crowd fills the budget
+    closeR = close.k >= CLOSE_CAP ? Math.max(2.2, closeR * 0.94) : Math.min(CLOSE_D, closeR * 1.02);
+    midR = mid.k >= MID_CAP ? Math.max(6, midR * 0.95) : Math.min(MID_D, midR * 1.015);
+    { const cp = rootCtx.camera.position; camX = cp.x; camZ = cp.z; camLow = Math.abs(cp.y - (rootCtx.player?.pos?.y ?? 0) - 1.4) < 1.6; }
+    near.k = 0; far.k = 0; close.k = 0; mid.k = 0;
     let wanted = 0, n60 = 0, nAct = 0, nOut = 0;
     for (let i = 0; i < agents.length; i++) {
       const a = agents[i];
@@ -1861,7 +1813,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     }
     // keep the visible count inside the budget by adapting the draw radius
     if (wanted > TOTAL_CAP || far.k >= FAR_CAP) R = Math.max(70, R * 0.97); else if (wanted < TOTAL_CAP * 0.85) R = Math.min(RMAX, R * 1.01 + 0.1);
-    finish(near); finish(far); finish(close);
+    finish(near); finish(far); finish(close); finish(mid);
     // overheard speech: bubbles over the nearest talkers in view
     for (let i = speech.length - 1; i >= 0; i--) if (speech[i].t1 < tNow || !speech[i].a.on || speech[i].a.hidden > 0) speech.splice(i, 1);
     const ui = rootCtx.ui;
@@ -1886,8 +1838,10 @@ function buildCrowd(ctx, parent, helpers, o) {
         const ex2 = x - px, ez2 = z - pz, d2 = hypot(ex2, ez2);
         if (d2 < MIN) { const f = MIN / (d2 || 1); x = px + (d2 > 1e-3 ? ex2 * f : MIN); z = pz + (d2 > 1e-3 ? ez2 * f : 0); }
       } else if (a.pushX !== 0 || a.pushZ !== 0) { a.pushX *= 0.8; a.pushZ *= 0.8; if (Math.abs(a.pushX) + Math.abs(a.pushZ) < 1e-3) a.pushX = a.pushZ = 0; x += a.pushX; z += a.pushZ; }
-      if (near.k + far.k + close.k >= TOTAL_CAP + CLOSE_CAP) return 1;
-      if (a.dist < CLOSE_D && close.k < CLOSE_CAP) write(close, a, x, z);
+      if (near.k + far.k + close.k + mid.k >= TOTAL_CAP + CLOSE_CAP) return 1;
+      const ld_ = a.dist < 12 ? Math.min(a.dist, hypot(x - camX, z - camZ)) : a.dist;
+      if (ld_ < closeR && close.k < CLOSE_CAP) write(close, a, x, z);
+      else if (ld_ < midR && mid.k < MID_CAP) write(mid, a, x, z);
       else if (a.dist < NEAR_D && near.k < NEAR_CAP) write(near, a, x, z);
       else if (far.k < FAR_CAP) write(far, a, x, z);
       return 1;

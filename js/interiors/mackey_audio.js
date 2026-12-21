@@ -353,8 +353,11 @@ function stinger() {
 const SONGS = { march, groove, fanfare, cadence, stinger };
 
 // ------------------------------------------------------------------------------------------------ engine
+/** everything generated sample by sample; runs on a worker (js/core/synth.js) */
+export const synth = (ac) => ({ ir: arenaIR(ac), white: noiseBuf(ac, 2), pink: noiseBuf(ac, 4, 'pink'), brown: noiseBuf(ac, 4, 'brown'), claps: clapLoop(ac), stomp: stompBuf(ac), clap: clapBurst(ac) });
+
 export function createArenaAudio(ctx) {
-  let A = null, failed = false;
+  let A = null, failed = false, made = null, making = false;
   const lis = { x: 0, y: 2, z: 0, rx: 1, rz: 0 };
   const band = { song: null, t0: 0, i: 0, spb: 0.5, pos: [-24, 7, 24], level: 1, onEnd: null };
   const chant = { name: null, t0: 0, spb: 0.5, cyc: 0, n: 0, next: 0, level: 1, onBeat: null };
@@ -363,6 +366,10 @@ export function createArenaAudio(ctx) {
   function ensure() {
     if (A || failed) return A;
     const au = ctx.audio; if (!au || !au.ac || !au.sfx || au.ac.state !== 'running') return null;
+    if (!made) {
+      if (!making) { making = true; import('../core/synth.js').then((m) => m.synthOffThread(au.ac, import.meta.url)).then((r) => { made = r; }).catch((e) => { failed = true; console.warn('[mackey] sound synthesis failed', e); }); }
+      return null;
+    }
     try { build(au); } catch (e) { failed = true; console.warn('[mackey] audio unavailable', e); }
     return A;
   }
@@ -376,7 +383,7 @@ export function createArenaAudio(ctx) {
     const pre = ac.createGain(); pre.connect(comp);
     const dry = ac.createGain(); dry.connect(pre);
     const verbIn = ac.createGain(), pd = ac.createDelay(0.2); pd.delayTime.value = 0.022;
-    const conv = ac.createConvolver(); conv.buffer = arenaIR(ac);
+    const conv = ac.createConvolver(); conv.buffer = made.ir;
     const verbOut = ac.createGain(); verbOut.gain.value = 0.55;
     verbIn.connect(pd); pd.connect(conv); conv.connect(verbOut); verbOut.connect(pre);
     const crowd = ac.createGain(); crowd.gain.value = 1; crowd.connect(dry);
@@ -396,7 +403,7 @@ export function createArenaAudio(ctx) {
     const bandLp = ac.createBiquadFilter(); bandLp.type = 'lowpass'; bandLp.frequency.value = 7000;
     const bandPan = ac.createStereoPanner(); const bandG = ac.createGain(); bandG.gain.value = 0.5; const bandSend = ac.createGain(); bandSend.gain.value = 0.5;
     bandIn.connect(bandLp); bandLp.connect(bandPan); bandPan.connect(bandG); bandG.connect(dry); bandPan.connect(bandSend); bandSend.connect(verbIn);
-    const white = noiseBuf(ac, 2), pink = noiseBuf(ac, 4, 'pink'), brown = noiseBuf(ac, 4, 'brown');
+    const { white, pink, brown } = made;
     A = { ac, au, out, muffle, thump, comp, pre, dry, verbIn, crowd, crowdSend, paIn, bandIn, bandPan, bandG, bandSend, white, pink, brown, bufs: {}, layers: {} };
     // crowd layers: start on noise, swapped for rendered voices as they finish
     const layer = (name, buf, type, freq, q = 0.7) => {
@@ -407,11 +414,11 @@ export function createArenaAudio(ctx) {
     };
     layer('murmur', pink, 'bandpass', 700, 0.5);
     layer('cheer', pink, 'lowpass', 2500, 0.6);
-    layer('applause', clapLoop(ac), 'highpass', 500, 0.5);
+    layer('applause', made.claps, 'highpass', 500, 0.5);
     layer('rumble', brown, 'lowpass', 140, 0.8);
     layer('boo', brown, 'lowpass', 900, 0.6);
     layer('room', pink, 'lowpass', 260, 0.5);
-    A.bufs.stomp = stompBuf(ac); A.bufs.clap = clapBurst(ac);
+    A.bufs.stomp = made.stomp; A.bufs.clap = made.clap;
     renderAll().catch((e) => console.warn('[mackey] crowd render failed', e));
     // hidden tab: silence our loops (they would otherwise drone on at their last level)
     document.addEventListener('visibilitychange', () => { if (A) A.out.gain.setTargetAtTime(document.hidden ? 0 : A.out.gain.value, ac.currentTime, 0.1); });

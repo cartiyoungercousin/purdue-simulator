@@ -467,7 +467,7 @@ export function createJets(ctx, jets, { color = 0xe8f4ff, opacity = 0.75, glow =
         vec2 c = gl_PointCoord - 0.5;
         float d = dot(c, c);
         if (d > 0.25) discard;
-        float a = (1.0 - d * 4.0);
+        float a = (1.0 - d * 4.0); a *= a * (1.0 + 0.4 * a); // soft edge: overlapping spray reads as water, not beads
         vec3 col = uColor * mix(1.0, 0.25, uNight) + uGlow * uNight * 0.9;
         gl_FragColor = vec4(col, a * vA * uOpacity);
         #include <tonemapping_fragment>

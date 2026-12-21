@@ -41,7 +41,7 @@ export function characterSVG(c) {
   if (c.hat === 'cap') {
     hat = `<path d="M75 68 Q76 41 100 40 Q124 41 125 68 Z" fill="#1d1b19" ${o}/>
       <path d="M100 40 V68" stroke="#3a3632" stroke-width="1.4"/><path d="M86 44 Q84 56 84 68 M114 44 Q116 56 116 68" stroke="#3a3632" stroke-width="1.2" fill="none"/>
-      <text x="100" y="62" text-anchor="middle" font-family="Big Shoulders Display, Impact, sans-serif" font-weight="800" font-size="17" fill="#cfb991">P</text>
+      <text x="100" y="62" text-anchor="middle" font-family="Graduate, Rockwell, serif" font-size="15" fill="#cfb991">P</text>
       <path d="M68 69 Q100 80 132 69 Q100 62 68 69 Z" fill="#141312" ${o}/><circle cx="100" cy="39.5" r="2.6" fill="#cfb991" stroke="${INK}" stroke-width="1.2"/>`;
   } else if (c.hat === 'hardhat') {
     hat = `<path d="M73 68 Q72 34 100 33 Q128 34 127 68 Z" fill="#daaa00" ${o}/>
@@ -129,7 +129,7 @@ export function buildCharacterPanel(settings) {
       h('div', { class: 'pu-char-floor', 'aria-hidden': 'true' }),
       h('div', { class: 'pu-char-views' }, viewBtns.body, viewBtns.face),
     ),
-    h('figcaption', null, h('span', { class: 'pu-mono-tag', text: 'PASSENGER PREVIEW' }), ' · DRAG TO ROTATE'),
+    h('figcaption', null, matchMedia('(pointer: coarse)').matches ? 'Drag to spin' : 'Drag to spin, scroll to zoom'),
   );
 
   const rows = [];
@@ -144,8 +144,8 @@ export function buildCharacterPanel(settings) {
     }
     let custom = null, customWrap = null;
     if (allowCustom) {
-      custom = h('input', { type: 'color', class: 'pu-color', 'aria-label': `Custom ${label.toLowerCase()} colour`, oninput: (e) => update({ [key]: e.target.value }) });
-      customWrap = h('label', { class: 'pu-swatch pu-swatch-custom', title: 'Custom colour' }, custom, h('span', { class: 'pu-swatch-dot' }, h('span', { text: '+' })));
+      custom = h('input', { type: 'color', class: 'pu-color', 'aria-label': `Custom ${label.toLowerCase()} color`, oninput: (e) => update({ [key]: e.target.value }) });
+      customWrap = h('label', { class: 'pu-swatch pu-swatch-custom', title: 'Mix your own' }, custom, h('span', { class: 'pu-swatch-dot' }, h('span', { text: '+' })));
       group.append(customWrap);
     }
     const value = h('span', { class: 'pu-field-val' });
@@ -156,7 +156,7 @@ export function buildCharacterPanel(settings) {
       let matched = false;
       for (const i of inputs) { i.checked = i.value.toLowerCase() === v; matched ||= i.checked; }
       const hit = opts.find(([c]) => c.toLowerCase() === v);
-      value.textContent = hit ? hit[1].toUpperCase() : v.toUpperCase();
+      value.textContent = hit ? hit[1].toLowerCase() : 'your own color';
       if (custom) {
         if (/^#[0-9a-f]{6}$/i.test(v)) custom.value = v;
         customWrap.classList.toggle('is-on', !matched);
@@ -180,14 +180,14 @@ export function buildCharacterPanel(settings) {
   // outfit presets
   const presetRow = h('div', { class: 'pu-char-presets' });
   for (const [name, look] of PRESETS) presetRow.append(h('button', { type: 'button', class: 'pu-btn-ghost pu-char-preset', text: name, onclick: () => update(look) }));
-  rows.push(h('div', { class: 'pu-field' }, h('div', { class: 'pu-field-head' }, h('span', { class: 'pu-field-label', text: 'Outfits' })), presetRow));
+  rows.push(h('div', { class: 'pu-field' }, h('div', { class: 'pu-field-head' }, h('span', { class: 'pu-field-label', text: 'Grab an outfit' })), presetRow));
 
   const syncs = [
     swatchRow('skin', 'Skin tone', OPTIONS.skin, false),
     swatchRow('shirt', 'Shirt', OPTIONS.shirt, true),
     swatchRow('pants', 'Pants', OPTIONS.pants, true),
     swatchRow('shoes', 'Shoes', OPTIONS.shoes, true),
-    swatchRow('hair', 'Hair colour', OPTIONS.hair, true),
+    swatchRow('hair', 'Hair color', OPTIONS.hair, true),
     segRow('hairStyle', 'Hairstyle', HAIRSTYLES, 'pu-seg pu-seg-wrap'),
     segRow('build', 'Build', BUILDS),
   ];
@@ -212,8 +212,8 @@ export function buildCharacterPanel(settings) {
 
   const pack = h('input', { type: 'checkbox', role: 'switch', class: 'pu-vh', onchange: (e) => update({ backpack: e.target.checked }) });
   const specs = h('input', { type: 'checkbox', role: 'switch', class: 'pu-vh', onchange: (e) => update({ glasses: e.target.checked }) });
-  rows.push(h('label', { class: 'pu-toggle' }, specs, h('span', { class: 'pu-toggle-text' }, 'Glasses', h('small', { text: 'Black frames' })), h('span', { class: 'pu-switch', 'aria-hidden': 'true' })));
-  rows.push(h('label', { class: 'pu-toggle' }, pack, h('span', { class: 'pu-toggle-text' }, 'Backpack', h('small', { text: 'Black & gold daypack' })), h('span', { class: 'pu-switch', 'aria-hidden': 'true' })));
+  rows.push(h('label', { class: 'pu-toggle' }, specs, h('span', { class: 'pu-toggle-text' }, 'Glasses', h('small', { text: 'Black frames, slightly crooked' })), h('span', { class: 'pu-switch', 'aria-hidden': 'true' })));
+  rows.push(h('label', { class: 'pu-toggle' }, pack, h('span', { class: 'pu-toggle-text' }, 'Backpack', h('small', { text: 'Black and gold, weighs a ton' })), h('span', { class: 'pu-switch', 'aria-hidden': 'true' })));
 
   const shuffle = () => {
     const pick = (a) => a[Math.floor(Math.random() * a.length)][0];
@@ -221,8 +221,8 @@ export function buildCharacterPanel(settings) {
       hairStyle: pick(HAIRSTYLES), glasses: Math.random() < 0.3, build: pick(BUILDS), height: +(0.97 + Math.random() * 0.11).toFixed(2) });
   };
   const actions = h('div', { class: 'pu-panel-actions' },
-    h('button', { class: 'pu-btn-ghost', type: 'button', onclick: shuffle, text: 'Randomize' }),
-    h('span', { class: 'pu-note', text: 'Saved automatically' }));
+    h('button', { class: 'pu-btn-ghost', type: 'button', onclick: shuffle, text: 'Surprise me' }),
+    h('span', { class: 'pu-note', text: 'Your look saves itself' }));
 
   const el = h('div', { class: 'pu-char' }, figure, h('div', { class: 'pu-char-controls' }, ...rows, actions));
 

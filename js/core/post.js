@@ -210,10 +210,10 @@ class ScenePass extends Pass {
 const FinalShader = {
   uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2() }, uSharpen: { value: 0.2 }, uNight: { value: 0 }, uTime: { value: 0 },
     uVignette: { value: 0.12 }, uWarm: { value: 0 }, uSunUV: { value: new THREE.Vector2(0.5, 0.5) }, uSunOn: { value: 0 }, uRays: { value: 1 },
-    uAspect: { value: 1.6 }, uFlash: { value: 0 }, uSat: { value: 1.06 }, uLookPow: { value: 1.08 }, uLookSat: { value: 1.12 } },
+    uAspect: { value: 1.6 }, uFlash: { value: 0 }, uSat: { value: 1.06 }, uLookPow: { value: 1.08 }, uLookSat: { value: 1.12 }, uGain: { value: 1 }, uShade: { value: 0 } },
   vertexShader: VERT,
   fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uTexel; uniform float uSharpen; uniform float uNight; uniform float uTime; uniform float uVignette; uniform float uWarm;
-    uniform vec2 uSunUV; uniform float uSunOn; uniform float uRays; uniform float uAspect; uniform float uFlash; uniform float uSat; uniform float uLookPow; uniform float uLookSat;
+    uniform vec2 uSunUV; uniform float uSunOn; uniform float uRays; uniform float uAspect; uniform float uFlash; uniform float uSat; uniform float uLookPow; uniform float uLookSat; uniform float uGain; uniform float uShade;
     varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
     vec3 rein(vec3 c) { return c / (1.0 + c); }
@@ -250,6 +250,7 @@ const FinalShader = {
         r = mix(cc, r, min(1.0, uSharpen * 2.0));
         c = r / (1.0 - r);
       }
+      c *= uGain;                                                  // daylight print exposure (after bloom: glow levels stay put)
       // ---- sun: soft veiling glare + faint god rays, only when the sun disc is actually visible
       if (uSunOn > 0.001) {
         float vis = 0.0;
@@ -280,6 +281,9 @@ const FinalShader = {
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = max(mix(vec3(l), c, uSat - uNight * 0.15), 0.0);
       c *= mix(vec3(1.0), vec3(0.9, 0.95, 1.08), uNight * 0.8);    // cool moonlight
+      // open shade is lit by blue sky; eyes (and cameras) balance most of that out, so ease the cast in the darker tones
+      float sh = uShade * (1.0 - smoothstep(0.02, 0.5, l)), blue = clamp((c.b - c.r) / max(c.b, 1e-4), 0.0, 1.0);
+      c = mix(c, mix(vec3(l) * vec3(1.02, 1.0, 1.0), c, 0.5), sh * smoothstep(0.1, 0.6, blue));
       c *= mix(vec3(1.0), vec3(1.03, 1.0, 0.96), uWarm);            // a touch of warmth at golden hour
       vec2 dv = vUv - 0.5;
       c *= 1.0 - dot(dv, dv) * uVignette * 1.6;
@@ -292,6 +296,7 @@ const FinalShader = {
 
 const _sp = new THREE.Vector3(), _cd = new THREE.Vector3(), _sz = new THREE.Vector2();
 
+const DAY_GAIN = 2.0;
 export class Post {
   constructor(ctx) {
     this.ctx = ctx;
@@ -362,6 +367,9 @@ export class Post {
     U.uSunOn.value = facing > 0 ? Math.min(1, facing * 1.6) * up * (1 - n) * (1 - (env.overcast || 0)) : 0;
     const el = env.sunDir.y;
     U.uWarm.value = Math.max(0, 1 - Math.abs(el - 0.1) / 0.15) * (1 - n);
+    // daylight look: a brighter, crisper print by day; night and interiors keep the gentle curve
+    const d = ctx.sky?.dayLook ?? 0;
+    U.uGain.value = 1 + DAY_GAIN * d + 0.55 * (ctx.sky?.nightLook ?? 0); U.uLookPow.value = 1.08 + 0.27 * d; U.uLookSat.value = 1.12 + 0.08 * d; U.uShade.value = d;
     this.composer.render(dt);
   }
 }

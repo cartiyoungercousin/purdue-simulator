@@ -187,27 +187,32 @@ export function createPlane(ctx, player) {
   const hud = document.createElement('div');
   hud.className = 'pu-plane-hud';
   hud.innerHTML = `<style>
-    .pu-plane-hud{position:fixed;right:14px;top:30%;display:none;flex-direction:column;gap:7px;align-items:stretch;font:600 12px/1.1 ui-monospace,Menlo,Consolas,monospace;color:#f3ead7;text-shadow:0 1px 2px #000a;pointer-events:none;z-index:6}
-    .pu-plane-hud.on{display:flex}
+    .pu-plane-hud{position:fixed;right:18px;top:50%;transform:translateY(-54%);display:none;grid-template-columns:1fr 1fr;gap:10px;padding:16px;color:#f6efdc;pointer-events:none;z-index:6;border-radius:14px;
+      background:radial-gradient(circle at 9px 9px,#8d8877 0 3px,#0000 3.6px),radial-gradient(circle at calc(100% - 9px) 9px,#8d8877 0 3px,#0000 3.6px),radial-gradient(circle at 9px calc(100% - 9px),#8d8877 0 3px,#0000 3.6px),radial-gradient(circle at calc(100% - 9px) calc(100% - 9px),#8d8877 0 3px,#0000 3.6px),linear-gradient(160deg,#4a463d,#2f2c26);
+      box-shadow:0 10px 24px #1a0f0580,inset 0 1px 0 #ffffff30,inset 0 -2px 0 #0006}
+    .pu-plane-hud.on{display:grid}
     .pu-root.is-menu .pu-plane-hud,.pu-root.is-hud-hidden .pu-plane-hud,.pu-root.is-menu .pu-plane-aim,.pu-root.is-hud-hidden .pu-plane-aim,.pu-root.is-menu .pu-plane-nose,.pu-root.is-hud-hidden .pu-plane-nose{display:none!important}
     body.pu-plane-on .pu-air{display:none!important}
-    .pu-plane-hud .c{background:#0f0f10b0;border:1px solid #cfb99155;border-radius:8px;padding:6px 10px;min-width:74px;text-align:center}
-    .pu-plane-hud .c span{display:block;font-size:10px;letter-spacing:.12em;color:#cfb991}
-    .pu-plane-hud .c b{font-size:20px}
-    .pu-plane-hud .thr{width:120px}.pu-plane-hud .bar{height:6px;background:#ffffff22;border-radius:3px;margin-top:5px;overflow:hidden}
-    .pu-plane-hud .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#cfb991,#f0d58a)}
-    .pu-plane-hud .warn{position:fixed;left:50%;top:22%;transform:translateX(-50%);font-size:22px;color:#ff5a4a;letter-spacing:.2em;display:none}
-    .pu-plane-aim{position:fixed;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid #f3ead7cc;border-radius:50%;pointer-events:none;display:none;z-index:6;box-shadow:0 0 3px #000a}
-    .pu-plane-nose{position:fixed;left:0;top:0;width:12px;height:12px;margin:-6px 0 0 -6px;pointer-events:none;display:none;z-index:6}
-    .pu-plane-nose:before,.pu-plane-nose:after{content:'';position:absolute;background:#cfb991;box-shadow:0 0 2px #000}
-    .pu-plane-nose:before{left:5px;top:0;width:2px;height:12px}.pu-plane-nose:after{top:5px;left:0;width:12px;height:2px}
+    .pu-plane-hud .c{position:relative;width:98px;height:98px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;border:3px solid #171310;box-shadow:0 0 0 2px #9a917c,inset 0 3px 8px #000c;
+      background:radial-gradient(circle,#1b1815 0 63%,#0000 64%),repeating-conic-gradient(from -2deg,#f6efdc 0 4deg,#1b1815 4deg 30deg)}
+    .pu-plane-hud .c i{position:absolute;left:50%;top:50%;width:4px;height:42px;margin:-42px 0 0 -2px;transform-origin:50% 100%;transform:rotate(var(--n,0deg));background:linear-gradient(#e8a02c 0 32%,#0000 32%);border-radius:2px;transition:transform .12s linear}
+    .pu-plane-hud .c span{font:700 10px/1 var(--sign);color:#cfb991}.pu-plane-hud .c b{font:800 21px/1.12 var(--sign);font-variant-numeric:tabular-nums}.pu-plane-hud .c small{font:600 9.5px/1 var(--sign);color:#cdc3aa}
+    .pu-plane-hud .thr{grid-column:1/-1;display:flex;align-items:center;gap:9px;font:700 11px/1 var(--sign);color:#cfb991}.pu-plane-hud .thr b{color:#f6efdc;font-size:14px;min-width:3em;text-align:right}
+    .pu-plane-hud .bar{flex:1;height:14px;padding:2px;background:#171310;border-radius:4px;box-shadow:inset 0 2px 4px #000}
+    .pu-plane-hud .bar u{display:block;height:100%;width:0;border-radius:2px;background:repeating-linear-gradient(90deg,#e8b12c 0 7px,#c98f18 7px 9px)}
+    .pu-plane-hud .thr em{font-style:normal;color:#ff9b3d}
+    .pu-plane-hud .warn{position:fixed;right:18px;top:-44px;padding:7px 16px 5px;font:400 21px/1 var(--varsity);color:#fff6e4;background:#b3341f;border:2px solid #fff6e4;border-radius:5px;transform:rotate(-2deg);display:none}
+    .pu-plane-aim{position:fixed;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border:3px solid #fff8e6;border-radius:50%;pointer-events:none;display:none;z-index:6;box-shadow:0 0 0 1.5px #241e19b0,inset 0 0 0 1.5px #241e19b0}
+    .pu-plane-nose{position:fixed;left:0;top:0;width:14px;height:14px;margin:-7px 0 0 -7px;pointer-events:none;display:none;z-index:6}
+    .pu-plane-nose:before,.pu-plane-nose:after{content:'';position:absolute;background:#e8b12c;box-shadow:0 0 0 1.2px #241e19}
+    .pu-plane-nose:before{left:5.5px;top:0;width:3px;height:14px}.pu-plane-nose:after{top:5.5px;left:0;width:14px;height:3px}
   </style>
-  <div class="c"><span>KIAS</span><b data-k="spd">0</b></div>
-  <div class="c"><span>ALT FT</span><b data-k="alt">0</b></div>
-  <div class="c"><span>V/S FPM</span><b data-k="vs">0</b></div>
-  <div class="c thr"><span>THROTTLE <em data-k="boost" style="font-style:normal;color:#ffb04a"></em></span><b data-k="thr">0%</b><div class="bar"><i data-k="bar"></i></div></div>
-  <div class="c"><span>HDG</span><b data-k="hdg">000</b></div>
-  <div class="warn" data-k="warn">STALL</div>`;
+  <div class="c" data-c="spd"><i></i><span>airspeed</span><b data-k="spd">0</b><small>knots</small></div>
+  <div class="c" data-c="alt"><i></i><span>altitude</span><b data-k="alt">0</b><small>feet</small></div>
+  <div class="c" data-c="vs"><i></i><span>climb</span><b data-k="vs">0</b><small>ft / min</small></div>
+  <div class="c" data-c="hdg"><i></i><span>heading</span><b data-k="hdg">0</b><small>degrees</small></div>
+  <div class="thr">throttle <em data-k="boost"></em><div class="bar"><u data-k="bar"></u></div><b data-k="thr">0%</b></div>
+  <div class="warn" data-k="warn">Stall! Nose down!</div>`;
   const hudRoot = document.querySelector('.pu-root') || document.body;
   hudRoot.appendChild(hud);
   const aim = document.createElement('div'); aim.className = 'pu-plane-aim'; hudRoot.appendChild(aim);
@@ -293,6 +298,10 @@ export function createPlane(ctx, player) {
       const air = opt.speed != null ? opt.speed > V_STALL
         : opt.x != null ? (opt.y != null && opt.y - groundAt(opt.x, opt.z, opt.y) > 3) // explicit spot (KLAF fly-out): on the ground unless told otherwise
         : !player.grounded && player.pos.y - groundAt(player.pos.x, player.pos.z, player.pos.y) > 3;
+      // pressing 5 on the ramp at KLAF would aim you at the parked fleet, so you get towed out to the runway instead
+      const kl = ctx.data?.landmarks?.airport, rwy = ctx.airport?.flyOut?.rwy28;
+      const towed = !air && opt.x == null && kl && rwy && Math.hypot(player.pos.x - kl.x, player.pos.z - kl.z) < 700;
+      if (towed) opt = { ...rwy, speed: 0, throttle: 0 };
       let x = opt.x ?? player.pos.x, z = opt.z ?? player.pos.z, yaw = opt.yaw ?? player.yaw, y;
       if (air) {
         y = opt.y ?? Math.max(player.pos.y, groundAt(x, z, 1e4) + 40);
@@ -314,8 +323,9 @@ export function createPlane(ctx, player) {
       root.visible = true;
       hud.classList.add('on'); document.body.classList.add('pu-plane-on');
       ensureSound();
-      if (S.onGround) ctx.ui?.toast?.('Cleared for takeoff. W throttle up · look up to rotate at 55 kt · A/D bank · Shift boost · Space brakes · E exit when stopped', 7);
-      else ctx.ui?.toast?.('Fly where you look. W/S throttle · A/D bank · Shift boost · press 3 to bail out with the glider', 5);
+      if (towed) ctx.ui?.toast?.('Towed you out to Runway 28. Hold W for throttle, then look up at 55 knots.', 7);
+      else if (S.onGround) ctx.ui?.toast?.('Cleared for takeoff! Hold W for throttle, then look up at 55 knots.', 7);
+      else ctx.ui?.toast?.('You have the plane. Fly where you look, and press 3 if you need to bail out.', 5);
       player.events.push('deploy');
     },
     // leave the plane. bail: keep momentum (glider/jetpack/walk mid-air); silent: no toast (fast travel)
@@ -341,7 +351,7 @@ export function createPlane(ctx, player) {
     tryExit() {
       if (!player.flying) return;
       if (S.onGround && S.speed < 4) api.exit();
-      else ctx.ui?.toast?.(S.onGround ? 'Slow down (Space brakes) to get out' : 'Bail out mid-air with 3 (glider) or 2 (jetpack)', 2.5);
+      else ctx.ui?.toast?.(S.onGround ? 'Whoa, stop first. Space is the brakes.' : 'Long way down! Press 3 for the glider or 2 for the jetpack.', 2.5);
     },
     spawnAt(o = {}) {
       if (player.driving) player.vehicle?.exit(false);
@@ -357,7 +367,7 @@ export function createPlane(ctx, player) {
       api.exit({ silent: true });
       // land the pilot on clear ground next to the wreck
       player.spawn(player.pos.x, player.pos.z, S.yaw);
-      ctx.ui?.toast?.('💥 Crashed! You walked away from it. Press 5 to try again.', 4);
+      ctx.ui?.toast?.('Crash! You walked away from it. Insurance didn’t. Press 5 to try again.', 4);
     },
 
     update(dt, env) {
@@ -492,9 +502,12 @@ export function createPlane(ctx, player) {
         H.vs.textContent = Math.round(S.vel.y * FT * 60 / 50) * 50;
         H.thr.textContent = Math.round(S.throttle * 100) + '%';
         H.bar.style.width = Math.round(S.throttle * 100) + '%';
-        H.boost.textContent = boost ? 'BOOST' : '';
+        H.boost.textContent = boost ? 'TURBO' : '';
         let hdg = Math.round(((-S.yaw * 180 / Math.PI) % 360 + 360) % 360); if (hdg === 0) hdg = 360;
         H.hdg.textContent = String(hdg).padStart(3, '0');
+        // needles: airspeed 0–200 kt, altitude 1,000 ft per lap, climb ±2,000 ft/min, heading as a compass
+        const dial = (k, deg) => H[k].parentElement.style.setProperty('--n', deg.toFixed(1) + 'deg');
+        dial('spd', Math.min(330, S.speed * KT * 1.65)); dial('alt', (Math.max(0, S.pos.y - gnd) * FT * 0.36)); dial('vs', -90 + Math.max(-160, Math.min(160, S.vel.y * FT * 60 * 0.08))); dial('hdg', hdg);
         H.warn.style.display = S.stall && S.pos.y - gnd > 2 ? 'block' : 'none';
       }
     },

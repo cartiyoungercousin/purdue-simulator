@@ -7,6 +7,7 @@ import { layerY } from './ground.js';
 import { VT, initVegTextures } from './veg_textures.js';
 import { LAWN_GLSL_VERT } from './veg_lawn.js';
 import { VEG_RE } from './veg_shaders.js';
+import { rossAdeFrame } from '../landmarks/rossAde.js';
 
 // ---------------------------------------------------------------- grass density mask (R8, ~1.35 m/px)
 const MASK_DENSITY = { grass: 255, park: 255, wood: 120, lot: 150, pitch: 190, parking: 0, plaza: 0, water: 0, pool: 0, fountain: 0, sand: 0, dirt: 30, court: 0, track: 0 };
@@ -69,6 +70,7 @@ function buildMask(data, footprints) {
   }
   // landmark plazas the landmark modules pave themselves (no lawn under them in the area data)
   for (const [k, R] of [['engineeringFountain', 15.6], ['loebFountain', 15]]) { const l = data.landmarks?.[k]; if (l) clearSeg(l.x, l.z, l.x, l.z, R); }
+  { const [ax, az, bx, bz, r] = stadiumField(data); clearSeg(ax, az, bx, bz, r); }
   for (const rl of data.rails || []) for (let i = 0; i < rl.length / 2 - 1; i++) clearSeg(rl[2 * i], rl[2 * i + 1], rl[2 * i + 2], rl[2 * i + 3], 2.2);
   // ---- worn channel (G): desire lines where people cut lawn corners between paths + bare patches under trees
   const wn = new Uint8Array(N * N);
@@ -286,6 +288,12 @@ function buildGrass(ctx, parent, mask, tex) {
   return { mesh, uCenter, count: N };
 }
 
+// centre line + half width of the Ross-Ade playing surface: a groomed field, so no lawn tufts or fallen leaves on it
+function stadiumField(data) {
+  const { CX, CZ, AF } = rossAdeFrame(data, data.landmarks?.rossAde || null), c = Math.cos(AF) * 34, s = Math.sin(AF) * 34;
+  return [CX - c, CZ - s, CX + c, CZ + s, 40];
+}
+
 // ---------------------------------------------------------------- fallen leaves
 function buildLeaves(ctx, parent, helpers) {
   const detail = ctx.quality.detail || 'high';
@@ -332,6 +340,8 @@ function buildLeaves(ctx, parent, helpers) {
   const PAL = ['#8a4a1c', '#a8611f', '#6e3a1a', '#b3832e', '#7a2a1a', '#5a4026', '#9b7a3a', '#4f5a2a'];
   const T = ctx.data.trees;
   const y = layerY(4.5);
+  const [fax, faz, fbx, fbz, fr] = stadiumField(ctx.data), fdx = fbx - fax, fdz = fbz - faz, fl2 = fdx * fdx + fdz * fdz;
+  const onField = (x, z) => { const t = Math.min(1, Math.max(0, ((x - fax) * fdx + (z - faz) * fdz) / fl2)); return Math.hypot(fax + fdx * t - x, faz + fdz * t - z) < fr; };
   for (let i = 0; i < T.length / 2 && set.n < cap; i++) {
     const tx = T[2 * i], tz = T[2 * i + 1];
     const r = rng(hash2(tx * 1.7, tz * 0.9));
@@ -339,7 +349,7 @@ function buildLeaves(ctx, parent, helpers) {
     for (let k = 0; k < n; k++) {
       const a = r() * 6.283, d = 0.4 + Math.pow(r(), 0.7) * 3.8;
       const x = tx + Math.cos(a) * d, z = tz + Math.sin(a) * d;
-      if (helpers.onAnyWay(x, z, 0) || helpers.inBuilding(x, z)) continue;
+      if (helpers.onAnyWay(x, z, 0) || helpers.inBuilding(x, z) || onField(x, z)) continue;
       p.set(x, y + r() * 0.01, z);
       e.set((r() - 0.5) * 0.4, r() * 6.283, (r() - 0.5) * 0.4);
       q.setFromEuler(e);

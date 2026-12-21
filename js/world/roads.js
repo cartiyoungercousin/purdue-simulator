@@ -20,7 +20,7 @@ function makeMaterials(ctx, tex) {
   const U = ctx.uniforms;
   const road = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   patch(road, {
-    key: 'world-road-v4', world: true, layerBias: true, clouds: true, puddles: true,
+    key: 'world-road-v5', world: true, layerBias: true, clouds: true, puddles: true,
     uniforms: { tAsphalt: { value: tex.asphalt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, ...photoArrayUniforms(['asphalt'], 'C') },
     fragmentPars: 'uniform sampler2D tAsphalt; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet;' + photoArrayPars(['asphalt'], 'C'),
     frag: {
@@ -40,7 +40,7 @@ function makeMaterials(ctx, tex) {
           oil_ = step(oh_, 0.07) * (1.0 - smoothstep(0.04, 0.14, od_));
           asc_ *= 1.0 - 0.35 * oil_;
         }
-        diffuseColor.rgb *= asc_ * (0.88 + 0.24 * mc_.g);
+        diffuseColor.rgb *= asc_ * (0.88 + 0.24 * mc_.g) * 1.55; // sun-bleached campus asphalt, albedo ~0.09
         { // manhole covers (cast iron, procedural, ~1 per 31 m cell where it lands on a road)
           vec2 mcc_ = vWPos.xz / 31.0; vec2 mid_ = floor(mcc_);
           vec2 mp_ = (mid_ + 0.5 + (vec2(wHash12(mid_ + 1.1), wHash12(mid_ + 2.2)) - 0.5) * 0.7) * 31.0;

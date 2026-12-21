@@ -309,6 +309,7 @@ export class SkySystem {
 
     // exposure (applied in post before bloom; kept on the renderer too for anything rendered directly)
     this.exposure = logLerp(0.82 * (1 + o * 0.12), expDay, w);
+    this.dayLook = w * (1 - 0.35 * ovcK); this.nightLook = night;
     ctx.renderer.toneMappingExposure = this.exposure;
 
     // environment map: refresh when the light changed (the probe also schedules its own scene captures)

@@ -585,13 +585,15 @@ export function build(ctx, lm) {
   group.position.set(CX, 0, CZ); group.rotation.y = -AF; group.visible = false;
   group.updateMatrix(); group.updateMatrixWorld(true);
   let scene = null, warming = null;
+  // built behind the loading screen (an ~85 ms freeze if it happens on the walk up to the stadium)
+  const prewarm = () => { if (!scene) scene = createScene(ctx, group, LAY); };
   const update = (dt, env) => {
     const cam = env.camera || ctx.camera;
     let d = Math.hypot(cam.position.x - CX, cam.position.z - CZ);
     if (env.player) d = Math.min(d, Math.hypot(env.player.x - CX, env.player.z - CZ));
     if (!scene) {
       if (d > BUILD_R) return;
-      scene = createScene(ctx, group, LAY);
+      prewarm();
       // compile the crowd/band shaders in the background; the game appears once they're ready (no frame stall)
       if (ctx.warmShaders) { warming = ctx.warmShaders(group).then(() => { warming = null; }); }
     }
@@ -600,7 +602,7 @@ export function build(ctx, lm) {
     group.visible = true;
     scene.update(Math.min(dt, 0.1), env, d);
   };
-  return { group, update };
+  return { group, update, prewarm };
 }
 
 function createScene(ctx, group, LAY) {

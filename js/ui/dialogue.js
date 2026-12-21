@@ -1,6 +1,6 @@
 // Conversation panel (talking to campus people) and overheard speech bubbles above NPC heads.
-// Self-contained: builds its own DOM and injects its stylesheet on first use (matches the HUD look in css/ui.css:
-// ink panel, gold rule, condensed type). Number keys 1-3 pick a reply while the panel is open (captured before the
+// Self-contained: builds its own DOM and injects its stylesheet on first use (a name tag on notebook
+// paper, using the type and paper from css/ui.css). Number keys 1-3 pick a reply while the panel is open (captured before the
 // gadget shortcuts); E / walking away is handled by the crowd (js/world/life.js).
 //   const dlg = createDialogue()
 //   dlg.open({ name, sub, text, choices: [label...] }, onChoose(i))   dlg.close()   dlg.isOpen()
@@ -8,27 +8,30 @@
 import * as THREE from 'three';
 
 const CSS = `
-.pu-dlg { position: fixed; left: 50%; bottom: 7.5vh; transform: translate(-50%, 14px); width: min(36em, 86vw); z-index: 30; pointer-events: none;
-  font-family: var(--cond, 'Barlow Condensed', 'Arial Narrow', sans-serif); color: var(--paper, #f1eadb); font-size: calc(var(--u, 14px) * 0.95);
-  background: rgba(11, 11, 12, 0.84); border: 1px solid var(--line-2, rgba(207,185,145,.3)); border-left: 3px solid var(--rush, #daaa00);
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); opacity: 0; transition: opacity .25s, transform .35s cubic-bezier(.22,.8,.24,1); }
-.pu-dlg.is-on { opacity: 1; transform: translate(-50%, 0); }
-.pu-dlg-head { display: flex; align-items: baseline; gap: .7em; padding: .7em 1em .1em; }
-.pu-dlg-name { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--gold, #cfb991); font-size: 1.05em; }
-.pu-dlg-sub { color: var(--mute, rgba(241,234,219,.62)); font-size: .82em; letter-spacing: .05em; }
-.pu-dlg-text { padding: .25em 1em .7em; line-height: 1.35; font-size: 1.12em; min-height: 1.4em; }
-.pu-dlg-choices { display: flex; flex-direction: column; gap: .25em; padding: 0 1em .55em; }
-.pu-dlg-choice { display: flex; gap: .65em; align-items: baseline; color: var(--paper, #f1eadb); opacity: .92; }
-.pu-dlg-key { display: inline-block; min-width: 1.5em; text-align: center; font-family: var(--mono, monospace); font-size: .8em; padding: .05em .3em;
-  border: 1px solid var(--gold, #cfb991); color: var(--gold, #cfb991); }
-.pu-dlg-foot { padding: .35em 1em .6em; color: var(--dim, rgba(241,234,219,.4)); font-size: .78em; letter-spacing: .06em; border-top: 1px solid var(--hair, rgba(207,185,145,.16)); }
+.pu-dlg { position: fixed; left: 50%; bottom: calc(var(--u, 14px) * 8.2); transform: translate(-50%, 18px) rotate(.6deg); width: min(38em, 88vw); z-index: 30; pointer-events: none;
+  font-family: var(--sign); color: var(--ink); font-size: calc(var(--u, 14px) * 1.02); opacity: 0; transition: opacity .2s, transform .35s cubic-bezier(.2,1.3,.4,1); filter: drop-shadow(0 9px 12px rgba(20,12,4,.42)); }
+.pu-dlg.is-on { opacity: 1; transform: translate(-50%, 0) rotate(-.4deg); }
+.pu-dlg-page { padding: 3.3em 1.5em .75em; border-radius: 3px 3px 5px 5px; background: var(--tx-paper), linear-gradient(90deg, transparent 0 1em, rgba(190,70,50,.32) 1em calc(1em + 1.5px), transparent 0), #fcfaf2; }
+.pu-dlg-tag { position: absolute; left: 1.6em; top: -1.15em; min-width: 10.5em; transform: rotate(-2.6deg); border-radius: .5em; overflow: hidden; background: #fffef9; box-shadow: 0 2px 4px rgba(20,12,4,.35); text-align: center; border: 2px solid #221c17; }
+.pu-dlg-tag small { display: block; padding: .3em 1em .22em; background: #221c17; color: var(--gold); font: 400 .72em/1.1 var(--varsity); letter-spacing: .05em; }
+.pu-dlg-name { display: block; padding: .18em .8em .05em; font: 700 1.55em/1.25 var(--hand); color: #27406b; white-space: nowrap; }
+.pu-dlg-sub { position: absolute; right: 1.6em; top: 1.1em; max-width: 52%; color: #7b684b; font: 400 1em/1.2 var(--hand); text-align: right; }
+.pu-dlg-text { line-height: 1.4; font-size: 1.16em; font-weight: 600; min-height: 1.4em; padding: 0 .2em .55em .4em; }
+.pu-dlg-choices { display: flex; flex-direction: column; gap: .34em; padding: 0 0 .5em .4em; }
+.pu-dlg-choice { display: flex; gap: .65em; align-items: center; font: 400 1.1em/1.25 var(--hand); color: #27406b; }
+.pu-dlg-foot { padding: .45em 0 .1em .4em; color: #7b684b; font-size: .84em; border-top: 1.5px dashed rgba(90,66,34,.35); }
+body:has(.pu-dlg.is-on) :is(.pu-prompt, .pu-label, .pu-hints) { opacity: 0 !important; }
+@media (max-width: 700px) { .pu-dlg { bottom: 13.5em; width: 92vw; } .pu-dlg-sub { font-size: .9em; } }
+@media (pointer: coarse) { .pu-dlg.is-on .pu-dlg-choice { pointer-events: auto; padding: .35em 0; } }
 .pu-bubbles { position: fixed; inset: 0; pointer-events: none; z-index: 20; overflow: hidden; }
-.pu-bubble { position: absolute; left: 0; top: 0; max-width: 15em; padding: .32em .65em; border-radius: .7em; white-space: normal; text-align: center;
-  background: rgba(250, 247, 240, 0.93); color: #1a1917; font: 600 13px/1.25 var(--cond, 'Barlow Condensed', 'Arial Narrow', sans-serif); letter-spacing: .01em;
-  box-shadow: 0 2px 6px rgba(0,0,0,.25); transform-origin: 50% 100%; transition: opacity .2s; will-change: transform; }
-.pu-bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: rgba(250,247,240,.93); }
-.pu-bubble.is-me { background: rgba(207, 185, 145, 0.95); }
-.pu-bubble.is-me::after { border-top-color: rgba(207,185,145,.95); }
+.pu-root:is(.is-map, .is-ovl, .is-menu) ~ .pu-bubbles { display: none; }
+.pu-bubble { position: absolute; left: 0; top: 0; max-width: 15.5em; padding: .3em .75em .22em; border-radius: 1.1em; white-space: normal; text-align: center; background: #fffdf6; color: #241e19;
+  border: 2px solid #241e19; font: 700 14px/1.22 var(--hand); transform-origin: 50% 100%; transition: opacity .2s; will-change: transform; }
+.pu-bubble::before, .pu-bubble::after { content: ''; position: absolute; left: 50%; border: 8px solid transparent; border-bottom: 0; }
+.pu-bubble::before { bottom: -10px; margin-left: -8px; border-top-color: #241e19; }
+.pu-bubble::after { bottom: -6px; margin-left: -6px; border-width: 6px; border-bottom: 0; border-top-color: #fffdf6; }
+.pu-bubble.is-me { background: #f3dc9b; }
+.pu-bubble.is-me::after { border-top-color: #f3dc9b; }
 `;
 
 export function createDialogue() {
@@ -39,11 +42,12 @@ export function createDialogue() {
     if (root || !hasDOM) return !!root;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     root = document.createElement('div'); root.className = 'pu-dlg';
-    root.innerHTML = '<div class="pu-dlg-head"><span class="pu-dlg-name"></span><span class="pu-dlg-sub"></span></div><div class="pu-dlg-text"></div><div class="pu-dlg-choices"></div><div class="pu-dlg-foot"></div>';
+    root.innerHTML = '<div class="pu-dlg-page"><span class="pu-dlg-sub"></span><div class="pu-dlg-text"></div><div class="pu-dlg-choices"></div><div class="pu-dlg-foot"></div></div><div class="pu-dlg-tag"><small>Hello, my name is</small><span class="pu-dlg-name"></span></div>';
     nameEl = root.querySelector('.pu-dlg-name'); subEl = root.querySelector('.pu-dlg-sub'); textEl = root.querySelector('.pu-dlg-text');
     choicesEl = root.querySelector('.pu-dlg-choices'); footEl = root.querySelector('.pu-dlg-foot');
     document.body.appendChild(root);
     layer = document.createElement('div'); layer.className = 'pu-bubbles'; document.body.appendChild(layer);
+    choicesEl.addEventListener('click', (e) => { const i = [...choicesEl.children].indexOf(e.target.closest('.pu-dlg-choice')); if (open && i >= 0 && i < nChoices && onChoose) onChoose(i); });
     // reply keys win over the gadget shortcuts while a conversation is open
     addEventListener('keydown', (e) => {
       if (!open || !nChoices) return;
@@ -67,11 +71,11 @@ export function createDialogue() {
       nChoices = (o.choices || []).length;
       (o.choices || []).forEach((c, i) => {
         const row = document.createElement('div'); row.className = 'pu-dlg-choice';
-        const k = document.createElement('span'); k.className = 'pu-dlg-key'; k.textContent = String(i + 1);
+        const k = document.createElement('kbd'); k.className = 'pu-dlg-key'; k.textContent = String(i + 1);
         const t = document.createElement('span'); t.textContent = c;
         row.append(k, t); choicesEl.appendChild(row);
       });
-      footEl.textContent = nChoices ? `[${nChoices > 1 ? `1–${nChoices}` : '1'}] reply · [E] say bye · walk away to leave` : '[E] say bye · walk away to leave';
+      footEl.textContent = matchMedia('(pointer: coarse)').matches ? (nChoices ? 'Tap an answer, or just wander off.' : 'Wander off whenever you like.') : nChoices ? `Press ${nChoices > 1 ? `1 to ${nChoices}` : '1'} to answer, E to say bye, or just wander off.` : 'Press E to say bye, or just wander off.';
       root.classList.add('is-on');
     },
     close() { if (!root) return; open = false; onChoose = null; nChoices = 0; root.classList.remove('is-on'); },
@@ -96,9 +100,10 @@ export function createDialogue() {
         v.set(a.x, (a.y || groundY) + 1.95 * (a.h || 1) + (a.pose === 2 || a.pose === 4 ? -0.45 : 0), a.z).project(camera);
         if (v.z > 1 || v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.2) { if (b.on) { b.on = false; b.el.style.opacity = '0'; } continue; }
         if (b.text !== sp.text) { b.text = sp.text; b.el.textContent = sp.text; }
-        const sx = (v.x * 0.5 + 0.5) * W, s = Math.max(0.7, Math.min(1.15, 9 / Math.max(4, a.dist)));
+        let sx = (v.x * 0.5 + 0.5) * W; const s = Math.max(0.7, Math.min(1.15, 9 / Math.max(4, a.dist)));
         let sy = (-v.y * 0.5 + 0.5) * H;
         const bw = Math.min(15 * 13, sp.text.length * 6.4 + 20) * s, bh = (sp.text.length > 30 ? 40 : 24) * s;
+        if (sx > 0 && sx < W) sx = Math.max(bw / 2 + 14, Math.min(W - bw / 2 - 14, sx)); // whole line stays on narrow screens
         for (let k = 0; k < placed.length; k++) {
           const r = placed[k];
           if (Math.abs(r[0] - sx) < (r[2] + bw) / 2 && sy > r[1] - r[3] && sy - bh < r[1]) { sy = r[1] - r[3] - 6; k = -1; }

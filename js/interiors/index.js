@@ -86,6 +86,7 @@ export async function initInteriors(ctx, sys) {
         ctx.interact.add({ x, z, r: ex.r || 2.4, zone: it.key, prompt: `[E] Exit ${it.m.name}`, action: () => api.exit(ex.door || 0) });
       }
       // background-compile for Post's HDR target (the variant actually drawn), so entering doesn't stall a frame
+      try { if (ctx.warmBuffers) await ctx.warmBuffers(K.group); } catch { /* */ }
       try { if (ctx.warmShaders) await ctx.warmShaders(K.group); else ctx.renderer.compile(K.group, ctx.camera); } catch { /* */ }
       console.info(`[interiors] ${it.key} built in ${Math.round(performance.now() - t0)} ms (${K.people.length} people)`);
       it.K = K;
@@ -151,6 +152,7 @@ export async function initInteriors(ctx, sys) {
           sky.sun.intensity *= lt.sun ?? 0.25;
           sky.hemi.intensity *= 0.3;
           sky.exposure = lt.exposure ?? 1.0;
+          sky.dayLook = 0; sky.nightLook = 0;
         }
         ctx.scene.environmentIntensity = lt.env ?? 0.35;
         if (weather) { if (weather.rain) weather.rain.visible = false; if (weather.snow) weather.snow.visible = false; }

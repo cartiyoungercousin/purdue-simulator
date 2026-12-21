@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CollisionWorld } from '../core/collision.js';
-import { pedestrianGeometry, pedestrianGeometryFar } from '../core/character.js';
+import { pedestrianGeometryClose } from '../world/ped_close.js';
 import { crowdMaterials } from '../world/life.js';
 
 const TEX = new Map();
@@ -236,8 +236,8 @@ export class Kit {
   // Two instanced meshes (full detail near the camera, low-poly far mesh) re-sorted every 0.25 s; attribute
   // changes (pose / freq / key / bits / top) go through the person record + K.touchPeople().
   _buildPeople() {
-    PED_GEO = PED_GEO || pedestrianGeometry();
-    PED_FAR = PED_FAR || pedestrianGeometryFar();
+    PED_GEO = PED_GEO || pedestrianGeometryClose(0.45);
+    PED_FAR = PED_FAR || pedestrianGeometryClose(0.16);
     PED_MAT = PED_MAT || crowdMaterials(this.ctx, { value: 0 }).m;
     const n = this.people.length;
     const mk = (base, name) => {
@@ -259,7 +259,7 @@ export class Kit {
   }
   touchPeople() { this._lodT = 0; }
   _sort() {
-    const cam = this.ctx.camera.position, [cx, cz] = this.toLocal(cam.x, cam.z), cy = cam.y - this.oy, NEAR = 26;
+    const cam = this.ctx.camera.position, [cx, cz] = this.toLocal(cam.x, cam.z), cy = cam.y - this.oy, NEAR = 16;
     const k = [0, 0], col = new THREE.Color();
     for (const p of this.people) {
       const d = Math.hypot(p.x - cx, p.z - cz, (p.y + 1) - cy), L = d < NEAR ? 0 : 1, T = this._pp[L], i = k[L]++;

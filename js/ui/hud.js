@@ -1,6 +1,9 @@
-// In-game HUD: compass, counter, toasts, label, prompt, clock/weather, FPS, crosshair, minimap host.
+// In-game HUD: brass compass, tower clock + weather patch, spotter's card, taped notes, campus place sign, key prompt,
+// enamel mode pins, flight readout, minimap host.
 import { h, setText, fmtHour, splitName } from './dom.js';
-import { TRAIN_ICON, weatherIcon } from './icons.js';
+import { MODE_ICONS, weatherIcon, icon } from './icons.js';
+import { spotterCard } from './sheet.js';
+import { placeInfo } from './lore.js';
 
 const CARD = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
 
@@ -20,12 +23,8 @@ function compassTrack() {
 }
 
 export function createHUD(minimapEl) {
-  const counterNum = h('span', { class: 'pu-count-num', text: '0' });
-  const counterTot = h('span', { class: 'pu-count-tot', text: '12' });
-  const counter = h('div', { class: 'pu-hud-counter' },
-    h('span', { class: 'pu-count-ico', html: TRAIN_ICON }),
-    h('span', { class: 'pu-count-lbl', text: 'TRAINS' }),
-    h('span', { class: 'pu-count-val' }, counterNum, h('span', { class: 'pu-count-sep', text: '/' }), counterTot));
+  const spot = spotterCard('is-hud');
+  const counter = spot.el;
   const toasts = h('div', { class: 'pu-toasts', 'aria-live': 'polite' });
 
   const track = compassTrack();
@@ -34,42 +33,46 @@ export function createHUD(minimapEl) {
     h('div', { class: 'pu-compass-window' }, track),
     h('span', { class: 'pu-compass-caret' }), bearing);
 
+  // the Bell Tower's clock face, with hands that keep campus time
+  const face = h('span', { class: 'pu-ro-clock', 'aria-hidden': 'true', html: `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="28.5" fill="#9a7a3f" stroke="#1d1814" stroke-width="2"/><circle cx="30" cy="30" r="23.5" fill="#fbf6ea" stroke="#1d1814" stroke-width="1.4"/>${Array.from({ length: 12 }, (_, i) => `<path d="M30 9.5 V${i % 3 ? 12.5 : 15}" transform="rotate(${i * 30} 30 30)" stroke="#241e19" stroke-width="${i % 3 ? 1.6 : 3}"/>`).join('')}<path class="hh" d="M30 33 V18.5" stroke="#241e19" stroke-width="4" stroke-linecap="round"/><path class="mh" d="M30 34 V11.5" stroke="#241e19" stroke-width="2.6" stroke-linecap="round"/><circle cx="30" cy="30" r="2.6" fill="#daaa00" stroke="#241e19"/></svg>` });
+  const hh = face.querySelector('.hh'), mh = face.querySelector('.mh');
   const clockT = h('span', { class: 'pu-ro-time', text: '--:--' });
   const wxIco = h('span', { class: 'pu-ro-ico' });
   const wxT = h('span', { class: 'pu-ro-wx', text: '' });
   const fps = h('div', { class: 'pu-fps', hidden: true }, h('span', { text: '--' }), h('small', { text: 'FPS' }));
   const fpsT = fps.firstChild;
-  const readout = h('div', { class: 'pu-readout' }, h('div', { class: 'pu-ro-row' }, clockT), h('div', { class: 'pu-ro-row pu-ro-sub' }, wxIco, wxT), fps);
+  const readout = h('div', { class: 'pu-readout pu-cloth' }, face, h('div', { class: 'pu-ro-text' }, clockT, wxT, fps), wxIco);
 
-  const labelName = h('div', { class: 'pu-label-name' });
-  const labelCode = h('div', { class: 'pu-label-code' });
-  const label = h('div', { class: 'pu-label', 'aria-live': 'polite' }, h('span', { class: 'pu-label-rule' }), labelName, labelCode);
+  // place name: the campus building sign, black panel on a brick base with a limestone cap
+  const labelName = h('div', { class: 'pu-sign-name' });
+  const labelNote = h('div', { class: 'pu-sign-note' });
+  const labelCode = h('div', { class: 'pu-sign-code' });
+  const labelIco = h('span', { class: 'pu-patch', 'aria-hidden': 'true' });
+  const label = h('div', { class: 'pu-label', 'aria-live': 'polite' },
+    h('div', { class: 'pu-sign' }, labelIco, h('div', { class: 'pu-sign-txt' }, labelName, labelNote), labelCode),
+    h('div', { class: 'pu-sign-base', 'aria-hidden': 'true' }));
 
   const promptKey = h('kbd', { class: 'pu-prompt-key' });
   const promptTxt = h('span', { class: 'pu-prompt-txt' });
-  const prompt = h('div', { class: 'pu-prompt' }, promptKey, promptTxt);
+  const tapE = () => { for (const t of ['keydown', 'keyup']) dispatchEvent(new KeyboardEvent(t, { code: 'KeyE', key: 'e', bubbles: true })); }; // phones: tap the note instead of pressing E
+  const prompt = h('div', { class: 'pu-prompt', onclick: tapE }, promptKey, promptTxt);
 
   const crosshair = h('div', { class: 'pu-crosshair', 'aria-hidden': 'true' });
 
   // ---- gadget hotbar
   const GADGETS = [
-    ['walk', '1', 'WALK', '<circle cx="12" cy="4.6" r="2"/><path d="M12 7.5 L10.6 13 L13.6 16 L14.6 21 M10.6 13 L8.6 21 M11.6 9 L8 11.5 M12 9 L15.6 11.6"/>'],
-    ['jetpack', '2', 'JETPACK', '<rect x="6" y="4" width="5" height="11" rx="2.5"/><rect x="13" y="4" width="5" height="11" rx="2.5"/><path d="M11 7 H13 M7.5 15 L8.5 19.5 L9.5 15 M14.5 15 L15.5 19.5 L16.5 15"/>'],
-    ['glider', '3', 'GLIDER', '<path d="M2 14 L12 6 L22 14 L12 11.5 Z"/><path d="M12 11.5 V17 M9.5 19 L12 17 L14.5 19"/>'],
-    ['board', '4', 'SKATEBOARD', '<path d="M2.5 12.5 Q3 14.5 5.5 14.5 H18.5 Q21 14.5 21.5 12.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>'],
-    ['plane', '5', 'PLANE', '<path d="M12 2.5 C12.9 2.5 13.2 3.6 13.2 5 V9.5 L21.5 12.5 V14 L13.2 12.6 V17.5 L15.8 19.3 V20.6 L12 19.8 L8.2 20.6 V19.3 L10.8 17.5 V12.6 L2.5 14 V12.5 L10.8 9.5 V5 C10.8 3.6 11.1 2.5 12 2.5 Z"/>'],
-    ['bike', '6', 'BIKE', '<circle cx="5.5" cy="16" r="3.6"/><circle cx="18.5" cy="16" r="3.6"/><path d="M5.5 16 L9 9.5 H15.5 L18.5 16 M9 9.5 L12 16 L15.5 9.5 M8 7.5 H10.5 M15 7 L16.5 6.5"/>'],
-    ['scooter', '7', 'SCOOTER', '<path d="M15.5 4 H19 M17 4 L18.6 17 M4 17 H15.5"/><circle cx="5" cy="18" r="2"/><circle cx="18.6" cy="18" r="2"/>'],
+    ['walk', '1', 'Walk'], ['jetpack', '2', 'Jetpack'], ['glider', '3', 'Glider'], ['board', '4', 'Skateboard'],
+    ['plane', '5', 'Plane'], ['bike', '6', 'Bike'], ['scooter', '7', 'Scooter'],
   ];
   const slots = {};
   const fuelBar = h('i');
   const fuel = h('span', { class: 'pu-fuel', title: 'Jetpack fuel' }, fuelBar);
-  const gadgets = h('div', { class: 'pu-gadgets', role: 'toolbar', 'aria-label': 'Gadgets' },
-    GADGETS.map(([id, key, label, ico]) => {
+  const gadgets = h('div', { class: 'pu-gadgets', role: 'toolbar', 'aria-label': 'Ways to get around' },
+    GADGETS.map(([id, key, label]) => {
       const b = h('button', { class: 'pu-gslot', type: 'button', dataset: { id }, 'aria-label': label,
         onclick: () => window.dispatchEvent(new CustomEvent('ui:gadget', { detail: { id } })) },
+        h('span', { class: 'pu-gslot-ico', html: MODE_ICONS[id] }),
         h('kbd', { text: key }),
-        h('span', { class: 'pu-gslot-ico', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ico}</svg>` }),
         h('span', { class: 'pu-gslot-lbl', text: label }),
         id === 'jetpack' ? fuel : null);
       slots[id] = b;
@@ -78,9 +81,9 @@ export function createHUD(minimapEl) {
   const altT = h('b', { text: '0' });
   const spdT = h('b', { text: '0' });
   const kmhT = h('small', { text: '0 km/h' });
-  const air = h('div', { class: 'pu-air', 'aria-hidden': 'true' },
-    h('div', { class: 'pu-air-cell' }, h('span', { text: 'ALT' }), altT, h('em', { text: 'm' })),
-    h('div', { class: 'pu-air-cell' }, h('span', { text: 'SPD' }), spdT, h('em', { text: 'm/s' }), kmhT));
+  const air = h('div', { class: 'pu-air pu-cloth', 'aria-hidden': 'true' },
+    h('div', { class: 'pu-air-cell' }, h('span', { text: 'up' }), altT, h('em', { text: 'm' })),
+    h('div', { class: 'pu-air-cell' }, h('span', { text: 'going' }), spdT, h('em', { text: 'm/s' }), kmhT));
   const bottom = h('div', { class: 'pu-hud-bc' }, air, gadgets);
 
   const el = h('div', { class: 'pu-hud' },
@@ -107,7 +110,10 @@ export function createHUD(minimapEl) {
   function setClock(hour) {
     if (hour == null || !Number.isFinite(hour)) return;
     const t = fmtHour(hour);
-    if (t !== lastClock) { lastClock = t; clockT.textContent = t; }
+    if (t !== lastClock) {
+      lastClock = t; clockT.textContent = t;
+      hh.setAttribute('transform', `rotate(${((hour % 12) * 30).toFixed(1)} 30 30)`); mh.setAttribute('transform', `rotate(${((hour % 1) * 360).toFixed(1)} 30 30)`);
+    }
   }
 
   function setWeather(weather, tempC) {
@@ -117,8 +123,8 @@ export function createHUD(minimapEl) {
     lastWx = key;
     const w = weather || '';
     wxIco.innerHTML = w ? weatherIcon(w) : '';
-    const tc = tempC == null || !Number.isFinite(tempC) ? '' : `${Math.round(tempC)}°C · ${Math.round(tempC * 9 / 5 + 32)}°F`;
-    wxT.textContent = [w.toUpperCase(), tc].filter(Boolean).join('  ·  ');
+    const tc = tempC == null || !Number.isFinite(tempC) ? '' : `${Math.round(tempC * 9 / 5 + 32)}°F / ${Math.round(tempC)}°C`;
+    wxT.textContent = [w && w[0].toUpperCase() + w.slice(1), tc].filter(Boolean).join(', ');
   }
 
   function setFps(v, now) {
@@ -139,9 +145,12 @@ export function createHUD(minimapEl) {
     clearTimeout(labelTimer);
     const apply = () => {
       if (!n) return;
-      const { name: nm, code } = splitName(n);
+      let { name: nm, code } = splitName(n);
+      if (!code) { const m = /\s*[·•]\s*([A-Z0-9]{2,5})$/.exec(nm); if (m) { code = m[1]; nm = nm.slice(0, m.index); } }
       labelName.textContent = nm;
-      labelCode.textContent = code ? `BUILDING · ${code}` : 'PURDUE UNIVERSITY';
+      const info = placeInfo(n);
+      labelIco.innerHTML = icon(info.icon); labelNote.textContent = info.note;
+      labelCode.textContent = code; labelCode.hidden = !code;
       label.classList.add('is-on');
     };
     if (label.classList.contains('is-on')) {
@@ -161,8 +170,11 @@ export function createHUD(minimapEl) {
     prompt.classList.add('is-on');
   }
 
+  let toastN = 0;
+  const TOAST_ICONS = [[/welcome/i, 'tower'], [/crash/i, 'plane'], [/bell|strikes/i, 'bell'], [/train|special|whistle/i, 'train'], [/photo/i, 'camera'], [/time|clock|hour/i, 'clock'], [/graphics|fps/i, 'wrench'], [/plane|runway|klaf|throttle|stall|land/i, 'plane'], [/glid/i, 'glider'], [/camera|view/i, 'eye'], [/touchdown|yard|kickoff/i, 'football'], [/three|basket|tip-?off/i, 'basketball']];
+  const toastIcon = (text) => { const a = /^Arrived: (.*)/.exec(text); if (a) return placeInfo(a[1]).icon; const hit = TOAST_ICONS.find(([re]) => re.test(text)); return hit ? hit[1] : 'note'; };
   function toast(text, seconds = 3) {
-    const t = h('div', { class: 'pu-toast' }, h('span', { class: 'pu-toast-rule' }), h('span', { class: 'pu-toast-txt', text }));
+    const t = h('div', { class: 'pu-toast', style: { '--r': `${((++toastN * 7) % 5 - 2) * 0.5}deg` } }, h('i', { class: 'pu-tape', 'aria-hidden': 'true' }), h('span', { class: 'pu-toast-ico', html: icon(toastIcon(text)) }), h('span', { class: 'pu-toast-txt', text: String(text).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '') }));
     toasts.prepend(t);
     while (toasts.children.length > 4) toasts.lastChild.remove();
     requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add('is-in')));
@@ -173,8 +185,7 @@ export function createHUD(minimapEl) {
   }
 
   function setCollectibles(found, total) {
-    setText(counterNum, String(found));
-    setText(counterTot, String(total));
+    spot.set(found, total);
     counter.classList.toggle('is-complete', total > 0 && found >= total);
     counter.classList.remove('is-bump');
     void counter.offsetWidth;

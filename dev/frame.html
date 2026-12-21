@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- Size tester: runs the game in a frame of any size (?w=1536&h=960), scaled to fit the window. -->
+<meta charset="utf-8"><title>Purdue Simulator size tester</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#888}iframe{border:0;transform-origin:0 0;position:absolute;left:0;top:0}</style>
+<iframe id="g" allow="fullscreen"></iframe>
+<script>
+const q = new URLSearchParams(location.search), g = document.getElementById('g');
+window.size = (w, h) => { const s = Math.min(innerWidth / w, innerHeight / h); g.style.width = w + 'px'; g.style.height = h + 'px'; g.style.transform = `scale(${s})`; return `${w}x${h} at ${s.toFixed(3)}`; };
+size(+q.get('w') || 1536, +q.get('h') || 960);
+g.src = q.get('p') || '../index.html';
+g.onload = () => { window.W = g.contentWindow; };
+</script>

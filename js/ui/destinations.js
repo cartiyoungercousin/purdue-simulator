@@ -1,9 +1,8 @@
-// Destinations (fast travel) board: a second split-flap board, one departure per destination.
+// Fast travel: a corkboard of postcards. Every photo was taken inside the simulator (dev/postcards.js).
 import { h } from './dom.js';
-import { Flaps } from './flaps.js';
 import { createSearchBox } from './search.js';
-
-const COLS = { dest: 22, plat: 2, stat: 7 };
+import { POSTCARDS, placeInfo } from './lore.js';
+import { icon } from './icons.js';
 
 /**
  * @param {{ onPick(id: string): void, onHover?(): void }} opts
@@ -11,65 +10,60 @@ const COLS = { dest: 22, plat: 2, stat: 7 };
  */
 export function buildDestinationsBoard({ onPick, onHover, onGo }) {
   const search = createSearchBox({ onGo });
-  const list = h('div', { class: 'pu-dest-rows', role: 'list' });
-  const empty = h('div', { class: 'pu-dest-empty', text: 'Timetable pending — destinations appear once the campus has loaded.' });
-  const el = h('div', { class: 'pu-dest' },
-    search.el,
-    h('div', { class: 'pu-board-cols pu-dest-cols', 'aria-hidden': 'true' },
-      h('span', { class: 'c-dest', text: 'DESTINATION' }), h('span', { class: 'c-plat', text: 'PLAT' }), h('span', { class: 'c-stat', text: 'STATUS' })),
-    list, empty,
-    h('div', { class: 'pu-dest-foot' }, h('kbd', { text: '↑' }), h('kbd', { text: '↓' }), ' CHOOSE  ', h('kbd', { text: 'ENTER' }), ' DEPART'));
-  let rows = [];
+  const outside = h('div', { class: 'pu-cork', role: 'list', 'aria-label': 'Around campus' });
+  const inside = h('div', { class: 'pu-cork', role: 'list', 'aria-label': 'Inside' });
+  const inHead = h('h3', { class: 'pu-cork-head' }, 'Come on in');
+  const empty = h('p', { class: 'pu-dest-empty', text: 'The postcards are still at the printer. Give campus a second to load.' });
+  const el = h('div', { class: 'pu-dest is-empty' }, search.el, empty,
+    h('div', { class: 'pu-corkboard' }, h('h3', { class: 'pu-cork-head' }, 'Around campus'), outside, inHead, inside));
+  let cards = [], loaded = false;
 
   function setList(items) {
-    rows = [];
-    list.replaceChildren();
+    cards = [];
+    outside.replaceChildren(); inside.replaceChildren();
     (Array.isArray(items) ? items : []).forEach((d, i) => {
       if (!d || d.id == null) return;
-      const f = { dest: new Flaps(COLS.dest, { cls: 'c-dest' }), plat: new Flaps(COLS.plat, { cls: 'c-plat', align: 'center' }), stat: new Flaps(COLS.stat, { cls: 'c-stat' }) };
-      const name = String(d.name || d.id);
+      const id = String(d.id), isIn = id.startsWith('@in:');
+      const name = String(d.name || d.id).replace(/^Inside: /, '').replace(/ \(spawn\)$/, '').replace(/ \(KLAF\)$/, '');
+      const [photo, line] = POSTCARDS[id] || [null, placeInfo(name).note];
+      const img = photo ? h('img', { alt: '', decoding: 'async', draggable: 'false', 'data-src': `assets/postcards/${photo}.webp` }) : null;
       const btn = h('button', {
-        class: 'pu-row pu-dest-row', type: 'button', role: 'listitem', dataset: { id: d.id },
-        'aria-label': `${name}${d.sub ? ', ' + d.sub : ''}. Platform ${i + 1}`,
-        onclick: () => onPick(String(d.id)),
-        onmouseenter: () => onHover?.(),
-        onfocus: () => onHover?.(),
+        class: 'pu-postcard', type: 'button', role: 'listitem', dataset: { id }, 'aria-label': `${isIn ? 'Inside ' : ''}${name}${d.sub ? ', ' + d.sub : ''}`,
+        style: { '--r': `${((((i * 53) % 13) - 6) * 0.32).toFixed(2)}deg` }, onclick: () => onPick(id), onmouseenter: () => onHover?.(), onfocus: () => onHover?.(),
       },
-      h('span', { class: 'pu-row-rule', 'aria-hidden': 'true' }),
-      h('span', { class: 'pu-dest-name' }, f.dest.el, h('small', { class: 'pu-dest-sub', text: d.sub || '' })),
-      f.plat.el, f.stat.el);
-      rows.push({ btn, f, name, plat: String(i + 1) });
-      list.append(btn);
+      h('i', { class: 'pu-pin', 'aria-hidden': 'true', dataset: { c: i % 4 } }),
+      h('span', { class: 'pu-pc-photo' }, img, h('span', { class: 'pu-pc-stamp', html: icon(placeInfo(name).icon) })),
+      h('span', { class: 'pu-pc-name', text: name }), h('span', { class: 'pu-pc-line', text: line }));
+      cards.push(btn);
+      (isIn ? inside : outside).append(btn);
     });
-    empty.hidden = rows.length > 0;
-    reveal();
+    empty.hidden = cards.length > 0;
+    el.classList.toggle('is-empty', !cards.length);
+    inHead.hidden = !inside.children.length;
+    if (loaded) loadPhotos();
   }
+  // photos are only fetched the first time the board is opened
+  function loadPhotos() { loaded = true; for (const im of el.querySelectorAll('img[data-src]')) { im.src = im.dataset.src; delete im.dataset.src; } }
 
-  /** Blank the cells and flip every row in, top to bottom. */
-  function reveal() {
-    rows.forEach((r, i) => {
-      r.f.dest.jump(''); r.f.plat.jump(''); r.f.stat.jump('');
-      const d = 80 + i * 70;
-      r.f.dest.set(r.name, { delay: d, stagger: 16, steps: 3 });
-      r.f.plat.set(r.plat, { delay: d + 260 });
-      r.f.stat.set('ON TIME', { delay: d + 300, stagger: 18, steps: 3 });
-    });
-  }
-
-  list.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const btns = rows.map((r) => r.btn);
-    let i = btns.indexOf(document.activeElement);
-    i = i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length;
-    btns[i]?.focus({ preventScroll: false });
-    e.preventDefault();
-    e.stopPropagation();
+  el.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 'd', ArrowUp: 'u' }[e.key];
+    let i = cards.indexOf(document.activeElement);
+    if (!step || i < 0) return;
+    if (typeof step === 'number') i = (i + step + cards.length) % cards.length;
+    else { // nearest card in the row above / below
+      const a = cards[i].getBoundingClientRect(), s = step === 'd' ? 1 : -1; let best = -1, bd = 1e9;
+      cards.forEach((c, k) => { const b = c.getBoundingClientRect(), dy = (b.top - a.top) * s; if (dy < a.height * 0.5) return; const d = dy * 3 + Math.abs(b.left - a.left); if (d < bd) { bd = d; best = k; } });
+      if (best >= 0) i = best;
+    }
+    cards[i].focus({ preventScroll: true }); cards[i].scrollIntoView({ block: 'nearest' });
+    e.preventDefault(); e.stopPropagation();
   });
 
   return {
-    el, setList, reveal,
+    el, setList,
+    reveal() { loadPhotos(); el.classList.remove('is-dealt'); void el.offsetWidth; el.classList.add('is-dealt'); },
     focusFirst() { search.focus(); },
-    focusRows() { rows[0]?.btn.focus({ preventScroll: true }); },
+    focusRows() { cards[0]?.focus({ preventScroll: true }); },
     sync() {},
   };
 }

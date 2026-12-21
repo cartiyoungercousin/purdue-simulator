@@ -6,13 +6,12 @@ export function isCoarsePointer() {
   try { return window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(pointer: fine)').matches; } catch { return false; }
 }
 
-const TOUCH_LINE = [['LEFT SIDE', 'move'], ['RIGHT SIDE', 'look'], ['DOUBLE-TAP', 'jump / thrust']];
+const TOUCH_LINE = [['Left side', 'walk'], ['Right side', 'look'], ['Double-tap', 'jump, or thrust']];
 
 /** Renders [[keys, label], ...] as kbd chips + labels into a container. keys: string | string[]. */
-function chips(items, { sep = true } = {}) {
+function chips(items) {
   const out = [];
-  items.forEach(([k, t, pre], i) => {
-    if (sep && i > 0) out.push(h('i', { class: 'pu-kh-sep', 'aria-hidden': 'true', text: '·' }));
+  items.forEach(([k, t, pre]) => {
     const keys = Array.isArray(k) ? k : [k];
     out.push(h('span', { class: 'pu-kh' },
       pre ? h('em', { text: pre }) : null,
@@ -24,10 +23,10 @@ function chips(items, { sep = true } = {}) {
 
 // ------------------------------------------------------------------------ controls card
 const CARD_KEYS = [
-  ['WASD', 'Move'], ['SHIFT', 'Sprint'], ['SPACE', 'Jump'], ['MOUSE', 'Look'], ['1–7', 'Gadgets'], ['E', 'Interact'],
-  ['M', 'Map'], ['J', 'Travel'], ['O', 'Weather & time'], ['R', 'Spawn'], ['V', 'Camera'], ['P', 'Photo'], ['ESC', 'Menu'],
+  ['W A S D', 'walk'], ['Shift', 'run for the bus'], ['Space', 'jump'], ['Mouse', 'look around'], ['1 – 7', 'swap rides'], ['E', 'talk, open, ring'],
+  ['M', 'map'], ['J', 'postcards'], ['O', 'weather + time'], ['R', 'Bell Tower'], ['V', 'eyes / behind'], ['P', 'take a photo'], ['Esc', 'menu'],
 ];
-const CARD_TOUCH = [['LEFT', 'Move'], ['RIGHT', 'Look'], ['2× TAP', 'Jump / thrust'], ['☰', 'Menu']];
+const CARD_TOUCH = [['Left', 'walk'], ['Right', 'look'], ['2 taps', 'jump, or thrust'], ['☰', 'menu']];
 
 /**
  * @param {{ onToggle(): void }} opts
@@ -36,14 +35,13 @@ export function createControlsCard({ onToggle }) {
   const touch = isCoarsePointer();
   const list = h('ul', { class: 'pu-keys-list' },
     (touch ? CARD_TOUCH : CARD_KEYS).map(([k, t]) => h('li', null, h('kbd', { text: k }), h('span', { text: t }))));
-  const card = h('section', { class: 'pu-keys-card', 'aria-label': 'Controls' },
+  const card = h('section', { class: 'pu-keys-card', 'aria-label': 'Controls' }, h('i', { class: 'pu-tape', 'aria-hidden': 'true' }),
     h('button', { class: 'pu-keys-head', type: 'button', 'aria-label': 'Hide controls (H)', onclick: () => onToggle() },
-      h('span', { class: 'pu-keys-title', text: 'CONTROLS' }),
-      touch ? null : h('kbd', { text: 'H' }),
-      h('span', { class: 'pu-keys-min', 'aria-hidden': 'true', text: '–' })),
+      h('span', { class: 'pu-keys-title', text: 'Cheat sheet' }),
+      touch ? null : h('span', { class: 'pu-keys-min', 'aria-hidden': 'true' }, 'hide ', h('kbd', { text: 'H' }))),
     list);
   const pill = h('button', { class: 'pu-keys-pill', type: 'button', 'aria-label': 'Show controls (H)', onclick: () => onToggle() },
-    touch ? null : h('kbd', { text: 'H' }), h('span', { text: 'Controls' }));
+    touch ? null : h('kbd', { text: 'H' }), h('span', { text: 'cheat sheet' }));
   const el = h('div', { class: 'pu-keys' }, card, pill);
   let shown = null, pulseT = 0;
   return {
@@ -66,16 +64,16 @@ export function createControlsCard({ onToggle }) {
 
 // ------------------------------------------------------------------------ contextual hint strip
 const HINTS = {
-  walk: [['SPACE', 'Jump'], ['SHIFT', 'Sprint']],
-  jetpack: [['SPACE', 'Thrust', 'Hold'], ['SHIFT', 'Boost'], ['WASD', 'Steer'], ['3', 'Switch to glider mid-air']],
-  gliderGround: [['SPACE', 'Updraft launch · then glide']],
-  gliding: [[['A', 'D'], 'Bank'], ['W', 'Dive'], ['S', 'Flare'], ['SPACE', 'Release']],
-  drive: [[['W', 'S'], 'Throttle / brake'], [['A', 'D'], 'Steer'], ['G', 'Whistle'], ['B', 'Bell'], ['C', 'Camera'], ['E', 'Get out']],
-  board: [['W', 'Push'], [['A', 'D'], 'Carve'], ['S', 'Brake'], ['SHIFT', 'Bomb it'], ['SPACE', 'Ollie']],
-  bike: [['W', 'Pedal'], [['A', 'D'], 'Steer'], ['S', 'Brake'], ['SHIFT', 'Sprint'], ['SPACE', 'Hop'], ['B', 'Bell']],
-  scooter: [['W', 'Kick · throttle'], [['A', 'D'], 'Steer'], ['S', 'Brake'], ['SHIFT', 'Tuck'], ['SPACE', 'Hop'], ['B', 'Beep']],
-  plane: [['MOUSE', 'Aim'], [['W', 'S'], 'Throttle'], [['A', 'D'], 'Bank'], ['SHIFT', 'Turbo'], ['SPACE', 'Brakes'], ['E', 'Exit'], ['3', 'Bail out']],
-  photo: [['WASD', 'Fly'], [['SPACE', 'Q'], 'Up / down'], ['SCROLL', 'Zoom'], ['ENTER', 'Save photo'], ['P', 'Exit']],
+  walk: [['Space', 'jump'], ['Shift', 'run']],
+  jetpack: [['Space', 'go up', 'hold'], ['Shift', 'boost'], ['W A S D', 'steer'], ['3', 'glide home']],
+  gliderGround: [['Space', 'catch an updraft, then glide']],
+  gliding: [[['A', 'D'], 'bank'], ['W', 'dive'], ['S', 'flare'], ['Space', 'let go']],
+  drive: [[['W', 'S'], 'throttle, brake'], [['A', 'D'], 'steer'], ['G', 'whistle!'], ['B', 'bell'], ['C', 'camera'], ['E', 'hop out']],
+  board: [['W', 'push'], [['A', 'D'], 'carve'], ['S', 'brake'], ['Shift', 'bomb it'], ['Space', 'ollie']],
+  bike: [['W', 'pedal'], [['A', 'D'], 'steer'], ['S', 'brake'], ['Shift', 'sprint'], ['Space', 'hop'], ['B', 'ding ding']],
+  scooter: [['W', 'kick, then throttle'], [['A', 'D'], 'steer'], ['S', 'brake'], ['Shift', 'tuck'], ['Space', 'hop'], ['B', 'beep']],
+  plane: [['Mouse', 'aim'], [['W', 'S'], 'throttle'], [['A', 'D'], 'bank'], ['Shift', 'turbo'], ['Space', 'brakes'], ['E', 'climb out'], ['3', 'bail out']],
+  photo: [['W A S D', 'fly'], [['Space', 'Q'], 'up, down'], ['Scroll', 'zoom'], ['Enter', 'save it'], ['P', 'done']],
 };
 
 export function createHintStrip() {
@@ -153,6 +151,6 @@ export function createHintStrip() {
 // ------------------------------------------------------------------------ landing key strip
 export function landingKeyStrip() {
   const touch = isCoarsePointer();
-  const items = touch ? TOUCH_LINE : [['WASD', 'move'], ['MOUSE', 'look'], ['1–7', 'gadgets'], ['M', 'map'], ['J', 'travel'], ['O', 'weather'], ['H', 'all controls']];
+  const items = touch ? TOUCH_LINE : [['W A S D', 'walk'], ['Mouse', 'look'], ['1 – 7', 'rides'], ['M', 'map'], ['J', 'postcards'], ['O', 'weather']];
   return h('div', { class: 'pu-keystrip', 'aria-label': 'Key controls' }, chips(items));
 }

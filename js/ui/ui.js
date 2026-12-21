@@ -1,26 +1,20 @@
 // PURDUE SIMULATOR — UI entry. See ARCHITECTURE.md "UI API".
 import { QUALITY, DEFAULTS } from '../core/settings.js';
 import { h } from './dom.js';
-import { createMenu, sfx, sfxHover } from './menu.js';
+import { createMenu, sfx, sfxHover, DEST_SHEET } from './menu.js';
 import { createHUD } from './hud.js';
 import { Minimap, FullMap } from './minimap.js';
-import { buildCampusModel, prerenderCampus } from './campusMap.js';
+import { buildAirportModel, buildCampusModel, prerenderCampus } from './campusMap.js';
 import { buildDestinationsBoard } from './destinations.js';
 import { setSearchData } from './search.js';
 import { buildConditions } from './conditions.js';
-import { CLOSE_ICON } from './icons.js';
+import { sheet } from './sheet.js';
+import { installTextures } from './textures.js';
 import { createControlsCard, createHintStrip } from './guides.js';
 
-/** In-game notice-board overlay shell (destinations, conditions). */
-function overlayShell({ cls, plat, title, sub, body, onClose }) {
-  const card = h('section', { class: 'pu-ovl-card', role: 'dialog', 'aria-label': title },
-    h('i', { class: 'pu-rivet tl' }), h('i', { class: 'pu-rivet tr' }), h('i', { class: 'pu-rivet bl' }), h('i', { class: 'pu-rivet br' }),
-    h('header', { class: 'pu-panel-head' },
-      h('div', { class: 'pu-plat-badge', 'aria-hidden': 'true' }, h('small', { text: 'PLAT' }), h('b', { text: plat })),
-      h('div', { class: 'pu-panel-titles' }, h('h2', { text: title }), h('div', { class: 'pu-panel-sub', text: sub })),
-      h('button', { class: 'pu-panel-close', type: 'button', 'aria-label': `Close ${title}`, onclick: () => onClose(), html: `${CLOSE_ICON}<span>ESC</span>` })),
-    h('div', { class: 'pu-panel-body' }, body));
-  card.tabIndex = -1;
+/** In-game overlay: a sheet of paper over the dimmed campus (postcards, weather). */
+function overlayShell({ cls, icon, tone, title, sub, body, onClose }) {
+  const card = sheet({ cls: 'pu-ovl-card', icon, tone, title, sub, body, onClose });
   const el = h('div', { class: `pu-ovl ${cls}`, 'aria-hidden': 'true' }, card);
   el.inert = true;
   // click on the dim backdrop closes
@@ -35,6 +29,7 @@ function overlayShell({ cls, plat, title, sub, body, onClose }) {
 export function createUI({ settings, data = null, mapKey = true } = {}) {
   const root = document.getElementById('ui') || document.body.appendChild(h('div', { id: 'ui' }));
   root.classList.add('pu-root');
+  installTextures();
 
   const menu = createMenu({ settings, QUALITY, DEFAULTS });
   const minimap = new Minimap();
@@ -52,9 +47,9 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
     onHover: sfxHover,
     onGo: () => { sfx('click'); setOverlay(null); },
   });
-  const destShell = overlayShell({ cls: 'pu-ovl-dest', plat: '5', title: 'Destinations', sub: 'FAST TRAVEL · CHOOSE A PLATFORM', body: destBoard.el, onClose: () => setOverlay(null) });
+  const destShell = overlayShell({ cls: 'pu-ovl-dest', ...DEST_SHEET, body: destBoard.el, onClose: () => setOverlay(null) });
   const cond = buildConditions(settings);
-  const condShell = overlayShell({ cls: 'pu-ovl-cond', plat: '6', title: 'Conditions', sub: 'WEATHER · TIME OF DAY · TIME-LAPSE', body: cond.el, onClose: () => setOverlay(null) });
+  const condShell = overlayShell({ cls: 'pu-ovl-cond', icon: 'eye', tone: 'blue', title: 'Out the window', sub: 'You get to pick the weather. Use it wisely.', body: cond.el, onClose: () => setOverlay(null) });
   condShell.el.addEventListener('change', (e) => { if (e.target.matches('input[type=radio], input[type=checkbox]')) sfx('toggle'); });
   condShell.el.addEventListener('click', (e) => { if (e.target.closest('.pu-chip')) sfx('toggle'); });
 
@@ -73,6 +68,14 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       pre = prerenderCampus(model);
       minimap.setMap(model, pre);
       fullMap.setMap(model, pre);
+      const campus = model, tile = pre;
+      fetch('data/airport.json').then((r) => r.json()).then((a) => { // the airfield joins the map as a second piece
+        const air = buildAirportModel(a);
+        tile.airport = prerenderCampus(air); campus.airport = air;
+        campus.minx = Math.min(campus.minx, air.minx); campus.minz = Math.min(campus.minz, air.minz); campus.maxx = Math.max(campus.maxx, air.maxx); campus.maxz = Math.max(campus.maxz, air.maxz);
+        campus.labels.push({ name: 'Purdue University Airport', code: 'KLAF', x: -1433, z: 1254, area: 9000, lm: true }, ...air.labels);
+        minimap.setMap(campus, tile);
+      }).catch(() => { /* campus map alone is fine */ });
     } catch (e) {
       console.warn('[ui] map build failed', e);
     }

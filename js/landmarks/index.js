@@ -6,7 +6,7 @@ const KEYS = [
 ];
 
 export async function buildLandmarks(ctx) {
-  const updaters = [];
+  const updaters = [], late = [];
   // fetch every module at once (one network round trip instead of one per landmark), then build in order
   const mods = KEYS.map((key) => import(`./${key}.js`).catch((e) => ({ __err: e })));
   let i = 0;
@@ -20,12 +20,15 @@ export async function buildLandmarks(ctx) {
       const res = mod.build(ctx, ctx.data.landmarks[key] || null);
       if (res?.group && !res.group.parent) ctx.scene.add(res.group);
       if (res?.update) updaters.push([key, res.update]);
+      if (res?.prewarm) late.push([key, res.prewarm]);
     } catch (err) {
       console.warn(`[landmarks] ${key} failed:`, err);
     }
   }
   ctx.progress(1, 'Landmarks done');
   return {
+    // scenes that used to be built on first approach; called while the loading screen is still up
+    prewarm() { for (const [k, f] of late) { try { f(); } catch (e) { console.warn(`[landmarks] ${k} prewarm failed:`, e); } } },
     update(dt, env) {
       const P = ctx.profileLandmarks; // debug: per-landmark ms totals
       if (!P) { for (const [, u] of updaters) u(dt, env); return; }

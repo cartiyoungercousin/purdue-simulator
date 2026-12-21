@@ -1,21 +1,22 @@
-// Main menu: "WEST LAFAYETTE STATION" — a night-time departure hall over the live 3D campus.
-// Split-flap departure board (rows = menu items), wordmark + enamel roundel, ticket stub, notice-board panels.
-import { h, setText, wlNow, wlZone, fmtClock, clamp, prefersReducedMotion } from './dom.js';
-import { TRAIN_ICON, CLOSE_ICON, weatherIcon, weatherKind } from './icons.js';
+// Title / pause screen: the wall above a dorm desk. Felt pennants are the menu, a ticket stub has the weather, a sticky
+// note passes on advice, and the Boilermaker Special pulls the loading bar along the bottom of the live campus.
+import { h, setText, wlNow, wlZone, fmtClock, clamp } from './dom.js';
+import { TRAIN_ICON, ICONS, weatherIcon, weatherKind } from './icons.js';
 import { buildSettingsPanel, buildControlsPanel } from './panels.js';
 import { buildCharacterPanel } from './character.js';
-import { Flaps, setFlapReducedMotion } from './flaps.js';
 import { buildDestinationsBoard } from './destinations.js';
 import { landingKeyStrip } from './guides.js';
+import { sheet, spotterCard, felt } from './sheet.js';
+import { NOTES } from './lore.js';
 
-const COLS = { time: 5, dest: 20, plat: 2, stat: 11 };
+export const DEST_SHEET = { icon: 'signpost', tone: 'green', title: 'Wish you were here', sub: 'Pick a postcard and you’re there. Or look up any building or street.' };
 const ROWS = [
-  { id: 'play', plat: '1', dest: 'CAMPUS — FREE ROAM', status: 'LOADING 0%', label: 'Play' },
-  { id: 'spawn', plat: '0', dest: 'RETURN TO SPAWN', status: 'DEPARTING', label: 'Return to spawn and resume', offset: 0 },
-  { id: 'character', plat: '2', dest: 'CUSTOMIZE CHARACTER', status: 'ON TIME', label: 'Customize character', offset: 6, title: 'Customize Character', sub: 'PASSENGER LIVERY' },
-  { id: 'settings', plat: '3', dest: 'SETTINGS', status: 'ON TIME', label: 'Settings', offset: 13, title: 'Settings', sub: 'GRAPHICS · CAMERA · ENVIRONMENT · AUDIO' },
-  { id: 'controls', plat: '4', dest: 'CONTROLS', status: 'ON TIME', label: 'Controls', offset: 21, title: 'Controls', sub: 'KEYBOARD · MOUSE · GADGETS' },
-  { id: 'destinations', plat: '5', dest: 'DESTINATIONS', status: 'SELECT', label: 'Destinations (fast travel)', offset: 28, title: 'Destinations', sub: 'FAST TRAVEL · CHOOSE A PLATFORM' },
+  { id: 'play', icon: 'tower', tone: 'gold', name: 'Walk onto campus', note: 'starts at the Bell Tower' },
+  { id: 'spawn', icon: 'bell', tone: 'cream', name: 'Back to the Bell Tower', note: 'got lost? happens to everyone' },
+  { id: 'character', icon: 'jacket', tone: 'black', name: 'Get dressed', note: 'hats, hoodies, the good sneakers', title: 'Get dressed', sub: 'Nobody’s judging. It’s an 8:30.' },
+  { id: 'destinations', name: 'Pick a postcard', note: 'jump straight to a favorite spot', ...DEST_SHEET },
+  { id: 'settings', icon: 'wrench', tone: 'blue', name: 'Settings', note: 'picture, sound, seasons, clock', title: 'Settings', sub: 'Turn the knobs. Nothing here can break campus.' },
+  { id: 'controls', icon: 'keys', tone: 'cream', name: 'How to get around', note: 'every key on one page', title: 'How to get around', sub: 'Point at a line and its keys light up.' },
 ];
 
 export function sfx(name) {
@@ -29,210 +30,118 @@ export function sfxHover() {
   sfx('hover');
 }
 
-function roundel() {
-  return `<svg class="pu-roundel" viewBox="0 0 120 120" aria-hidden="true">
-  <defs>
-    <path id="pu-ring-path" d="M60 60 m-44 0 a44 44 0 1 1 88 0 a44 44 0 1 1 -88 0"/>
-    <linearGradient id="pu-gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
-  </defs>
-  <circle cx="60" cy="60" r="58" fill="#0d0d0c"/>
-  <circle cx="60" cy="60" r="55" fill="#cfb991"/>
-  <circle cx="60" cy="60" r="35" fill="#111110" stroke="#8e6f3e" stroke-width="1.5"/>
-  <text font-family="'Big Shoulders Display','Barlow Condensed',Impact,sans-serif" font-weight="800" font-size="15.5" fill="#141412">
-    <textPath href="#pu-ring-path" startOffset="0" textLength="272" lengthAdjust="spacing">BOILER UP · EST. 1869 · </textPath>
-  </text>
-  <g transform="translate(36 47) scale(1)" fill="none" stroke="#daaa00" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${TRAIN_ICON.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')}</g>
-  <circle cx="60" cy="60" r="55" fill="url(#pu-gloss)"/>
-  <circle cx="60" cy="60" r="57.2" fill="none" stroke="#8e6f3e" stroke-width="1"/>
-</svg>`;
+/** The big one: letters shrink toward the tip, the way real pennants are lettered. */
+function bigPennant() {
+  const S = [150, 137, 125, 113, 101, 90];
+  let x = 122, letters = '';
+  'PURDUE'.split('').forEach((ch, i) => {
+    const s = S[i], t = `x="${x.toFixed(1)}" y="${(127 + s * 0.35).toFixed(1)}" font-size="${s}"`;
+    letters += `<text ${t} fill="#000" opacity=".5" transform="translate(4 6)">${ch}</text><text ${t} fill="#7c5f2a" stroke="#7c5f2a" stroke-width="7" stroke-linejoin="round">${ch}</text><text ${t} fill="#e0c896">${ch}</text><text ${t} fill="none" stroke="#a5834a" stroke-width="1.4" stroke-dasharray="5 4">${ch}</text>`;
+    x += s * 0.8 + 4;
+  });
+  return `<svg viewBox="0 0 880 262" role="img" aria-label="Purdue Simulator">
+    <defs><filter id="pu-wool" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".55 .4" numOctaves="3" seed="18"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 .96  0 0 0 0 .88  0 0 0 -1.5 .85"/><feComposite in2="SourceGraphic" operator="in"/></filter></defs>
+    <path d="M20 14 L868 104 Q876 126 868 148 L20 242 Z" fill="#1f1b18"/>
+    <path d="M20 14 L868 104 Q876 126 868 148 L20 242 Z" fill="#fff" filter="url(#pu-wool)" opacity=".17"/>
+    <path d="M112 34 L852 112 V140 L112 222" fill="none" stroke="#cfb991" stroke-width="2.6" stroke-dasharray="11 7" stroke-linecap="round"/>
+    <path d="M20 14 L98 22.3 V233.3 L20 242 Z" fill="#cfb991"/><path d="M20 14 L98 22.3 V233.3 L20 242 Z" fill="#000" filter="url(#pu-wool)" opacity=".3"/>
+    <path d="M28 23 L90 29.5 M28 233 L90 226" stroke="#6d5326" stroke-width="2" stroke-dasharray="8 5" stroke-linecap="round"/>
+    <path d="M20 50 q-16 2-14 14 M20 206 q-16-2-14-14" stroke="#cfb991" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <text transform="translate(72 128) rotate(-90)" text-anchor="middle" font-family="Graduate, Rockwell, serif" font-size="35" fill="#2a231b" textLength="150">1869</text>
+    <g font-family="Graduate, Rockwell, 'Courier New', serif">${letters}</g></svg>
+    <span class="pu-brand-sew">Simulator</span>`;
 }
 
-const pad2 = (n) => String(n).padStart(2, '0');
-
 export function createMenu({ settings, QUALITY, DEFAULTS }) {
-  const reduce = prefersReducedMotion();
-  setFlapReducedMotion(reduce);
-  const state = { ready: false, paused: false, open: true, panel: null, progress: 0, info: {}, online: navigator.onLine !== false, found: 0, total: 12, revealed: false };
+  const state = { ready: false, paused: false, open: true, panel: null, progress: 0, info: {}, online: navigator.onLine !== false, pendingTravel: null };
   const playCbs = [];
 
-  // ---------------------------------------------------------------- atmosphere
-  const atmo = h('div', { class: 'pu-atmo', 'aria-hidden': 'true' },
-    h('div', { class: 'pu-night' }, h('i', { class: 'pu-bokeh a' }), h('i', { class: 'pu-bokeh b' }), h('i', { class: 'pu-bokeh c' })),
-    h('div', { class: 'pu-scrim' }),
-    h('div', { class: 'pu-leak' }),
-    h('div', { class: 'pu-grain' }));
+  // ---------------------------------------------------------------- backdrop: a photo of campus until the real one is up
+  const atmo = h('div', { class: 'pu-atmo', 'aria-hidden': 'true' }, h('div', { class: 'pu-photo' }), h('div', { class: 'pu-shade' }));
 
-  // ---------------------------------------------------------------- wordmark
   const brand = h('header', { class: 'pu-brand' },
-    h('div', { class: 'pu-brand-kicker' }, h('span', { class: 'pu-lamp' }), h('span', { text: 'WEST LAFAYETTE STATION' }), h('span', { class: 'pu-brand-paused', text: 'SERVICE PAUSED' })),
-    h('h1', { class: 'pu-word' },
-      h('span', { class: 'pu-word-a', text: 'PURDUE' }),
-      h('span', { class: 'pu-word-b', text: 'SIMULATOR' })),
-    h('div', { class: 'pu-roundel-wrap', html: roundel() }),
-    h('p', { class: 'pu-brand-tag', text: 'The whole West Lafayette campus at 1:1 scale. Every hall, lawn and footpath. All aboard.' }));
+    h('h1', { class: 'pu-brand-pennant', html: bigPennant() }),
+    h('p', { class: 'pu-brand-tag', text: 'Every hall, lawn and shortcut in West Lafayette, at full size. Go for a walk.' }));
 
-  // ---------------------------------------------------------------- departure board
-  const clockFl = new Flaps(8, { cls: 'pu-fl-clock' });
-  const rowEls = [];
-  const rowFl = {};
+  // ---------------------------------------------------------------- pennants
+  const rowEls = [], names = {}, notes = {};
   for (const r of ROWS) {
-    const f = {
-      time: new Flaps(COLS.time, { cls: 'c-time' }),
-      dest: new Flaps(COLS.dest, { cls: 'c-dest' }),
-      plat: new Flaps(COLS.plat, { cls: 'c-plat', align: 'center' }),
-      stat: new Flaps(COLS.stat, { cls: 'c-stat' }),
-    };
-    rowFl[r.id] = f;
     const btn = h('button', {
-      class: `pu-row pu-row-${r.id}`, type: 'button', dataset: { id: r.id }, 'aria-label': r.label,
-      onclick: () => activate(r.id),
-      onmouseenter: () => { if (!btn.disabled) sfxHover(); },
-      onfocus: () => sfxHover(),
-    }, h('span', { class: 'pu-row-rule', 'aria-hidden': 'true' }), f.time.el, f.dest.el, f.plat.el, f.stat.el,
-      h('span', { class: 'pu-row-dot', 'aria-hidden': 'true' }));
+      class: `pu-pen pu-pen-${r.id} tone-${r.tone}`, type: 'button', dataset: { id: r.id }, 'aria-label': r.name,
+      onclick: () => activate(r.id), onmouseenter: () => { if (!btn.disabled) sfxHover(); }, onfocus: () => sfxHover(),
+    },
+    h('span', { class: 'pu-pen-slip' }, notes[r.id] = h('span', { text: r.note })),
+    felt(r.id === 'play' ? 22 : 25),
+    h('span', { class: 'pu-patch', html: ICONS[r.icon] }),
+    names[r.id] = h('span', { class: 'pu-pen-name', text: r.name }));
     if (r.id === 'play') btn.disabled = true;
     rowEls.push(btn);
   }
-  const infoFl = {
-    wx: { time: new Flaps(COLS.time, { cls: 'c-time' }), dest: new Flaps(COLS.dest, { cls: 'c-dest' }), plat: new Flaps(COLS.plat, { cls: 'c-plat' }), stat: new Flaps(COLS.stat, { cls: 'c-stat' }) },
-    tr: { time: new Flaps(COLS.time, { cls: 'c-time' }), dest: new Flaps(COLS.dest, { cls: 'c-dest' }), plat: new Flaps(COLS.plat, { cls: 'c-plat' }), stat: new Flaps(COLS.stat, { cls: 'c-stat' }) },
-  };
-  const infoRow = (f, label) => h('div', { class: 'pu-row pu-row-info', role: 'note', 'aria-label': label }, h('span', { class: 'pu-row-rule' }), f.time.el, f.dest.el, f.plat.el, f.stat.el);
-  const wxRow = infoRow(infoFl.wx, 'Weather');
-  const trRow = infoRow(infoFl.tr, 'Trains found');
+  const nav = h('nav', { class: 'pu-pens', 'aria-label': 'Main menu' }, rowEls);
 
-  const railFill = h('i', { class: 'pu-rail-fill' });
-  let rail = null;
-  const railLoco = h('span', { class: 'pu-rail-loco', html: TRAIN_ICON });
-  const footTxt = h('span', { class: 'pu-foot-txt', text: 'Preparing the line…' });
-  // while the campus streams in, point people at the character customiser
-  const footCta = h('button', { type: 'button', class: 'pu-foot-cta', text: 'Customize your character while you wait', onclick: (e) => { e.stopPropagation(); sfx('click'); if (state.panel !== 'character') togglePanel('character'); } });
-  const footKeys = h('span', { class: 'pu-foot-keys' }, h('kbd', { text: '↑' }), h('kbd', { text: '↓' }), ' SELECT ', h('kbd', { text: 'ENTER' }), ' BOARD');
-  const board = h('section', { class: 'pu-board', 'aria-label': 'Departures' },
-    h('i', { class: 'pu-rivet tl' }), h('i', { class: 'pu-rivet tr' }), h('i', { class: 'pu-rivet bl' }), h('i', { class: 'pu-rivet br' }),
-    h('div', { class: 'pu-board-head' },
-      h('div', { class: 'pu-board-title' }, h('span', { class: 'pu-bt-a', text: 'WEST LAFAYETTE' }), h('span', { class: 'pu-bt-dot', text: '·' }), h('span', { class: 'pu-bt-b', text: 'DEPARTURES' })),
-      h('div', { class: 'pu-board-clock', 'aria-label': 'Local time' }, clockFl.el)),
-    h('div', { class: 'pu-board-body' },
-      h('div', { class: 'pu-board-cols', 'aria-hidden': 'true' },
-        h('span', { class: 'c-time', text: 'TIME' }), h('span', { class: 'c-dest', text: 'DESTINATION' }), h('span', { class: 'c-plat', text: 'PLAT' }), h('span', { class: 'c-stat', text: 'STATUS' })),
-      h('nav', { class: 'pu-rows', 'aria-label': 'Main menu' }, rowEls),
-      h('div', { class: 'pu-rows-sep', 'aria-hidden': 'true' }),
-      h('div', { class: 'pu-rows pu-rows-info' }, wxRow, trRow)),
-    h('div', { class: 'pu-board-foot' },
-      (rail = h('div', { class: 'pu-rail', 'aria-hidden': 'true' }, railFill, railLoco)),
-      h('div', { class: 'pu-foot-line' }, footTxt, footCta, footKeys),
-      landingKeyStrip()));
+  // ---------------------------------------------------------------- railway along the bottom
+  const loco = h('span', { class: 'pu-loco' }, h('i', { class: 'pu-puff a' }), h('i', { class: 'pu-puff b' }), h('i', { class: 'pu-puff c' }), h('span', { html: TRAIN_ICON }));
+  const footTxt = h('span', { class: 'pu-foot-txt', 'aria-live': 'polite', text: 'Unrolling the map' });
+  const rail = h('div', { class: 'pu-rail', 'aria-hidden': 'true' }, h('div', { class: 'pu-rail-bed' }), h('div', { class: 'pu-rail-run' }, loco));
+  const foot = h('footer', { class: 'pu-foot' }, h('div', { class: 'pu-foot-line' }, footTxt, landingKeyStrip()), rail);
 
-  // ---------------------------------------------------------------- ticket stub
-  const tkTime = h('b');
-  const tkZone = h('small');
-  const tkWx = h('b');
-  const tkWxIco = h('span', { class: 'pu-tk-ico' });
-  const tkStatus = h('b', { class: 'pu-online' }, h('i'), h('span'));
+  // ---------------------------------------------------------------- right side: sticky note, punch card, ticket
+  const tkTime = h('b'), tkZone = h('small'), tkWx = h('b'), tkWxIco = h('span', { class: 'pu-tk-ico' });
+  const tkStatus = h('span', { class: 'pu-online' }, h('i'), h('span'));
   const now = wlNow();
-  const ticket = h('aside', { class: 'pu-ticket', 'aria-label': 'West Lafayette conditions' },
-    h('div', { class: 'pu-tk-stub' },
-      h('span', { class: 'pu-tk-no', text: 'No. 001869' }),
-      h('span', { class: 'pu-tk-train', html: TRAIN_ICON })),
+  const ticket = h('div', { class: 'pu-ticket', 'aria-label': 'West Lafayette right now' },
+    h('div', { class: 'pu-tk-stub', 'aria-hidden': 'true' }, [['Sec', '18'], ['Row', '6'], ['Seat', '9']].map(([a, b]) => h('span', null, h('small', { text: a }), h('b', { text: b })))),
     h('div', { class: 'pu-tk-main' },
-      h('div', { class: 'pu-tk-top' }, h('span', { class: 'pu-tk-admit', text: 'ADMIT ONE' }), h('span', { class: 'pu-tk-class', text: '1ST CLASS' })),
-      h('div', { class: 'pu-tk-place', text: 'WEST LAFAYETTE, IN' }),
-      h('div', { class: 'pu-tk-coord', text: '40.4237° N · 86.9212° W' }),
-      h('dl', { class: 'pu-tk-rows' },
-        h('div', null, h('dt', { text: 'LOCAL TIME' }), h('dd', null, tkTime, ' ', tkZone)),
-        h('div', null, h('dt', { text: 'WEATHER' }), h('dd', null, tkWxIco, tkWx)),
-        h('div', null, h('dt', { text: 'STATUS' }), h('dd', null, tkStatus))),
-      h('div', { class: 'pu-tk-foot' }, h('span', { text: `ISSUED ${now.y}-${now.mo}-${now.d}` }), h('span', { text: 'NOT TRANSFERABLE' }))));
+      h('div', { class: 'pu-tk-top' }, tkWxIco, h('div', null, h('div', { class: 'pu-tk-place', text: 'Right now on campus' }), tkWx)),
+      h('div', { class: 'pu-tk-row' }, h('span', null, tkTime, ' ', tkZone), h('span', { text: `${+now.mo}/${+now.d}/${now.y}` }), tkStatus)));
+  const noteT = h('b'), noteB = h('span');
+  const sticky = h('button', { class: 'pu-sticky', type: 'button', 'aria-label': 'Next note', onclick: () => { nextNote(); sfx('map'); } },
+    h('i', { class: 'pu-pin', 'aria-hidden': 'true', dataset: { c: 1 } }), noteT, noteB, h('small', { text: 'next note' }));
+  let noteI = Math.floor(Math.random() * NOTES.length);
+  function nextNote() { noteI = (noteI + 1) % NOTES.length; setText(noteT, NOTES[noteI][0]); setText(noteB, NOTES[noteI][1]); }
+  nextNote();
+  const spot = spotterCard('is-big');
+  const aside = h('aside', { class: 'pu-aside' }, sticky, spot.el, ticket);
 
-  // ---------------------------------------------------------------- notice-board panels
+  // ---------------------------------------------------------------- panels
   const builders = {
     character: () => buildCharacterPanel(settings),
     settings: () => buildSettingsPanel(settings, QUALITY, DEFAULTS),
     controls: () => buildControlsPanel(),
     destinations: () => buildDestinationsBoard({ onPick: (id) => travel(id), onHover: sfxHover, onGo: () => sfx('click') }),
   };
-  const bodies = {};
-  const panelEls = {};
+  const bodies = {}, panelEls = {};
   const panelHost = h('div', { class: 'pu-panelhost' });
   for (const r of ROWS.filter((x) => builders[x.id])) {
     const body = builders[r.id]();
     bodies[r.id] = body;
-    const el = h('section', { class: `pu-panel pu-panel-${r.id}`, role: 'dialog', 'aria-label': r.title, 'aria-hidden': 'true', dataset: { panel: r.id } },
-      h('i', { class: 'pu-rivet tl' }), h('i', { class: 'pu-rivet tr' }), h('i', { class: 'pu-rivet bl' }), h('i', { class: 'pu-rivet br' }),
-      h('header', { class: 'pu-panel-head' },
-        h('div', { class: 'pu-plat-badge', 'aria-hidden': 'true' }, h('small', { text: 'PLAT' }), h('b', { text: r.plat })),
-        h('div', { class: 'pu-panel-titles' }, h('h2', { text: r.title }), h('div', { class: 'pu-panel-sub', text: r.sub })),
-        h('button', { class: 'pu-panel-close', type: 'button', 'aria-label': 'Close panel', onclick: () => closePanel(), html: `${CLOSE_ICON}<span>ESC</span>` })),
-      h('div', { class: 'pu-panel-body' }, body.el));
-    el.inert = true;
-    el.tabIndex = -1;
-    panelEls[r.id] = el;
-    panelHost.append(el);
+    const p = sheet({ cls: `pu-panel pu-panel-${r.id}`, icon: r.icon, title: r.title, sub: r.sub, body: body.el, tone: r.tone, onClose: () => closePanel() });
+    p.setAttribute('aria-hidden', 'true'); p.dataset.panel = r.id; p.inert = true;
+    panelEls[r.id] = p;
+    panelHost.append(p);
   }
-  // generic 'toggle' sound for any control change inside panels
+  // one 'toggle' sound for any control change inside the panels
   panelHost.addEventListener('change', (e) => { if (e.target.matches('input[type=radio], input[type=checkbox], input[type=color]')) sfx('toggle'); });
 
-  const stage = h('div', { class: 'pu-stage' }, brand, board, ticket, panelHost);
+  const stage = h('div', { class: 'pu-stage' }, brand, nav, aside, foot, panelHost);
   const el = h('div', { class: 'pu-menu is-open', role: 'dialog', 'aria-label': 'Purdue Simulator main menu' }, atmo, stage);
   // the menu is a fixed composition: never let focus()/scrollIntoView shift it
-  el.addEventListener('scroll', () => { if (el.scrollTop || el.scrollLeft) { el.scrollTop = 0; el.scrollLeft = 0; } });
-  stage.addEventListener('scroll', () => { if (stage.scrollTop || stage.scrollLeft) { stage.scrollTop = 0; stage.scrollLeft = 0; } });
-
-  // ---------------------------------------------------------------- board text
-  function statusFor(id) {
-    if (id === 'play') {
-      if (!state.ready) return `LOADING ${Math.floor(state.progress * 100)}%`;
-      return state.paused ? 'RESUME' : 'BOARDING';
-    }
-    if (id === 'spawn') return 'DEPARTING';
-    if (state.panel === id) return 'AT PLATFORM';
-    if (id === 'character' && !state.ready) return 'TRY IT NOW';
-    return id === 'destinations' ? 'SELECT' : 'ON TIME';
-  }
-  function timeFor(r, t) {
-    if (r.id === 'play' || r.id === 'spawn') return 'NOW';
-    let m = t.h * 60 + t.m + r.offset;
-    m %= 1440;
-    return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
-  }
-  function wxTexts() {
-    const i = state.info;
-    const dest = i.weatherText ? `WEATHER · ${i.weatherText}` : 'WEATHER · —';
-    const stat = i.tempText ? String(i.tempText).replace(/\s*\/\s*/g, '/').replace(/\s+/g, '') : 'LIVE';
-    return { dest, stat };
-  }
-  let burstT = 0;
-  function burst() { const t = performance.now(); if (t - burstT > 140) { burstT = t; sfx('flap'); } }
-
-  function renderBoard(first = false) {
-    const t = wlNow();
-    ROWS.forEach((r, i) => {
-      const f = rowFl[r.id];
-      const d = first ? 350 + i * 170 : 0;
-      f.time.set(timeFor(r, t), { delay: d });
-      f.dest.set(r.dest, { delay: d + 60 });
-      f.plat.set(r.plat, { delay: d + 520 });
-      f.stat.set(statusFor(r.id), { delay: d + 560 });
-    });
-    const wx = wxTexts();
-    const d1 = first ? 350 + ROWS.length * 170 : 0;
-    infoFl.wx.time.set('LIVE', { delay: d1 });
-    infoFl.wx.dest.set(wx.dest, { delay: d1 + 60 });
-    infoFl.wx.stat.set(wx.stat, { delay: d1 + 560 });
-    infoFl.tr.time.set('', { delay: d1 + 170 });
-    infoFl.tr.dest.set('TRAINS FOUND', { delay: d1 + 230 });
-    infoFl.tr.stat.set(`${state.found} OF ${state.total}`, { delay: d1 + 730 });
-  }
-  function setStatus(id) { rowFl[id].stat.set(statusFor(id), { stagger: 20 }); }
+  for (const s of [el, stage]) s.addEventListener('scroll', () => { if (s.scrollTop || s.scrollLeft) { s.scrollTop = 0; s.scrollLeft = 0; } });
 
   // ---------------------------------------------------------------- behaviour
+  function refreshPlay() {
+    el.classList.toggle('is-paused', state.paused);
+    const pct = Math.floor(state.progress * 100);
+    setText(names.play, !state.ready ? 'Building campus' : state.paused ? 'Keep walking' : 'Walk onto campus');
+    setText(notes.play, !state.ready ? `${pct}% there` : state.paused ? 'right where you left off' : 'starts at the Bell Tower');
+    rowEls[0].setAttribute('aria-label', !state.ready ? `Loading ${pct}%` : state.paused ? 'Resume' : 'Play');
+  }
   function travel(id) {
     if (!state.ready) {
       // remember the choice; it departs when Play is pressed
       state.pendingTravel = id;
       closePanel(true);
-      setText(footTxt, 'Destination booked. Departs when the line is ready.');
+      setText(footTxt, 'Postcard’s in your pocket. We’ll go there as soon as campus is up');
       sfx('click');
       return;
     }
@@ -257,14 +166,11 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
 
   function setProgress(frac, text) {
     if (state.ready) return;
-    const p = clamp(+frac || 0, 0, 1);
-    const prevPct = Math.floor(state.progress * 100);
-    state.progress = Math.max(state.progress, p);
-    const pct = Math.floor(state.progress * 100);
+    const before = Math.floor(state.progress * 100);
+    state.progress = Math.max(state.progress, clamp(+frac || 0, 0, 1));
     rail.style.setProperty('--p', state.progress.toFixed(4));
-    rowEls[0].setAttribute('aria-label', `Loading ${pct}%`);
-    if (pct !== prevPct && state.revealed) setStatus('play');
-    if (text) setText(footTxt, text);
+    if (Math.floor(state.progress * 100) !== before) refreshPlay();
+    if (text && !state.pendingTravel) setText(footTxt, text);
   }
 
   function setReady() {
@@ -274,17 +180,9 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     rowEls[0].disabled = false;
     el.classList.add('is-ready');
     refreshPlay();
-    if (state.revealed) setStatus('character');
-    setText(footTxt, 'All aboard. Click anywhere or press Enter to board.');
-    burst();
+    if (!state.pendingTravel) setText(footTxt, matchMedia('(pointer: coarse)').matches ? 'All aboard! Tap anywhere to start' : 'All aboard! Click anywhere, or press Enter');
+    sfx('flap');
     if (state.open && !state.panel && (!document.activeElement || document.activeElement === document.body)) rowEls[0].focus({ preventScroll: true });
-  }
-
-  function refreshPlay() {
-    el.classList.toggle('is-paused', state.paused);
-    if (!state.ready) return;
-    rowEls[0].setAttribute('aria-label', state.paused ? 'Resume' : 'Play');
-    if (state.revealed) setStatus('play');
   }
 
   let closeTimer = 0;
@@ -297,9 +195,10 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     el.inert = false;
     requestAnimationFrame(() => el.classList.add('is-open'));
     refreshPlay();
+    if (paused) setText(footTxt, 'Take your time. Campus will wait');
     startLoops();
-    if (!was) { burst(); }
-    setTimeout(() => { if (state.open && !state.panel) (state.ready ? rowEls[0] : rowEls[1]).focus({ preventScroll: true }); }, 30);
+    if (!was) { nextNote(); sfx('flap'); }
+    setTimeout(() => { if (state.open && !state.panel) (state.ready ? rowEls[0] : rowEls[2]).focus({ preventScroll: true }); }, 30);
   }
   function hide() {
     state.open = false;
@@ -311,41 +210,36 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     stopLoops();
   }
 
+  function setPanelOpen(id, on) {
+    const p = panelEls[id];
+    p.classList.toggle('is-open', on);
+    p.setAttribute('aria-hidden', on ? 'false' : 'true');
+    p.inert = !on;
+  }
   function openPanel(id) {
     if (!panelEls[id] || state.panel === id) return;
-    const prev = state.panel;
-    if (prev) { panelEls[prev].classList.remove('is-open'); panelEls[prev].setAttribute('aria-hidden', 'true'); panelEls[prev].inert = true; }
+    if (state.panel) setPanelOpen(state.panel, false);
     state.panel = id;
     bodies[id].sync();
     if (id === 'destinations') bodies[id].reveal();
-    const p = panelEls[id];
-    p.inert = false;
-    p.setAttribute('aria-hidden', 'false');
-    p.classList.add('is-open');
+    setPanelOpen(id, true);
     el.classList.add('has-panel');
     rowEls.forEach((b) => {
       const on = b.dataset.id === id;
       b.classList.toggle('is-active', on);
       if (b.dataset.id !== 'play') b.setAttribute('aria-expanded', on ? 'true' : 'false');
     });
-    if (prev) setStatus(prev);
-    setStatus(id);
-    burst();
     sfx('open');
     // focus the dialog itself (no visible ring); Tab moves into its controls
-    setTimeout(() => { if (state.panel !== id) return; if (id === 'destinations') bodies[id].focusFirst(); else p.focus({ preventScroll: true }); }, 60);
+    setTimeout(() => { if (state.panel !== id) return; if (id === 'destinations') bodies[id].focusFirst(); else panelEls[id].focus({ preventScroll: true }); }, 60);
   }
   function closePanel(silent) {
     const id = state.panel;
     if (!id) return false;
     state.panel = null;
-    const p = panelEls[id];
-    p.classList.remove('is-open');
-    p.setAttribute('aria-hidden', 'true');
-    p.inert = true;
+    setPanelOpen(id, false);
     el.classList.remove('has-panel');
     rowEls.forEach((b) => { b.classList.remove('is-active'); if (b.dataset.id !== 'play') b.setAttribute('aria-expanded', 'false'); });
-    setStatus(id);
     if (!silent) {
       sfx('close');
       rowEls.find((b) => b.dataset.id === id)?.focus({ preventScroll: true });
@@ -391,7 +285,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
   // A click anywhere that isn't a control boards the train too (or closes an open panel first)
   el.addEventListener('click', (e) => {
     if (!state.open || e.button !== 0) return;
-    if (e.target.closest?.('button, a, input, select, label, textarea, .pu-panel, .pu-ticket')) return;
+    if (e.target.closest?.('button, a, input, select, label, textarea, .pu-panel, .pu-ticket, .pu-spot')) return;
     if (state.panel) { closePanel(); return; }
     firePlay();
   });
@@ -403,69 +297,26 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     renderInfo();
   }
   function renderInfo() {
-    const i = state.info;
-    const wx = i.weatherText || '—';
-    setText(tkWx, [wx, i.tempText].filter(Boolean).join(' · '));
-    const kind = weatherKind(wx);
-    if (tkWxIco._k !== kind) { tkWxIco._k = kind; tkWxIco.innerHTML = i.weatherText ? weatherIcon(kind) : ''; }
+    const i = state.info, wx = i.weatherText || '';
+    setText(tkWx, wx ? [wx, i.tempText].filter(Boolean).join(', ') : 'Looking out the window');
+    const kind = wx ? weatherKind(wx) : 'live';
+    if (tkWxIco._k !== kind) { tkWxIco._k = kind; tkWxIco.innerHTML = weatherIcon(kind); }
     tkStatus.classList.toggle('is-off', !state.online);
-    setText(tkStatus.lastChild, state.online ? 'ONLINE' : 'OFFLINE');
-    if (state.revealed) {
-      const w = wxTexts();
-      infoFl.wx.dest.set(w.dest);
-      infoFl.wx.stat.set(w.stat);
-    }
+    setText(tkStatus.lastChild, state.online ? 'live' : 'offline');
   }
   window.addEventListener('online', () => { if (typeof state.info.online !== 'boolean') { state.online = true; renderInfo(); } });
   window.addEventListener('offline', () => { if (typeof state.info.online !== 'boolean') { state.online = false; renderInfo(); } });
 
-  let lastMinute = -1;
+  let clockInt = 0, ticks = 0;
   function tickClock() {
     const t = wlNow();
-    clockFl.set(`${pad2(t.h)}:${pad2(t.m)}:${pad2(t.s)}`, { stagger: 0, steps: 2 });
     if (state.info.timeText) { setText(tkTime, state.info.timeText); setText(tkZone, ''); }
-    else { setText(tkTime, fmtClock(t.h, t.m, t.s)); setText(tkZone, wlZone()); }
-    if (state.revealed && t.m !== lastMinute) {
-      if (lastMinute >= 0) ROWS.forEach((r) => rowFl[r.id].time.set(timeFor(r, t)));
-      lastMinute = t.m;
-    }
+    else { setText(tkTime, fmtClock(t.h, t.m)); setText(tkZone, wlZone()); }
     if (state.panel === 'settings') bodies.settings.tick?.();
+    if (++ticks % 14 === 0 && !state.panel) nextNote();
   }
-
-  function setCollectibles(found, total) {
-    state.found = found; state.total = total;
-    if (state.revealed) infoFl.tr.stat.set(`${found} OF ${total}`);
-  }
-
-  // ---------------------------------------------------------------- loops
-  let clockInt = 0;
   function startLoops() { if (!clockInt) { tickClock(); clockInt = setInterval(tickClock, 1000); } }
   function stopLoops() { clearInterval(clockInt); clockInt = 0; }
-
-  // fit the outlined "SIMULATOR" to the width of "PURDUE" (tracking only; font size stays)
-  const wordA = brand.querySelector('.pu-word-a'), wordB = brand.querySelector('.pu-word-b');
-  let fitTries = 0;
-  function fitWord() {
-    const prevLs = wordB.style.letterSpacing, prevMr = wordB.style.marginRight;
-    wordB.style.letterSpacing = '0px'; wordB.style.marginRight = '0px';
-    const wa = wordA.getBoundingClientRect().width, wb = wordB.getBoundingClientRect().width;
-    if (!wa || !wb) {
-      wordB.style.letterSpacing = prevLs; wordB.style.marginRight = prevMr;
-      if (fitTries++ < 20) setTimeout(fitWord, 200);
-      return;
-    }
-    fitTries = 0;
-    const ls = Math.max(0, (wa - wb) / (wordB.textContent.length - 1));
-    wordB.style.letterSpacing = `${ls.toFixed(2)}px`;
-    wordB.style.marginRight = `${(-ls).toFixed(2)}px`;
-  }
-  window.addEventListener('resize', fitWord);
-  try { document.fonts?.ready.then(fitWord); document.fonts?.addEventListener?.('loadingdone', fitWord); } catch { /* no font API */ }
-  if (typeof ResizeObserver !== 'undefined') {
-    let lastW = 0;
-    new ResizeObserver((en) => { const w = Math.round(en[0].contentRect.width); if (w !== lastW) { lastW = w; fitWord(); } }).observe(wordA);
-  }
-  requestAnimationFrame(fitWord);
 
   // keep panels in sync with external setting changes (e.g. F toggles FPS)
   settings.onChange?.((k) => {
@@ -474,18 +325,14 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     else if (state.panel === 'settings') bodies.settings.sync();
   });
 
+  spot.set(0, 12);
+  refreshPlay();
   setInfo({});
   startLoops();
-  // board rows flip in one after another
-  requestAnimationFrame(() => {
-    state.revealed = true;
-    lastMinute = wlNow().m;
-    renderBoard(true);
-    setTimeout(burst, 350);
-  });
 
   return {
-    el, setProgress, setReady, show, hide, handleEscape, setInfo, setCollectibles,
+    el, setProgress, setReady, show, hide, handleEscape, setInfo,
+    setCollectibles: (found, total) => spot.set(found, total),
     onPlay(cb) { if (typeof cb === 'function') playCbs.push(cb); },
     isOpen: () => state.open,
     panelOpen: () => !!state.panel,

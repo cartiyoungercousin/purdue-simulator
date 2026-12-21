@@ -4,15 +4,16 @@
 import { splitName } from './dom.js';
 
 export const MAP_COLORS = {
-  bg: '#141412',
-  grass: '#1f2b1d', park: '#22321d', wood: '#1a2818', pitch: '#26391f', track: '#46302a', court: '#26342e',
-  sand: '#363226', water: '#1b3244', pool: '#21445a', fountain: '#22465c', parking: '#232321', lot: '#232321',
-  plaza: '#2a2823', dirt: '#2a261e',
-  road: '#57524a', roadMinor: '#47433c', service: '#3a3732', foot: '#4a4334', steps: '#5a5140',
-  rail: '#5e5a54', stream: '#1d3a50',
-  bldg: '#3a3631', bldgUniv: '#433d35', bldgEdge: '#605850', shadow: 'rgba(0,0,0,0.38)',
-  lm: '#cfb991', lmEdge: '#f3e5c2',
-  tree: 'rgba(78,118,64,0.42)',
+  bg: '#e3e0c2',
+  grass: '#b3c886', park: '#a5bf78', wood: '#8caa62', pitch: '#8dbb5e', track: '#cb7a5b', court: '#7fa79d',
+  sand: '#ead9a8', water: '#8fc0da', pool: '#74b3d6', fountain: '#6fb0d4', parking: '#d6cfc0', lot: '#d6cfc0',
+  plaza: '#ecd9bd', dirt: '#dcc79d',
+  road: '#fffdf5', roadMinor: '#fffdf5', service: '#f5f0e2', foot: '#f7e6c3', steps: '#d9bd8c', casing: '#b7a98c',
+  taxiway: '#bdb8ab', runway: '#8d8b86',
+  rail: '#6d5f52', stream: '#8fc0da',
+  bldg: '#cdb09a', bldgUniv: '#b9644b', bldgEdge: '#7d4030', shadow: 'rgba(74,52,28,0.30)',
+  lm: '#e2b21f', lmEdge: '#5e430c',
+  tree: 'rgba(92,132,62,0.55)',
 };
 
 const ROAD_STYLE = {
@@ -20,7 +21,7 @@ const ROAD_STYLE = {
   residential: 'roadMinor', unclassified: 'roadMinor', living_street: 'roadMinor', service: 'service', track: 'service',
   footway: 'foot', path: 'foot', pedestrian: 'foot', cycleway: 'foot', steps: 'steps', bridleway: 'foot',
 };
-const ROAD_ORDER = ['foot', 'steps', 'service', 'roadMinor', 'road'];
+const ROAD_ORDER = ['foot', 'steps', 'service', 'roadMinor', 'road', 'taxiway', 'runway'];
 
 function bbox(p) {
   let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
@@ -81,6 +82,15 @@ export function buildCampusModel(data) {
   return model;
 }
 
+/** KLAF sits well outside the campus tile, so it gets a map of its own that both maps draw as a second piece. */
+export function buildAirportModel(a) {
+  const [x0, z0, x1, z1] = bbox(a.aerodrome.p);
+  const m = buildCampusModel({ bounds: [x0, z0, x1, z1], areas: [{ t: 'grass', p: a.aerodrome.p }, ...a.aprons.map((o) => ({ t: 'parking', p: o.p })), ...a.parking.map((o) => ({ t: 'parking', p: o.p }))], roads: a.roads, buildings: a.buildings });
+  m.roads.taxiway = a.taxiways.map((t) => ({ p: t.p, w: t.w, bb: bbox(t.p) }));
+  m.roads.runway = a.runways.map((r) => { const p = [...r.a, ...r.b]; return { p, w: r.w, bb: bbox(p) }; });
+  return m;
+}
+
 const visible = (bb, v) => !(bb[2] < v[0] || bb[0] > v[2] || bb[3] < v[1] || bb[1] > v[3]);
 
 function polyPath(ctx, p, dx = 0, dz = 0) {
@@ -114,7 +124,15 @@ export function drawCampus(ctx, model, view, ppm, opts = {}) {
     for (const p of model.streams) { ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); }
     ctx.stroke();
   }
-  // roads, grouped by style, minor first
+  // roads, grouped by style, minor first; streets get a brown casing line underneath so they read as roads on pale ground
+  for (const st of ['service', 'roadMinor', 'road']) {
+    const list = model.roads[st];
+    if (!list) continue;
+    const by = new Map();
+    for (const r of list) { if (!visible(r.bb, view)) continue; const k = Math.round((Math.max(r.w, 1.4 * hair) + 2 * Math.max(0.5, 0.9 * hair)) * 2) / 2; let a = by.get(k); if (!a) by.set(k, (a = [])); a.push(r.p); }
+    ctx.strokeStyle = C.casing;
+    for (const [w, arr] of by) { ctx.lineWidth = w; ctx.beginPath(); for (const p of arr) { ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); } ctx.stroke(); }
+  }
   for (const st of ROAD_ORDER) {
     const list = model.roads[st];
     if (!list) continue;
@@ -193,13 +211,25 @@ export function prerenderCampus(model) {
   return { canvas, s, minx: model.minx, minz: model.minz };
 }
 
+/** Drawn icons as canvas images (decoded once). Returns null until ready. */
+const imgs = new Map();
+export function iconImage(name, svg) {
+  let e = imgs.get(name);
+  if (!e) {
+    const im = new Image(); e = { im, ok: false }; imgs.set(name, e);
+    im.onload = () => { e.ok = true; };
+    im.src = 'data:image/svg+xml,' + encodeURIComponent(svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" '));
+  }
+  return e.ok ? e.im : null;
+}
+
 /** Small gold locomotive glyph for collectibles, drawn centred at 0,0 in px. */
 export function drawTrainGlyph(ctx, x, y, size, color = '#daaa00') {
   const k = size / 24;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(k, k);
-  ctx.fillStyle = 'rgba(10,10,10,0.85)';
+  ctx.fillStyle = '#241e19';
   ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.stroke();
   ctx.fillStyle = color;

@@ -5,6 +5,7 @@ import { CollisionWorld } from './core/collision.js';
 import { SkySystem } from './core/sky.js';
 import { Player } from './core/player.js';
 import { Post } from './core/post.js';
+import { warmBuffers } from './core/warm.js';
 import { WeatherFX } from './core/weather.js';
 import { Collectibles } from './core/collectibles.js';
 import { Audio } from './core/audio.js';
@@ -23,7 +24,7 @@ const PALETTE = {
 function fatal(msg) {
   const el = document.getElementById('fatal');
   el.style.display = 'flex';
-  el.innerHTML = `<div><div style="font-size:28px;font-family:Georgia,serif;margin-bottom:12px">PURDUE SIMULATOR</div>${msg}</div>`;
+  el.innerHTML = `<div><div style="font:400 34px/1.2 var(--varsity);color:#e0c896;margin-bottom:12px">Well, shoot.</div>${msg}</div>`;
 }
 
 // start downloading the campus data right away, in parallel with the UI / three.js modules
@@ -163,7 +164,7 @@ async function boot() {
   } catch (e) { renderer.setRenderTarget(null); console.warn('[boot] early compile skipped', e); }
 
   stage(0.95, 0.05);
-  ctx.progress(0, 'Hiding the trains');
+  ctx.progress(0, 'Hiding twelve golden trains');
   await tick();
   collectibles = new Collectibles(ctx, collision, createModel);
   ui.setCollectibles(collectibles.count, collectibles.total);
@@ -227,6 +228,7 @@ async function boot() {
     d.displacementMap = m.displacementMap; d.displacementScale = m.displacementScale;
     return d;
   };
+  ctx.warmBuffers = (obj, o) => warmBuffers(renderer, obj, o);
   ctx.warmShaders = (obj) => {
     // three.js draws see-through double-sided materials twice and re-resolves their shader program both times; the thin
     // sheets that use it here (water, light cones, glass) look the same in one pass
@@ -264,13 +266,14 @@ async function boot() {
   try { const { buildTraffic } = await import('./world/traffic.js'); traffic = ctx.traffic = buildTraffic(ctx); } catch (e) { console.warn('[traffic] unavailable', e); }
 
   // Bell Tower interaction
-  ctx.interact.add({ x: bt.x, z: bt.z, r: 9, prompt: '[E] Ring the Bell Tower', action: () => { audio.bell(0.6); ui.toast('🔔 The Purdue Bells ring out across campus'); } });
+  ctx.interact.add({ x: bt.x, z: bt.z, r: 9, prompt: '[E] Ring the Bell Tower', action: () => { audio.bell(0.6); ui.toast('The bells ring out across campus. Nice one.'); } });
 
   // warm up shaders & first frame
   ctx.progress(0.5, 'Polishing limestone');
   updateEnv(0);
   sky.update(0.016, env, simDate(), weather.state);
   player.updateCamera(camera, 0.016);
+  landmarksRes?.prewarm?.();
   performance.mark('boot:objects');
   // Compile shaders behind the loading screen. Post renders the scene into its HDR target, so compile for that target
   // (linear output, no tone mapping): compiling for the canvas built the wrong variants and the first frame then froze
@@ -282,6 +285,9 @@ async function boot() {
     await Promise.race([Promise.all([p, earlyCompile]), new Promise((r) => setTimeout(r, 10000))]);
   } catch { /* ignore */ }
   performance.mark('boot:compiled');
+  // send every model and texture to the graphics card now, not the first time you walk up to it
+  try { ctx.progress(0.85, 'Raising the flags'); await warmBuffers(renderer, scene); } catch (e) { console.warn('[warm]', e); }
+  performance.mark('boot:uploaded');
   // one real frame (shadow maps, bloom, post) so those programs are compiled before play starts too
   try { ctx.progress(0.9, 'Raising the flags'); await tick(); post.render(0.016, env); } catch { /* ignore */ }
   ctx.progress(1, 'Ready');
@@ -338,7 +344,7 @@ settings.onChange((k, v) => {
     onResize();
     sky?.setShadows(quality);
     post?.apply(quality);
-    ui.toast('Graphics updated — draw distance & foliage density apply after reload', 4);
+    ui.toast('Graphics changed. Reload the page to see farther and grow more trees.', 4);
   }
 });
 
@@ -354,7 +360,7 @@ ui.onPlay(() => {
   player.enabled = true;
   renderer.domElement.focus();
   if (!matchMedia('(pointer: coarse)').matches) lockPointer();
-  if (!boot.welcomed) { boot.welcomed = true; ui.toast('Welcome to Purdue! Find all 12 golden Boilermaker Specials. Controls are on the right (H to hide).', 6); }
+  if (!boot.welcomed) { boot.welcomed = true; ui.toast('Welcome to Purdue! Twelve golden trains are hiding on campus.' + (matchMedia('(pointer: coarse)').matches ? '' : ' The cheat sheet is bottom right.'), 6); }
 });
 // Light pause: losing mouse capture (a stall, a notification, alt-tab, one Esc) no longer throws you back to the
 // station menu. The campus keeps rendering, and any click or key picks up where you left off. Esc again = full menu.
@@ -389,6 +395,8 @@ function pause() {
   cinematic?.start();
 }
 // ---------- travel / respawn ----------
+// "38 m south, facing north" lands these three behind the building with your nose on the brick
+const ARRIVE = { engineeringFountain: { x: 28.5, z: -108, yaw: 0.2 }, elliott: { x: -39.2, z: -23.6, yaw: 0.683 }, hovde: { x: 0.9, z: -132.9, yaw: 2.26 }, memorialUnion: { x: 256, z: 323, yaw: 0.12 } };
 function travelTo(id) {
   if (typeof id === 'string' && id.startsWith('@in:')) { interiors?.enter(id.slice(4), 0); return; }
   interiors?.leaveSilently();
@@ -407,7 +415,8 @@ function travelTo(id) {
     // stand back from the landmark on its south side, facing it
     const back = id === 'rossAde' ? 42 : id === 'mackey' ? 95 : lm.p ? 38 : 14;
     x = lm.x; z = lm.z + back; look = 0;
-    if (lm.approach) { x = lm.approach.x; z = lm.approach.z; look = lm.approach.yaw ?? 0; } // landmark-provided viewpoint
+    const ap = lm.approach || ARRIVE[id]; // landmark-provided viewpoint, else a hand-picked spot out front
+    if (ap) { x = ap.x; z = ap.z; look = ap.yaw ?? 0; }
   }
   player.spawn(x, z, look);
   ui.toast?.(`Arrived: ${DEST_NAMES[id] || id}`, 2.2);
@@ -460,7 +469,7 @@ function togglePhoto() {
   ui.setHudVisible?.(!photo);
   ui.setPhotoHints?.(photo);
   document.getElementById('osm-credit').style.opacity = photo ? '0' : '';
-  if (!photo) ui.toast?.('Photo mode off', 1.5);
+  if (!photo) ui.toast?.('Camera’s back in your bag', 1.5);
 }
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
@@ -563,7 +572,7 @@ function autoTune() {
   settings.set('autoTuned', true);
   if (order[i] !== settings.get('quality')) {
     settings.set('quality', order[i]);
-    setTimeout(() => ui.toast(`Graphics set to ${order[i].toUpperCase()} for a smoother framerate (${Math.round(avg)} fps measured). Change it any time in Settings.`, 6), 50);
+    setTimeout(() => ui.toast(`Set graphics to ${order[i]} so things run smoother. You can change it back in Settings.`, 6), 50);
   }
 }
 
@@ -684,7 +693,7 @@ function gameTick(dt) {
     if (settings.get('timeMode') === 'live' && lastChimeHour !== null && h !== lastChimeHour && audio.ac) {
       const strikes = ((h + 11) % 12) + 1, g = Math.max(0, 0.7 - d / 1600);
       for (let i = 0; i < strikes; i++) audio.bell(g, i * 2.4);
-      ui.toast(`🔔 The Bell Tower strikes ${strikes}`, 3);
+      ui.toast(`The Bell Tower strikes ${strikes}`, 3);
     }
     lastChimeHour = h;
   }
@@ -720,12 +729,12 @@ function drainPlayerEvents() {
     else if (ev.startsWith('land:')) audio.land(+ev.slice(5));
     else if (ev === 'deploy') audio.deploy();
     else if (ev === 'stow') audio.stow();
-    else if (ev === 'enter') { audio.trainDoor?.(true); ui.toast?.('All aboard! W/S throttle · A/D steer · Space brake · G whistle · B bell · C camera · E get out', 6); }
+    else if (ev === 'enter') { audio.trainDoor?.(true); ui.toast?.('All aboard the Boilermaker Special! Go on, press G. You know you want to.', 6); }
     else if (ev === 'exit') audio.trainDoor?.(false);
     else if (ev === 'whistle') audio.whistle();
     else if (ev === 'bell') audio.trainBell?.();
     else if (ev.startsWith('crash:')) audio.land(0.6 + 1.4 * +ev.slice(6));
-    else if (ev === 'updraft') { audio.updraft(); ui.toast?.('Updraft! Glide with WASD — A/D to bank', 2.5); }
+    else if (ev === 'updraft') { audio.updraft(); ui.toast?.('Updraft! Lean with A and D.', 2.5); }
   }
   player.events.length = 0;
 }
@@ -739,7 +748,7 @@ function savePhoto() {
     a.download = `purdue-simulator-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    ui.toast?.('📸 Saved photo', 2);
+    ui.toast?.('Photo saved. That one’s going on the wall.', 2);
   }, 'image/png');
 }
 

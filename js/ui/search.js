@@ -104,8 +104,8 @@ async function online(q) {
  * @returns {{ el: HTMLElement, focus(): void, clear(): void }}
  */
 export function createSearchBox({ onGo } = {}) {
-  const input = h('input', { class: 'pu-search-input', type: 'search', placeholder: 'Type an address or building — e.g. WALC, 500 N Russell St', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search an address or building' });
-  const btn = h('button', { class: 'pu-search-go', type: 'button', text: 'GO' });
+  const input = h('input', { class: 'pu-search-input', type: 'search', placeholder: 'WALC, Mackey, 500 N Russell St...', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search an address or building' });
+  const btn = h('button', { class: 'pu-search-go', type: 'button', text: 'Take me' });
   const list = h('div', { class: 'pu-search-results', role: 'listbox' });
   const status = h('div', { class: 'pu-search-status', 'aria-live': 'polite' });
   const el = h('div', { class: 'pu-search' }, h('div', { class: 'pu-search-bar' }, h('span', { class: 'pu-search-ico', html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>' }), input, btn), status, list);
@@ -123,29 +123,29 @@ export function createSearchBox({ onGo } = {}) {
     list.replaceChildren(...rs.map((r, i) => h('button', {
       class: 'pu-search-item' + (i === sel ? ' is-sel' : ''), type: 'button', role: 'option',
       onclick: () => go(r), onmouseenter: () => mark(i),
-    }, h('b', { text: r.name }), h('small', { text: (r.online ? '📍 ' : '') + r.sub }))));
+    }, h('b', { text: r.name }), h('small', { text: r.sub }))));
   }
   function mark(i) { sel = i; [...list.children].forEach((c, j) => c.classList.toggle('is-sel', j === i)); }
   async function lookup() {
     const q = input.value.trim(); if (q.length < 2) return;
-    if (!index) { status.textContent = 'Campus is still loading…'; return; }
+    if (!index) { status.textContent = 'Hang on, campus is still loading.'; return; }
     const my = ++token;
-    status.textContent = 'Searching addresses…';
+    status.textContent = 'Asking around...';
     try {
       const on = await online(q);
       if (my !== token) return;
       const merged = [...on, ...offline(q, 7 - Math.min(on.length, 4))].slice(0, 8);
       render(merged); looked = q;
-      status.textContent = merged.length ? '' : 'No match inside the simulated area — try a building name or street.';
+      status.textContent = merged.length ? '' : 'Couldn’t find that around here. Try a building name or a street.';
     } catch {
       if (my !== token) return;
-      status.textContent = 'Address lookup is unavailable offline — building and street names still work.';
+      status.textContent = 'Can’t look up addresses right now. Building and street names still work.';
     }
   }
   input.addEventListener('input', () => {
     token++;
     const q = input.value.trim();
-    status.textContent = q && /\d/.test(q) ? 'Press Enter to look up this address' : '';
+    status.textContent = q && /\d/.test(q) ? 'Press Enter and we’ll look up that address' : '';
     render(q ? offline(q) : []);
   });
   input.addEventListener('keydown', (e) => {

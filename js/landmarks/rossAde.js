@@ -18,7 +18,7 @@ function fieldTexture() {
     const sx = W / 120, sy = H / 53.333; // yards -> px
     g.setTransform(sx, 0, 0, sy, 0, 0);
     // grass with 5-yard mowing stripes
-    for (let i = 0; i < 24; i++) { g.fillStyle = i % 2 ? '#3f7a2e' : '#4a8a35'; g.fillRect(i * 5, 0, 5.02, 53.4); }
+    for (let i = 0; i < 24; i++) { g.fillStyle = i % 2 ? '#4b6e36' : '#587d40'; g.fillRect(i * 5, 0, 5.02, 53.4); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     for (let i = 0; i < 26000; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '20,60,15' : '120,170,80'},${0.12 * rnd()})`; g.fillRect(rnd() * W, rnd() * H, 2, 2); }
     g.setTransform(sx, 0, 0, sy, 0, 0);
@@ -377,7 +377,7 @@ export function build(ctx, lm) {
   weatherize(ctx, M.rossField, { wet: 0.6 });
   const fg = new THREE.PlaneGeometry(109.73, 48.77); fg.rotateX(-Math.PI / 2); fg.translate(0, 0.05, 0);
   const field = new THREE.Mesh(fg, M.rossField); field.receiveShadow = true; field.name = 'rossField'; group.add(field);
-  const grassTex = customTex('rossAdeGrass', 256, 256, (g, w, h, r) => { g.fillStyle = '#41802f'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '25,70,20' : '110,165,75'},${0.2 * r()})`; g.fillRect(r() * w, r() * h, 2, 2); } }, { size: [4, 4] });
+  const grassTex = customTex('rossAdeGrass', 256, 256, (g, w, h, r) => { g.fillStyle = '#4c7038'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '25,70,20' : '110,165,75'},${0.2 * r()})`; g.fillRect(r() * w, r() * h, 2, 2); } }, { size: [4, 4] });
   M.rossGrass = nightMat(new THREE.MeshStandardMaterial({ map: grassTex, emissiveMap: grassTex, emissive: new THREE.Color('#ffffff'), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0, 0.5);
   weatherize(ctx, M.rossGrass, { wet: 0.6 });
   const sur = [[SS.x0 + 0.1, -WI + 0.1], [XC, -WI + 0.1]];

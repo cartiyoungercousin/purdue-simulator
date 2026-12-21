@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Grid, hash2, pointInPoly } from './util.js';
+import { CAR_TYPES as CAR_SHAPES, carParts, CAR_GLSL, CAR_VARY, CAR_VERT } from './car_model.js';
 
 // Math.hypot is ~10x slower than this in V8, and these run hundreds of times a frame
 const hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c);
@@ -115,42 +116,17 @@ function carDetails(P, o) {
   }
   P.push(part(shadowG(L + 0.3, W + 0.25), SHADOW, 0.5));
 }
-// glass greenhouse + roof + pillars
-function greenhouse(P, x0, x1, x2, x3, belt, roofY, Wg, bx) {
-  P.push(part(extrudeProfile([[x0, belt - 0.04, 0], [x1, roofY, 0.1], [x2, roofY, 0.1], [x3, belt - 0.04, 0]], Wg, 0.03), GLASS, 0));
-  P.push(part(boxG(x1 - x2 + 0.08, 0.05, Wg - 0.03, (x1 + x2) / 2, roofY + 0.03, 0), WHITE, 1));
-  for (const sd of [-1, 1]) {
-    P.push(part(rodXY(x0, belt, x1, roofY, 0.07, 0.06, sd * Wg / 2), WHITE, 1));
-    P.push(part(rodXY(x2, roofY, x3, belt, 0.1, 0.06, sd * Wg / 2), WHITE, 1));
-  }
-  if (bx !== null) P.push(part(boxG(0.1, roofY - belt, Wg + 0.02, bx, (roofY + belt) / 2, 0), WHITE, 1));
-}
-
 // 0 sedan (+ police livery/lightbar collapsed unless flagged), 1 SUV, 2 pickup, 3 Purdue fleet van
 function carGeometry(kind) {
   const P = [];
-  if (kind === 0) {
-    const W = 1.82;
-    P.push(part(extrudeProfile([[-2.32, 0.38, 0.1], [2.32, 0.38, 0.1], [2.37, 0.68, 0.14], [2.16, 0.83, 0.3], [0.95, 0.95, 0.1], [-1.6, 0.98, 0.1], [-2.24, 0.95, 0.16], [-2.35, 0.7, 0.1]], W), WHITE, 1));
-    greenhouse(P, 1.0, 0.18, -0.95, -1.86, 0.97, 1.41, W * 0.84, -0.36);
-    carDetails(P, { L: 4.7, W, r: 0.33, wf: 1.42, wr: -1.38, yHead: 0.72, yTail: 0.83, bumpY: 0.46, mirrorX: 0.88, mirrorY: 1.03 });
-    // police: white door panels (body colour otherwise) + red/blue lightbar (collapsed unless flagged)
-    for (const sd of [-1, 1]) P.push(part(boxG(2.0, 0.42, 0.012, -0.2, 0.72, sd * (W / 2 + 0.056)), WHITE, 1, 7));
-    P.push(part(boxG(0.3, 0.1, 0.6, -0.38, 1.5, -0.3), lin('#5a0a0a'), 0.5, 3));
-    P.push(part(boxG(0.3, 0.1, 0.6, -0.38, 1.5, 0.3), lin('#0a1a5a'), 0.5, 4));
-  } else if (kind === 1) {
-    const W = 1.95;
-    P.push(part(extrudeProfile([[-2.4, 0.5, 0.1], [2.4, 0.5, 0.1], [2.45, 0.85, 0.15], [2.28, 1.07, 0.22], [1.2, 1.17, 0.08], [-2.3, 1.2, 0.08], [-2.43, 0.92, 0.1]], W), WHITE, 1));
-    greenhouse(P, 1.25, 0.32, -2.18, -2.36, 1.18, 1.79, W * 0.86, -0.55);
-    for (const sd of [-1, 1]) P.push(part(boxG(1.9, 0.05, 0.05, -0.9, 1.86, sd * W * 0.36), TRIM, 0.5)); // roof rails
-    carDetails(P, { L: 4.85, W, r: 0.38, wf: 1.5, wr: -1.45, yHead: 0.94, yTail: 1.05, bumpY: 0.58, mirrorX: 1.12, mirrorY: 1.25, tailH: 0.26 });
-  } else if (kind === 2) {
-    const W = 2.0;
-    P.push(part(extrudeProfile([[-2.8, 0.56, 0.08], [2.8, 0.56, 0.1], [2.84, 0.95, 0.12], [2.7, 1.18, 0.18], [1.35, 1.24, 0.06], [-2.8, 1.24, 0.05]], W), WHITE, 1));
-    greenhouse(P, 1.4, 0.55, -0.72, -0.84, 1.22, 1.9, W * 0.86, null);
-    P.push(part(boxG(1.85, 0.06, W - 0.16, -1.85, 1.29, 0), DARK, 0.5));    // tonneau cover over the bed
-    P.push(part(boxG(0.08, 0.5, W * 0.86, -0.82, 1.45, 0), WHITE, 1));       // cab back wall below window
-    carDetails(P, { L: 5.6, W, r: 0.4, wf: 1.75, wr: -1.85, yHead: 1.0, yTail: 1.04, bumpY: 0.6, mirrorX: 1.3, mirrorY: 1.32, tailH: 0.28, headH: 0.16 });
+  if (kind < 3) {
+    const ti = kind === 2 ? 3 : kind, T = CAR_SHAPES[ti];
+    P.push(...carParts(ti), part(shadowG(2 * T.L2 + 0.3, 2 * T.hw + 0.25), SHADOW, 0.5));
+    if (kind === 0) { // police: white door panels + red/blue lightbar (collapsed unless flagged)
+      for (const sd of [-1, 1]) P.push(part(boxG(1.9, 0.42, 0.012, -0.32, 0.6, sd * (T.hw + 0.004)), WHITE, 1, 7));
+      P.push(part(boxG(0.3, 0.1, 0.6, -0.38, 1.5, -0.3), lin('#5a0a0a'), 0.5, 3));
+      P.push(part(boxG(0.3, 0.1, 0.6, -0.38, 1.5, 0.3), lin('#0a1a5a'), 0.5, 4));
+    }
   } else {
     const W = 2.05;
     P.push(part(extrudeProfile([[-2.74, 0.46, 0.08], [2.74, 0.46, 0.1], [2.78, 0.85, 0.15], [2.56, 1.15, 0.25], [1.85, 1.32, 0.12], [0.98, 2.52, 0.25], [-2.7, 2.58, 0.12], [-2.77, 0.8, 0.08]], W), WHITE, 1));
@@ -198,16 +174,9 @@ function busGeometry() {
   g.computeBoundingSphere();
   return g;
 }
-// far LOD: 4.6 x 1.47 x 1.85 box car with lamps (instance-scaled per type)
+// far LOD: the sedan skin at low resolution (instance-scaled per type)
 function carLoGeometry() {
-  const P = [
-    part(boxG(4.6, 0.6, 1.85, 0, 0.68, 0), WHITE, 1),
-    part(boxG(2.3, 0.48, 1.6, -0.35, 1.22, 0), GLASS, 0),
-    part(boxG(2.1, 0.04, 1.55, -0.35, 1.47, 0), WHITE, 1),
-    part(boxG(0.05, 0.13, 1.4, 2.31, 0.78, 0), HEAD, 0.5, 1),
-    part(boxG(0.05, 0.14, 1.45, -2.31, 0.85, 0), TAIL, 0.5, 2),
-    part(boxG(4.4, 0.36, 1.7, 0, 0.2, 0), TYRE, 0.5),
-  ];
+  const P = carParts(0, { lo: true });
   const g = mergeGeometries(P);
   g.computeBoundingSphere();
   return g;
@@ -301,12 +270,12 @@ function squirrelGeometry() {
 // ------------------------------------------------------------------ materials
 function vehMaterial(ctx) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.4 });
-  m.customProgramCacheKey = () => 'traffic-veh-v1';
+  m.customProgramCacheKey = () => 'traffic-veh-v2';
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = ctx.uniforms.uNight;
     sh.uniforms.uTime = ctx.uniforms.uTime;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aBody; attribute float aLight; attribute vec4 iData;\nvarying float vBody; varying float vLight; varying vec4 vData;')
+      .replace('#include <common>', '#include <common>\nattribute float aBody; attribute float aLight; attribute vec4 iData;\nvarying float vBody; varying float vLight; varying vec4 vData;\n' + CAR_VARY)
       .replace('#include <color_vertex>', `
         vColor = vec3(1.0);
         #ifdef USE_COLOR
@@ -318,20 +287,22 @@ function vehMaterial(ctx) {
           vColor *= mix(vec3(1.0), ic_, step(0.95, aBody));
         #endif`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vBody = aBody; vLight = aLight; vData = iData;
-        if (aLight > 2.5 && aLight < 4.5 && iData.y < 0.5) transformed = vec3(0.0);`);
+        vBody = aBody; vLight = aLight; vData = iData; ${CAR_VERT}
+        if ((aLight > 2.5 && aLight < 4.5 || aLight > 6.5) && iData.y < 0.5) transformed = vec3(0.0);`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight; uniform float uTime;\nvarying float vBody; varying float vLight; varying vec4 vData;')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vBody < 0.25 ? 0.06 : (vBody < 0.75 ? 0.72 : 0.3);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vBody < 0.25 ? 0.6 : (vBody < 0.75 ? 0.05 : 0.45);')
+      .replace('#include <common>', '#include <common>\nuniform float uNight; uniform float uTime;\nvarying float vBody; varying float vLight; varying vec4 vData;\n' + CAR_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n float cR_ = 0.5, cM_ = 0.0, cL_ = 0.0; if (vBody > 9.0) { vec3 cc_ = diffuseColor.rgb; cL_ = carPaint(floor(vBody + 0.5), cc_, cR_, cM_); diffuseColor.rgb = cc_; }')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vBody > 9.0 ? cR_ : vBody < 0.25 ? 0.06 : (vBody < 0.75 ? 0.72 : 0.3);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vBody > 9.0 ? cM_ : vBody < 0.25 ? 0.6 : (vBody < 0.75 ? 0.05 : 0.45);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        if (vLight > 0.5 && vLight < 6.5) {
+        float vL_ = vBody > 9.0 ? cL_ : vLight;
+        if (vL_ > 0.5 && vL_ < 6.5) {
           vec3 e_;
-          if (vLight < 1.5) e_ = vec3(1.0, 0.92, 0.78) * (0.06 + uNight * 3.2);
-          else if (vLight < 2.5) e_ = vec3(1.0, 0.04, 0.02) * (0.08 + uNight * 1.1 + vData.x * 2.8);
-          else if (vLight < 3.5) e_ = vec3(1.0, 0.05, 0.05) * (0.1 + step(1.5, vData.y) * step(0.0, sin(uTime * 13.0 + vData.z * 6.28)) * 5.0);
-          else if (vLight < 4.5) e_ = vec3(0.1, 0.25, 1.0) * (0.1 + step(1.5, vData.y) * step(0.0, -sin(uTime * 13.0 + vData.z * 6.28)) * 5.0);
-          else if (vLight < 5.5) e_ = vec3(1.0, 0.62, 0.12) * (0.7 + uNight * 1.6);
+          if (vL_ < 1.5) e_ = vec3(1.0, 0.92, 0.78) * (0.06 + uNight * 3.2);
+          else if (vL_ < 2.5) e_ = vec3(1.0, 0.04, 0.02) * (0.08 + uNight * 1.1 + vData.x * 2.8);
+          else if (vL_ < 3.5) e_ = vec3(1.0, 0.05, 0.05) * (0.1 + step(1.5, vData.y) * step(0.0, sin(uTime * 13.0 + vData.z * 6.28)) * 5.0);
+          else if (vL_ < 4.5) e_ = vec3(0.1, 0.25, 1.0) * (0.1 + step(1.5, vData.y) * step(0.0, -sin(uTime * 13.0 + vData.z * 6.28)) * 5.0);
+          else if (vL_ < 5.5) e_ = vec3(1.0, 0.62, 0.12) * (0.7 + uNight * 1.6);
           else e_ = vec3(1.0, 0.86, 0.62) * uNight * 0.45;
           totalEmissiveRadiance += e_;
         }`);
@@ -1514,7 +1485,7 @@ export function buildTraffic(ctx, opts = {}) {
 
     // ---- write instances
     for (let i = 0; i < allMeshes.length; i++) allMeshes[i].userData.n = 0;
-    const lod2 = lodD * lodD, busLod2 = (lodD * 1.7) ** 2;
+    const lod2 = lodD * lodD;
     nCars = 0; nBus = 0; nRid = 0; nSq = 0;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
@@ -1523,7 +1494,7 @@ export function buildTraffic(ctx, opts = {}) {
       if (haveCam && !inView(c, c.bus ? 9 : 6)) continue;
       const d2 = (c.rx - K.px) ** 2 + (c.rz - K.pz) ** 2;
       const T = TYPE[c.type];
-      if (d2 < (c.bus ? busLod2 : lod2)) {
+      if (d2 < lod2 || c.bus || T.mesh === 3) {           // buses and vans have no distant version: there are only a few
         const im = c.bus ? busMesh : carMeshes[T.mesh];
         WI[0] = CAR_Y; WI[1] = 1; WI[2] = 1; WI[3] = 1; WI[4] = c.brake; WI[5] = c.flags; WI[6] = c.seed; WI[7] = 0;
         writeInst(im, c);

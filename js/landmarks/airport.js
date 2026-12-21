@@ -544,8 +544,8 @@ export function build(ctx, _anchor) {
     if (ctx.plane?.spawnAt) ctx.plane.spawnAt({ ...sp });
     else console.info(`[airport] fly-out from ${where}: ctx.plane not available yet; spawnAt args`, sp);
   };
-  ctx.interact?.add({ x: ringT.x, z: ringT.z, r: 3.5, prompt: '[E] Fly out of KLAF · Runway 28 (Purdue Aviation)', action: flyOut(SP28, 'terminal / runway 28') });
-  ctx.interact?.add({ x: FBO_RING.x, z: FBO_RING.z, r: 3.5, prompt: '[E] Fly out of KLAF · Runway 10 (Purdue Aviation FBO)', action: flyOut(SP10, 'FBO / runway 10') });
+  ctx.interact?.add({ x: ringT.x, z: ringT.z, r: 3.5, prompt: '[E] Take a plane up from Runway 28', action: flyOut(SP28, 'terminal / runway 28') });
+  ctx.interact?.add({ x: FBO_RING.x, z: FBO_RING.z, r: 3.5, prompt: '[E] Take a plane up from Runway 10', action: flyOut(SP10, 'FBO / runway 10') });
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xe8c66a, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
   {
     const ra = new Acc();
@@ -579,6 +579,7 @@ export function build(ctx, _anchor) {
         const field = new THREE.Group(); field.name = 'airport-field'; field.visible = false; group.add(field);
         const stats = await buildField(ctx, field, data, RW, night, st);
         if (ctx.warmShaders) await ctx.warmShaders(field);
+        if (ctx.warmBuffers) await ctx.warmBuffers(field, { budget: 4, pause: () => new Promise((r) => requestAnimationFrame(r)) });
         field.visible = true;
         st.ready = true;
         const ms = stats.ms;

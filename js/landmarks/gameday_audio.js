@@ -264,8 +264,11 @@ const CAD = {
 };
 
 // ============================================================================================ engine
+/** everything generated sample by sample; runs on a worker (js/core/synth.js) */
+export const synth = (ac) => ({ ir: stadiumIR(ac), S: synthSamples(ac) });
+
 export function createStadiumAudio(ctx) {
-  let A = null, loading = false, idleT = 0;
+  let A = null, loading = false, idleT = 0, made = null, making = false;
   const R = rng(5150);
   const st0 = { ex: 0, cheer: 0, boo: 0, awayC: 0, keys: 0, chantCD: 12, whistleCD: 2, stompT: 0, mode: 'none', want: 'none',
     modeStart: 0, schedB: -1, songBar: 0, riffQ: false, duck: 1, pendingTD: 0 };
@@ -275,12 +278,16 @@ export function createStadiumAudio(ctx) {
     const au = ctx.audio; if (!au || !au.ac || !au.sfx || au.ac.state !== 'running') return null;
     if (A) return A;
     const ac = au.ac;
+    if (!made) {
+      if (!making) { making = true; import('../core/synth.js').then((m) => m.synthOffThread(ac, import.meta.url)).then((r) => { made = r; }).catch((e) => console.warn('[gameday] sound synthesis failed', e)); }
+      return null;
+    }
     const g = (v = 1) => { const n = ac.createGain(); n.gain.value = v; return n; };
     // ---- output chain: mix -> (dry + bowl reverb) -> distance gain -> occlusion low-pass -> sfx bus
     const out = g(0), lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000; lp.Q.value = 0.4;
     const lowShelf = ac.createBiquadFilter(); lowShelf.type = 'lowshelf'; lowShelf.frequency.value = 160; lowShelf.gain.value = 0;
     out.connect(lp); lp.connect(lowShelf); lowShelf.connect(au.sfx);
-    const mix = g(1), dry = g(1), wet = g(0.3), conv = ac.createConvolver(); conv.buffer = stadiumIR(ac);
+    const mix = g(1), dry = g(1), wet = g(0.3), conv = ac.createConvolver(); conv.buffer = made.ir;
     mix.connect(dry); dry.connect(out); mix.connect(wet); wet.connect(conv); conv.connect(out);
     const near = g(1); near.connect(out); // close sounds (your own section) skip most of the reverb
     const panner = (dest, p = 0) => { const n = ac.createStereoPanner(); n.pan.value = p; n.connect(dest); return n; };
@@ -292,7 +299,7 @@ export function createStadiumAudio(ctx) {
     const paD1 = ac.createDelay(1.5); paD1.delayTime.value = 0.23; const paFb = g(0.38), paLp = ac.createBiquadFilter(); paLp.type = 'lowpass'; paLp.frequency.value = 2200;
     paG.connect(paD1); paD1.connect(paLp); paLp.connect(paFb); paFb.connect(paD1); paLp.connect(paPan);
     const fieldPan = panner(mix, 0), fieldG = g(1); fieldG.connect(fieldPan);
-    const S_ = synthSamples(ac);
+    const S_ = made.S;
     // the game loop stops in a hidden tab, so silence the stadium straight from the visibility event
     document.addEventListener('visibilitychange', () => { if (document.hidden && A) A.out.gain.setTargetAtTime(0, ac.currentTime, 0.05); });
     A = { ac, au, out, lp, lowShelf, mix, dry, wet, near, bandG, bandPan, bandIn, vibG, paG, paPan, fieldG, fieldPan, panner, S: S_, beds: null, V: {}, g };
