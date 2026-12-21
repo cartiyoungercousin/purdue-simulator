@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, segDist2 } from './util.js';
 import { layerY } from './ground.js';
+import { snowCap } from './shaders.js';
 import { SPAWN } from './infill.js';
 
 const ORGS = [
@@ -71,7 +72,7 @@ export function buildDressing(ctx, parent, helpers) {
   const spots = (ctx.spawnSpots || []).filter((s) => s.kind === 'tent');
   const grp = new THREE.Group(); grp.name = 'spawn dressing';
   const tex = atlas();
-  const solid = [], printed = [];
+  const solid = [], printed = [], bulbs = [];
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), pv = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   const y0 = 0; // tents stand on the lawn
 
@@ -105,6 +106,11 @@ export function buildDressing(ctx, parent, helpers) {
     // place: local +z faces the walk (t.fx, t.fz)
     const yaw = Math.atan2(t.fx, t.fz);
     q.setFromAxisAngle(Y, yaw); pv.set(t.x, y0, t.z); m4.compose(pv, q, one);
+    // a string of warm bulbs under the valance, all four sides
+    for (let k = 0; k < 4; k++) for (let j = 0; j < 9; j++) {
+      const bulb = new THREE.OctahedronGeometry(0.028, 1).translate(-S / 2 + (j + 0.5) * S / 9, H - 0.29 - 0.025 * Math.sin(Math.PI * ((j % 3) + 0.5) / 3), S / 2 + 0.05);
+      bulb.applyMatrix4(new THREE.Matrix4().makeRotationY(k * Math.PI / 2)).applyMatrix4(m4); bulbs.push(bulb);
+    }
     for (const g of parts) { g.applyMatrix4(m4); solid.push(g); }
     for (const g of tp) { g.applyMatrix4(m4); printed.push(g); }
     for (const [lx, lz] of [[-1.5, -1.5], [1.5, -1.5], [1.5, 1.5], [-1.5, 1.5]]) {
@@ -116,8 +122,13 @@ export function buildDressing(ctx, parent, helpers) {
 
   if (solid.length) {
     const g = mergeGeometries(solid.map((x) => { x.deleteAttribute('uv'); return x; }));
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(g, snowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }), ctx.uniforms, 'world-tent-snow-v1', 2.1));
     m.castShadow = true; m.receiveShadow = true; grp.add(m);
+  }
+  if (bulbs.length) {
+    const m = new THREE.Mesh(mergeGeometries(bulbs), new THREE.MeshBasicMaterial({ color: '#ffcf85' }));
+    m.onBeforeRender = () => m.material.color.setRGB(1, 0.66, 0.3).multiplyScalar(0.5 + 2.2 * (ctx.uniforms.uNight?.value || 0));
+    grp.add(m);
   }
   if (printed.length) {
     const g = mergeGeometries(printed.map((x) => { if (x.attributes.color) x.deleteAttribute('color'); return x; }));

@@ -1,6 +1,6 @@
 // Player controller: walking, jetpack, glider, skateboard, bike, e-scooter, photo mode, collision, cameras, touch support.
 import * as THREE from 'three';
-import { Character } from './character.js';
+import { Character, outfitFor } from './character.js';
 import { STEP } from './collision.js';
 
 const RADIUS = 0.32, HEIGHT = 1.8, EYE = 1.62;
@@ -69,9 +69,7 @@ export class Player {
     ctx.player = this;
 
     this.character = new Character();
-    // snowing and still in the stock tee: put him in a black Purdue jacket, beanie and gloves (any chosen outfit is left alone)
-    const dress = () => { const c = ctx.settings.get('character') || {}; const cold = ctx.settings.get('weather') === 'snow' && (c.shirt || '#cfb991') === '#cfb991' && (c.hat || 'none') === 'none';
-      this.character.apply(cold ? { ...c, shirt: '#1c1c1c', hat: 'beanie', winter: true } : { ...c, winter: false }); };
+    const dress = () => this.character.apply(outfitFor(ctx.settings.get('character') || {}, ctx.settings.get('weather')));
     dress();
     ctx.scene.add(this.character.root);
     ctx.settings.onChange((k, v) => {

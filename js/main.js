@@ -117,6 +117,7 @@ async function loadData() {
 
 let sky, player, post, weather, collectibles, audio, liveWeather, worldRes, landmarksRes, surface, traffic = null, interiors = null;
 let ready = false, playing = false, cinematic = null, photo = false, captureNext = false;
+let arrive = null; // first Play: the camera glides down from the title shot to behind the player
 
 async function boot() {
   ctx.data = await loadData();
@@ -346,6 +347,10 @@ function applyWeatherSetting() {
 settings.onChange((k, v) => {
   if (k === 'fixedHour' && simHour !== null && Math.abs(v - simHour) > 0.05) simHour = v;
   if (k === 'weather') applyWeatherSetting();
+  if (k === 'weather' || k === 'season') { // no leftover snow under summer leaves; in cold months it still melts slowly
+    const se = settings.get('season'), m = new Date().getMonth();
+    if (settings.get('weather') !== 'snow' && (se === 'spring' || se === 'summer' || se === 'autumn' || (se === 'live' && m >= 3 && m <= 9))) ctx.uniforms.uSnow.value = 0;
+  }
   if (k === 'quality') {
     quality = ctx.quality = QUALITY[v];
     dyn.scale = 1; dyn.cool = 3;
@@ -363,6 +368,7 @@ ui.onPlay(() => {
   if (!ready) return;
   audio.unlock();
   ui.hideMenu();
+  if (!boot.welcomed && !matchMedia('(prefers-reduced-motion: reduce)').matches) arrive = { p: camera.position.clone(), q: camera.quaternion.clone(), fov: camera.fov, t: 0 };
   cinematic?.stop();
   softPaused = false; resumeEl?.classList.remove('on');
   playing = true;
@@ -371,6 +377,16 @@ ui.onPlay(() => {
   if (!matchMedia('(pointer: coarse)').matches) lockPointer();
   if (!boot.welcomed && !beginFirstNight()) { boot.welcomed = true; ui.toast('Welcome to Purdue! Twelve golden trains are hiding on campus.' + (matchMedia('(pointer: coarse)').matches ? '' : ' The cheat sheet is bottom right.'), 6); }
 });
+const _to = new THREE.Vector3(), _toQ = new THREE.Quaternion();
+function glideIn(dt) {
+  const a = arrive; a.t += dt / 2.6;
+  if (a.t >= 1 || a.p.distanceTo(camera.position) > 220) { arrive = null; camera.updateProjectionMatrix(); return; } // too far to fly: plain cut
+  const k = a.t * a.t * a.t * (a.t * (a.t * 6 - 15) + 10);
+  _to.copy(camera.position); _toQ.copy(camera.quaternion);
+  camera.position.lerpVectors(a.p, _to, k);
+  camera.quaternion.slerpQuaternions(a.q, _toQ, k);
+  const fov = camera.fov; camera.fov = a.fov + (fov - a.fov) * k; camera.updateProjectionMatrix(); camera.fov = fov;
+}
 // First visit: the arrival view gets a beat to itself (plate, hint strip, cheat sheet and notes hold back), then a
 // notebook slip suggests one thing at a time. Returning players get the plain welcome note instead.
 let firstNight = null;
@@ -378,7 +394,6 @@ function beginFirstNight() {
   const uiRoot = document.querySelector('.pu-root');
   if (!uiRoot) return false;
   const coarse = matchMedia('(pointer: coarse)').matches;
-  if (coarse) return false; // phones keep the plain welcome note
   const fn = createFirstNight(uiRoot, { touch: coarse, sfx: () => audio.bell?.(0.12) });
   if (!fn.active) return false;
   boot.welcomed = true; firstNight = fn;
@@ -641,6 +656,7 @@ function gameTick(dt) {
     player.update(dt, env);
     if (traffic && !player.driving && !player.flying) traffic.pushOut(player.pos, 0.32);
     player.updateCamera(camera, dt);
+    if (arrive) glideIn(dt);
     env.player.copy(player.pos);
     drainPlayerEvents();
   } else if (cinematic?.update(dt, camera)) {

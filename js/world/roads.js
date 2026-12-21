@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { cullStatic } from './instances.js';
 import { ChunkedBatches, Grid, hash2, segDist2, yieldFrame } from './util.js';
-import { patch, weatherGLSL, puddleGLSL, CONTACT_GLSL, CONTACT_PARS, contactUniforms } from './shaders.js';
+import { patch, weatherGLSL, puddleGLSL, shovelledGLSL, CONTACT_GLSL, CONTACT_PARS, contactUniforms } from './shaders.js';
 import { photoArrayUniforms, photoArrayPars } from './photo.js';
 import { layerY } from './ground.js';
 
@@ -59,7 +59,7 @@ function makeMaterials(ctx, tex) {
   });
   const path = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   patch(path, {
-    key: 'world-path-v4', world: true, layerBias: true, clouds: true, puddles: true,
+    key: 'world-path-v5', world: true, layerBias: true, clouds: true, puddles: true,
     uniforms: { tSide: { value: tex.sidewalk }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, ...photoArrayUniforms(['concrete'], 'C'), ...contactUniforms() },
     vertexPars: 'varying vec2 vPUv;',
     vBegin: 'vPUv = uv;',
@@ -75,7 +75,7 @@ function makeMaterials(ctx, tex) {
           diffuseColor.rgb *= 1.0 - 0.45 * gs_;
         } float pB_ = (sw_.a - 1.0) * 0.006;` },
       normal_fragment_maps: { after: 'normal = wBump(normal, pB_, -vViewPosition);' },
-      lights_physical_fragment: { before: CONTACT_GLSL + weatherGLSL(0.85, 0.3, 0.6) + puddleGLSL('tMacro', 0.7) },
+      lights_physical_fragment: { before: CONTACT_GLSL + weatherGLSL(0.0, 0.3, 0.6) + shovelledGLSL() + puddleGLSL('tMacro', 0.7) },
     },
   });
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });

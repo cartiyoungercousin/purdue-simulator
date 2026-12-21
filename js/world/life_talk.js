@@ -116,7 +116,7 @@ export function createTalk(data, places) {
   const greeting = (p, c, o) => {
     const h = c.hour, w = c.weather;
     if (o.club) return pick(['Hi! Want a flyer? We meet Thursdays in the Union.', 'Hey! Have you heard of our club? Free pizza at the first meeting!', 'Hi there! We’re recruiting — no experience needed.']);
-    const hi = h < 11 ? pick(['Morning!', 'Oh, hey — morning.', 'Hi! Early start?']) : h < 17 ? pick(['Hey!', 'Hi!', 'Oh — hey there.', 'What’s up?']) : pick(['Hey, evening!', 'Hi! Long day?', 'Hey, what’s up?']);
+    const hi = h < 4 || h >= 22 ? pick(['Hey. You’re up late too?', 'Oh — hi. Late one?', 'Hey! Can’t sleep either?']) : h < 11 ? pick(['Morning!', 'Oh, hey — morning.', 'Hi! Early start?']) : h < 17 ? pick(['Hey!', 'Hi!', 'Oh — hey there.', 'What’s up?']) : pick(['Hey, evening!', 'Hi! Long day?', 'Hey, what’s up?']);
     const extra = [];
     if (w === 'rain' || w === 'storm') extra.push('Can you believe this rain?', 'I’m soaked.');
     else if (w === 'snow') extra.push('The snow on the Mall looks unreal.', 'Watch out, the paths are slippery.');

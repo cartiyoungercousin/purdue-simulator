@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, rng, Grid } from './util.js';
-import { patch } from './shaders.js';
+import { patch, snowCap } from './shaders.js';
 import { InstanceSet, cullStatic } from './instances.js';
 
 const tmpC = new THREE.Color();
@@ -182,7 +182,7 @@ export function buildProps(ctx, parent, helpers) {
   const { inBuilding, nearestSeg, segGrid } = helpers;
 
   const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 });
-  const furn = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1 });
+  const furn = snowCap(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1 }), ctx.uniforms, 'world-furn-snow-v1');
   const poolMat = new THREE.MeshBasicMaterial({ map: null, color: 0xffd9a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 });
 
   const acorns = [], cobras = [];

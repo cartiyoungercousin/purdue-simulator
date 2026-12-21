@@ -2,6 +2,7 @@
 import { h } from './dom.js';
 import { HAT_ICONS } from './icons.js';
 import { createCharPreview } from './charPreview.js';
+import { outfitFor } from '../core/character.js';
 
 const INK = '#0d0c0b';
 
@@ -121,7 +122,7 @@ export function buildCharacterPanel(settings) {
   for (const [k, label] of [['body', 'Full body'], ['face', 'Face']]) viewBtns[k] = h('button', { type: 'button', class: 'pu-char-view' + (k === 'body' ? ' is-on' : ''), text: label, onclick: () => setView(k) });
   const startPreview = () => {
     if (pvStarted) return; pvStarted = true;
-    createCharPreview(canvas).then((p) => { if (!p) return; pv = p; pv.apply(get()); figure.classList.add('has-3d'); }).catch((e) => console.warn('character preview', e));
+    createCharPreview(canvas).then((p) => { if (!p) return; pv = p; pv.apply(outfitFor(get(), settings.get('weather'))); figure.classList.add('has-3d'); }).catch((e) => console.warn('character preview', e));
   };
   const figure = h('figure', { class: 'pu-char-fig' },
     h('div', { class: 'pu-char-stage' },
@@ -215,6 +216,9 @@ export function buildCharacterPanel(settings) {
   rows.push(h('label', { class: 'pu-toggle' }, specs, h('span', { class: 'pu-toggle-text' }, 'Glasses', h('small', { text: 'Black frames, slightly crooked' })), h('span', { class: 'pu-switch', 'aria-hidden': 'true' })));
   rows.push(h('label', { class: 'pu-toggle' }, pack, h('span', { class: 'pu-toggle-text' }, 'Backpack', h('small', { text: 'Black and gold, weighs a ton' })), h('span', { class: 'pu-switch', 'aria-hidden': 'true' })));
 
+  const coat = h('input', { type: 'checkbox', role: 'switch', class: 'pu-vh', onchange: (e) => update({ coat: e.target.checked }) });
+  rows.push(h('label', { class: 'pu-toggle' }, coat, h('span', { class: 'pu-toggle-text' }, 'Coat when it snows', h('small', { text: 'Puffer, gloves and a beanie over your outfit' })), h('span', { class: 'pu-switch', 'aria-hidden': 'true' })));
+
   const shuffle = () => {
     const pick = (a) => a[Math.floor(Math.random() * a.length)][0];
     update({ skin: pick(OPTIONS.skin), shirt: pick(OPTIONS.shirt), pants: pick(OPTIONS.pants), shoes: pick(OPTIONS.shoes), hair: pick(OPTIONS.hair), hat: pick(HATS), backpack: Math.random() > 0.35,
@@ -229,13 +233,15 @@ export function buildCharacterPanel(settings) {
   let lastKey = '';
   function sync() {
     const c = get();
-    const key = JSON.stringify(c);
-    if (key !== lastKey) { lastKey = key; preview.innerHTML = characterSVG(c); pv?.apply(c); }
+    const worn = outfitFor(c, settings.get('weather'));
+    const key = JSON.stringify(worn) + c.coat;
+    if (key !== lastKey) { lastKey = key; preview.innerHTML = characterSVG(worn); pv?.apply(worn); }
     startPreview();
     for (const f of syncs) f();
     for (const i of hatInputs) i.checked = i.value === c.hat;
     pack.checked = !!c.backpack;
     specs.checked = !!c.glasses;
+    coat.checked = c.coat !== false;
   }
   sync();
   return { el, sync };

@@ -61,7 +61,7 @@ float vegCardCell(float cell, float prof, float cardR, float treeR, vec4 S) {
   if (!vegDecid(cell, prof)) return cell;
   float keep = S.x;
   if (prof < 0.5) {
-    if (cell < 0.5) keep = max(keep, 0.14 * (1.0 - S.z));            // oaks hold dry leaves through winter
+    if (cell < 0.5) keep = max(keep, 0.055 * (1.0 - S.z));           // a few dry oak leaves hang on; more read as floating clumps
     if (cell > 2.5 && cell < 3.5 || cell > 9.5) keep = max(keep, S.z); // crabapple / redbud bloom before leaf-out
   }
   float on = prof > 2.5 ? smoothstep(0.3, 0.5, keep) * 1.1 - 0.05      // ginkgo drops nearly all at once

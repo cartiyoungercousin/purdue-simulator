@@ -366,11 +366,12 @@ const TORSO = resample(norm([
   { y: 1.200, rx: 0.185, rz: 0.130, rb: 0.124, p: 2.45 },
   { y: 1.285, rx: 0.205, rz: 0.140, rb: 0.130, p: 2.6 },
   { y: 1.355, rx: 0.212, rz: 0.139, rb: 0.128, p: 2.8 },
-  { y: 1.415, rx: 0.214, rz: 0.122, rb: 0.121, p: 3.0 },
-  { y: 1.445, rx: 0.192, rz: 0.108, rb: 0.114, p: 2.9 },
-  { y: 1.468, rx: 0.152, rz: 0.090, rb: 0.102, p: 2.6 },
-  { y: 1.490, rx: 0.108, rz: 0.080, rb: 0.090, p: 2.3 },
-  { y: 1.508, rx: 0.081, rz: 0.075, rb: 0.077, p: 2.0 },
+  { y: 1.415, rx: 0.222, rz: 0.122, rb: 0.121, p: 2.8 },
+  { y: 1.445, rx: 0.214, rz: 0.108, rb: 0.114, p: 2.6 },
+  { y: 1.468, rx: 0.188, rz: 0.093, rb: 0.105, p: 2.3 },
+  { y: 1.490, rx: 0.144, rz: 0.083, rb: 0.095, p: 2.15 },
+  { y: 1.508, rx: 0.105, rz: 0.078, rb: 0.083, p: 2.0 },
+  { y: 1.524, rx: 0.078, rz: 0.072, rb: 0.074, p: 2.0 },
 ], { p: 2 }), 3);
 const torsoW = chain([[B.hips, 0.95], [B.spine, 1.07], [B.chest, 1.25]]);
 // muscle relief pressed through the tee (metres along the surface normal); phi 0 = front, PI = back
@@ -401,7 +402,7 @@ function torsoSurf(T, y, phi, out, nOut) { // surfAt + muscle relief (the tee fo
   return out;
 }
 const PELVIS = resample(norm([
-  { y: 0.792, rx: 0.0, rz: 0.0, rb: 0.0 }, { y: 0.80, rx: 0.08, rz: 0.054, rb: 0.062 }, { y: 0.84, rx: 0.174, rz: 0.106, rb: 0.124 }, { y: 0.885, rx: 0.164, rz: 0.101, rb: 0.116, cz: -0.002 },
+  { y: 0.828, rx: 0.0, rz: 0.0, rb: 0.0 }, { y: 0.838, rx: 0.05, rz: 0.044, rb: 0.064 }, { y: 0.865, rx: 0.122, rz: 0.075, rb: 0.106 }, { y: 0.89, rx: 0.145, rz: 0.087, rb: 0.11, cz: -0.002 },
   { y: 0.95, rx: 0.148, rz: 0.097, rb: 0.1 }, { y: 1.02, rx: 0.142, rz: 0.093, rb: 0.091 },
 ], { cz: 0, rb: 0.1 }), 2);
 // jeans over big quads (vastus medialis teardrop above the knee) and calves that fill the back of the leg
@@ -409,8 +410,8 @@ function legTable(s) {
   return resample(norm([
     { y: 0.092, rx: 0.062, rz: 0.066, rb: 0.066 }, { y: 0.126, rx: 0.064, rz: 0.068, rb: 0.068 }, { y: 0.134, rx: 0.059, rz: 0.063, rb: 0.063 },
     { y: 0.25, rx: 0.056, rz: 0.058, rb: 0.063 }, { y: 0.37, rx: 0.068, rz: 0.064, rb: 0.086, cz: -0.004 }, { y: 0.50, rx: 0.062, rz: 0.066, rb: 0.064 },
-    { y: 0.62, rx: 0.079, rz: 0.083, rb: 0.076 }, { y: 0.74, rx: 0.091, rz: 0.095, rb: 0.089 }, { y: 0.83, rx: 0.095, rz: 0.097, rb: 0.094 }, { y: 0.89, rx: 0.083, rz: 0.089, rb: 0.09 },
-    { y: 0.93, rx: 0.055, rz: 0.06, rb: 0.06 }, { y: 0.95, rx: 0, rz: 0, rb: 0 },
+    { y: 0.62, rx: 0.079, rz: 0.083, rb: 0.076 }, { y: 0.74, rx: 0.091, rz: 0.095, rb: 0.089 }, { y: 0.83, rx: 0.09, rz: 0.095, rb: 0.094 }, { y: 0.89, rx: 0.054, rz: 0.076, rb: 0.084 },
+    { y: 0.93, rx: 0.04, rz: 0.055, rb: 0.058 }, { y: 0.95, rx: 0, rz: 0, rb: 0 },
   ], { cx: s * HX, cz: 0 }), 2);
 }
 
@@ -420,7 +421,7 @@ function legTable(s) {
 const ARM_T = [
   [0.872, 0.022, 0.029], [0.90, 0.025, 0.032], [0.95, 0.033, 0.038], [1.0, 0.044, 0.045], [1.05, 0.052, 0.05],
   [1.09, 0.054, 0.051], [1.13, 0.048, 0.048], [1.17, 0.051, 0.053], [1.22, 0.058, 0.06], [1.28, 0.063, 0.066],
-  [1.34, 0.065, 0.066], [1.40, 0.064, 0.062], [1.43, 0.06, 0.058], [1.455, 0.05, 0.048], [1.472, 0.03, 0.03], [1.48, 0.0, 0.0],
+  [1.34, 0.065, 0.066], [1.40, 0.062, 0.062], [1.43, 0.056, 0.056], [1.452, 0.045, 0.047], [1.466, 0.028, 0.031], [1.476, 0.0, 0.0],
 ];
 const pos0 = (v) => (v > 0 ? v : 0);
 function armBase(y) {
@@ -433,7 +434,7 @@ function armBump(y, c, u) {
   return top * (
     0.017 * gauss(y - 1.255, 0.065) * Math.pow(pos0(c), 1.3) * (1 - 0.3 * Math.abs(u))           // biceps
     + 0.014 * gauss(y - 1.31, 0.075) * Math.pow(pos0(-c * 0.75 + u * 0.45), 1.3)                // triceps (horseshoe)
-    + 0.018 * gauss(y - 1.39, 0.05) * (0.3 + 0.7 * pos0(u))                                        // deltoid cap (lateral head)
+    + 0.012 * gauss(y - 1.39, 0.05) * (0.3 + 0.7 * pos0(u))                                        // deltoid cap (lateral head)
     + 0.004 * gauss(y - 1.385, 0.03) * pos0(c * 0.8 + u * 0.3)                                     // front delt
     + 0.011 * gauss(y - 1.065, 0.05) * pos0(c * 0.6 + u * 0.6)                                     // brachioradialis
     + 0.008 * gauss(y - 1.045, 0.06) * pos0(-u * 0.8 + c * 0.3)                                    // forearm flexors
@@ -445,7 +446,8 @@ function armPt(s, y, phi, inf, out) {
   const ex = rx * sn, ez = rz * cs;
   let nx = rx > 1e-6 ? sn / rx : 0, nz = rz > 1e-6 ? cs / rz : 0; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
   const d = (rx > 1e-6 ? armBump(y, cs, sn) : 0) + inf * smooth(1.48, 1.455, y);
-  out[0] = s * (BIND[B.armL][0] + ex + nx * d); out[1] = y; out[2] = BIND[B.armL][2] + ez + nz * d;
+  const lean = 0.05 * Math.pow(smooth(1.36, 1.48, y), 1.5); // the top of the arm tucks in under the trapezius
+  out[0] = s * (BIND[B.armL][0] - lean + ex + nx * d); out[1] = y; out[2] = BIND[B.armL][2] + ez + nz * d;
   return out;
 }
 
@@ -461,6 +463,10 @@ function patchOn(T, nu, nv, map, lift, color, surf = surfAt) {
   }, { color: color ? (r, phi, p, c) => color(phi / TAU, r.v, c) : null, open: true, center: [0, 1.1, 0] });
 }
 
+// where the player's hair ends, as a polar angle on the head for each compass angle (0 = face)
+const hairTheta = (ph) => PI * (0.4625 - 0.135 * Math.cos(ph) + 0.0025 * Math.cos(2 * ph))
+  + 0.06 * PI * gauss(Math.abs(ph) - 1.32, 0.15) - 0.025 * PI * gauss(Math.abs(ph) - 0.75, 0.2);
+
 // ---------------------------------------------------------------- Character
 const POSES = ['normal', 'jetpack', 'glide', 'skate', 'ride'];
 const SIDES = [1, -1];
@@ -471,6 +477,13 @@ const _e = new THREE.Euler(), _A = new THREE.Vector3(), _T = new THREE.Vector3()
 const _k = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Vector3(), _X = new THREE.Vector3(1, 0, 0);
 const _m4 = new THREE.Matrix4(), _bx = new THREE.Vector3(), _by = new THREE.Vector3(), _bz = new THREE.Vector3();
 const _foot = { x: 0, y: 0, z: 0, p: 0, yaw: 0, zr: 0, st: 0 };
+
+// what the player actually has on: snow puts a coat (their shirt colour, black instead of the stock old gold) and,
+// if bare-headed, a beanie over the chosen outfit. "Coat when it snows" in Get dressed turns this off.
+export function outfitFor(c = {}, weather) {
+  if (weather !== 'snow' || c.coat === false) return { ...c, winter: false };
+  return { ...c, shirt: !c.shirt || c.shirt === '#cfb991' ? '#2a2a30' : c.shirt, hat: !c.hat || c.hat === 'none' ? 'beanie' : c.hat, winter: true };
+}
 
 export class Character {
   constructor() {
@@ -520,6 +533,7 @@ export class Character {
     this.skeleton = new THREE.Skeleton(this.bones);
 
     this._buildBody();
+    this._buildCoat();
     this._buildPack();
     this._buildHats();
     this._buildExtras();
@@ -551,8 +565,8 @@ export class Character {
 
     // ---------- head
     {
-      const rings = []; for (let i = 0; i <= 26; i++) rings.push({ t: i / 26 });
-      const g = loft(rings, 32, (r, ph, o) => headPt(r.t * PI, ph, 0, o), {
+      const rings = []; for (let i = 0; i <= 40; i++) rings.push({ t: i / 40 });
+      const g = loft(rings, 48, (r, ph, o) => headPt(r.t * PI, ph, 0, o), {
         color: (r, ph, p, c) => { // cheeks warmer, darker under the jaw, short stubble along jaw, chin and upper lip
           const a = Math.abs(ph > PI ? ph - TAU : ph), dy = Math.cos(r.t * PI);
           const blush = 0.07 * gauss(dy + 0.2, 0.18) * gauss(a - 0.75, 0.3);
@@ -563,7 +577,9 @@ export class Character {
           const socket = 0.11 * gauss(dy - 0.03, 0.075) * gauss(a - 0.4, 0.16);
           const fold = 0.09 * gauss(a - (0.3 + 0.32 * clamp((-dy - 0.36) / 0.2, 0, 1)), 0.035) * smooth(-0.32, -0.38, dy) * smooth(-0.6, -0.54, dy);
           const hollow = 0.05 * gauss(dy + 0.36, 0.1) * gauss(a - 1.05, 0.2);
-          const dk = 1 - socket - fold - hollow;
+          const sa = Math.abs(ph > PI ? ph - TAU : ph), hl = hairTheta(sa);        // tapered fade under the hairline
+          const fade = 0.55 * smooth(hl + 0.1 * PI, hl - 0.01 * PI, r.t * PI) * smooth(0.7, 1.3, sa);
+          const dk = (1 - socket - fold - hollow) * (1 - fade);
           c[0] = (1 - shade) * (1 - 0.22 * st) * dk; c[1] = (1 - blush - shade) * (1 - 0.22 * st) * dk; c[2] = (1 - blush * 1.1 - shade) * (1 - 0.16 * st) * dk;
         },
       });
@@ -571,7 +587,7 @@ export class Character {
       // nose: bridge -> tip -> alae
       const NOSE = [
         { th: 0.50, w: 0.0062, d: 0.002 }, { th: 0.54, w: 0.0068, d: 0.0068 }, { th: 0.585, w: 0.0078, d: 0.011 },
-        { th: 0.607, w: 0.0105, d: 0.0155 }, { th: 0.618, w: 0.0165, d: 0.0115 }, { th: 0.627, w: 0.0138, d: 0.0062 }, { th: 0.631, w: 0.0, d: 0.0 },
+        { th: 0.607, w: 0.01, d: 0.0138 }, { th: 0.618, w: 0.0155, d: 0.0104 }, { th: 0.627, w: 0.0138, d: 0.0062 }, { th: 0.631, w: 0.0, d: 0.0 },
       ];
       const nose = loft(resample(NOSE, 2), 10, (r, ph, o) => {
         headPt(r.th * PI, 0, 0, P);
@@ -580,10 +596,10 @@ export class Character {
       }, { color: (r, ph, p, c) => { const k = r.th > 0.62 && Math.cos(ph) < 0.2 ? 0.55 : 1; c[0] = k; c[1] = k * 0.95; c[2] = k * 0.95; } });
       add(SK, hp(nose), null, B.head);
       // lips + mouth line
-      headPt(0.655 * PI, 0, -0.012, P);
-      add(SK, hp(ellip(0, 0, 0, 0.0225, 0.0052, 0.0062, 12, 6).rotateX(-0.25).translate(P[0], P[1], P[2])), (x, y, z, o) => { const e = clamp(Math.abs(x) / 0.0225, 0, 1); o[0] = lerp(0.84, 0.95, e * e); o[1] = lerp(0.6, 0.9, e * e); o[2] = lerp(0.58, 0.9, e * e); }, B.head);
-      headPt(0.68 * PI, 0, -0.01, P);
-      add(SK, hp(ellip(0, 0, 0, 0.0205, 0.0064, 0.0074, 12, 6).rotateX(0.2).translate(P[0], P[1], P[2])), (x, y, z, o) => { const e = clamp(Math.abs(x) / 0.0205, 0, 1); o[0] = lerp(0.86, 0.95, e * e); o[1] = lerp(0.63, 0.9, e * e); o[2] = lerp(0.6, 0.9, e * e); }, B.head);
+      headPt(0.655 * PI, 0, -0.022, P);
+      add(SK, hp(ellip(0, 0, 0, 0.0195, 0.0038, 0.0046, 14, 6).rotateX(-0.25).translate(P[0], P[1], P[2])), (x, y, z, o) => { const e = clamp(Math.abs(x) / 0.0195, 0, 1); o[0] = lerp(0.87, 0.96, e * e); o[1] = lerp(0.68, 0.92, e * e); o[2] = lerp(0.66, 0.92, e * e); }, B.head);
+      headPt(0.68 * PI, 0, -0.021, P);
+      add(SK, hp(ellip(0, 0, 0, 0.0176, 0.0047, 0.0054, 14, 6).rotateX(0.2).translate(P[0], P[1], P[2])), (x, y, z, o) => { const e = clamp(Math.abs(x) / 0.0176, 0, 1); o[0] = lerp(0.89, 0.96, e * e); o[1] = lerp(0.71, 0.92, e * e); o[2] = lerp(0.68, 0.92, e * e); }, B.head);
       {
         const pts = []; for (let i = 0; i <= 6; i++) { const u = i / 6 * 2 - 1; headPt(0.6665 * PI - 0.004 * u * u, u * 0.19, 0.04, P); pts.push([P[0], P[1], P[2]]); }
         add(SK, hp(sweep(pts, { a: 0.0012, b: 0.0012, seg: 4, samples: 8, up: [0, 0, 1] })), [0.6, 0.42, 0.4], B.head);
@@ -607,43 +623,32 @@ export class Character {
         cap(EYE_R * 1.008, 0.21, [0.02, 0.015, 0.012]);
         add(FIX, hp(new THREE.SphereGeometry(EYE_R * 1.012, 6, 2, 0, TAU, 0, 0.09).rotateX(PI / 2).rotateY(-0.25).rotateX(-0.3).translate(ex, ey, ez)), [1.6, 1.6, 1.6], B.head);
         // upper lid (blink bone), lower lid
-        add(SK, hp(new THREE.SphereGeometry(EYE_R * 1.12, 10, 3, 0, PI, 0, 0.39 * PI).translate(ex, ey, ez)), (x, y, z, o) => { o[0] = 0.95; o[1] = 0.9; o[2] = 0.88; }, B.eyes);
+        add(SK, hp(new THREE.SphereGeometry(EYE_R * 1.12, 10, 3, 0, PI, 0, 0.345 * PI).translate(ex, ey, ez)), (x, y, z, o) => { o[0] = 0.95; o[1] = 0.9; o[2] = 0.88; }, B.eyes);
         add(SK, hp(new THREE.SphereGeometry(EYE_R * 1.08, 10, 1, 0, PI, 0.64 * PI, 0.14 * PI).translate(ex, ey, ez)), null, B.head);
-        const lash = []; for (let i = 0; i <= 6; i++) { const ph = (0.08 + 0.84 * i / 6) * PI, th = 0.39 * PI + 0.02 * Math.sin(ph); const r = EYE_R * 1.14; lash.push([ex - r * Math.cos(ph) * Math.sin(th), ey + r * Math.cos(th), ez + r * Math.sin(ph) * Math.sin(th)]); }
+        const lash = []; for (let i = 0; i <= 6; i++) { const ph = (0.08 + 0.84 * i / 6) * PI, th = 0.345 * PI + 0.02 * Math.sin(ph); const r = EYE_R * 1.14; lash.push([ex - r * Math.cos(ph) * Math.sin(th), ey + r * Math.cos(th), ez + r * Math.sin(ph) * Math.sin(th)]); }
         add(FIX, hp(sweep(lash, { a: (t) => 0.0007 + 0.0009 * Math.sin(PI * t), b: 0.0009, seg: 4, samples: 8, up: [0, 1, 0] })), [0.05, 0.035, 0.03], B.eyes);
         const brow = []; for (let i = 0; i <= 4; i++) { const u = i / 5; headPt(0.442 * PI - 0.018 * Math.sin(PI * u * 0.9) + 0.008 * u, s * (0.14 + 0.44 * u), 0.012, P); brow.push([P[0], P[1], P[2]]); }
-        add(HAIR, hp(sweep(brow, { a: (t) => 0.0048 * (1 - 0.55 * t) + 0.0012, b: 0.0019, seg: 4, samples: 6, normalFn: (C2, t, o) => o.set(C2.x - HC[0], C2.y - HC[1], C2.z - HC[2]) })), null, B.head);
+        add(HAIR, hp(sweep(brow, { a: (t) => 0.0032 * Math.sin(PI * (0.14 + 0.78 * t)) + 0.0008, b: 0.0015, seg: 4, samples: 6, normalFn: (C2, t, o) => o.set(C2.x - HC[0], C2.y - HC[1], C2.z - HC[2]) })), null, B.head);
       }
-      // hair: scalp shell + shaped locks (a textured crop with a soft fringe)
-      const hairTheta = (ph) => PI * (0.4625 - 0.135 * Math.cos(ph) + 0.0025 * Math.cos(2 * ph))
-        + 0.06 * PI * gauss(Math.abs(ph) - 1.32, 0.15) - 0.025 * PI * gauss(Math.abs(ph) - 0.75, 0.2);
-      const hr = []; for (let i = 0; i <= 8; i++) hr.push({ t: i / 8 });
-      add(HAIR, hp(loft(hr, 20, (r, phi, o) => {
+      // hair: a solid textured crop, fuller on top with a lifted fringe, tight at the sides
+      const hr = []; for (let i = 0; i <= 22; i++) hr.push({ t: i / 22 });
+      const comb = (ph, t) => Math.sin(ph * 14 + t * 8 + Math.sin(ph * 5) * 2.2);
+      add(HAIR, hp(loft(hr, 64, (r, phi, o) => {
         const ph = phi > PI ? phi - TAU : phi, t = r.t;
-        headPt(t * hairTheta(ph), ph, 0.064 * (1 - smooth(0.32, 0.92, t)) + 0.008 + 0.005 * Math.sin(10 * ph + 4 * t) * t * (1 - t), o); // short sides, volume on top
-      }, { color: (r) => { const k = 0.7 + 0.2 * (1 - r.t); return null; } })), (x, y, z, o) => { o[0] = o[1] = o[2] = 0.78; }, B.hair);
-      const lock = (pts, w, lift, shade) => {
-        const path = pts.map(([th, ph, inf]) => headPt(th, ph, inf + lift, [0, 0, 0]));
-        add(HAIR, hp(sweep(path, { a: (t) => w * (1 - 0.6 * t) + 0.003, b: (t) => 0.0085 * (1 - 0.5 * t) + 0.002, p: 2.4, seg: 4, samples: 6,
-          normalFn: (C2, t, o) => o.set(C2.x - HC[0], C2.y - HC[1], C2.z - HC[2]) })), [shade, shade, shade], B.hair);
-      };
-      let seed = 3; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      for (let i = 0; i < 8; i++) { // top/front locks, swept toward the character's left with a soft lifted fringe
-        const pe = -0.95 + i * 0.27, te = hairTheta(pe) * 0.98;
-        const tl = te * (0.9 + 0.12 * rnd()); lock([[0.04 * PI, pe * 0.4 - 0.2, 0.065], [tl * 0.45, pe * 0.7 + 0.05, 0.09], [tl * 0.8, pe * 0.85 + 0.14, 0.085], [tl, pe + 0.2, 0.045]], 0.036, 0, 0.9 + rnd() * 0.12);
-      }
-      for (const pe of [1.25, 1.75, -1.25, -1.75]) { const te = hairTheta(pe) * 0.95; lock([[0.2 * PI, pe * 0.8, 0.066], [te * 0.6, pe * 0.95, 0.034], [te, pe + Math.sign(pe) * 0.12, 0.011]], 0.03, 0, 0.88 + rnd() * 0.1); }
-      for (const pe of [2.25, 2.75, -2.25, -2.75, PI]) { const te = hairTheta(pe) * 0.95; lock([[0.08 * PI, PI + (pe - Math.sign(pe) * PI) * 0.3, 0.07], [te * 0.55, pe, 0.042], [te, pe, 0.011]], 0.034, 0, 0.86 + rnd() * 0.1); }
+        const top = 0.095 * (1 - smooth(0.24, 0.74, t)) * (0.8 + 0.2 * Math.cos(ph)), fringe = 0.07 * gauss(ph - 0.25, 0.65) * gauss(t - 0.76, 0.2);
+        const tex = (0.018 * comb(ph, t) + 0.008 * comb(ph * 2.3 + 1, t * 1.7)) * smooth(0.05, 0.3, t) * (1 - 0.75 * smooth(0.78, 1, t));
+        headPt(t * hairTheta(ph) * (1 + 0.005 * Math.sin(ph * 11) * t * t), ph, 0.037 + top + fringe + tex * 0.9, o);
+      }, { color: (r, phi, p, c) => { const ph = phi > PI ? phi - TAU : phi, t = r.t; c[0] = c[1] = c[2] = (0.92 + 0.34 * comb(ph, t) + 0.16 * comb(ph * 2.3 + 1, t * 1.7)) * (1 - 0.2 * smooth(0.82, 1, t)); } })), null, B.hair);
     }
 
     // ---------- neck (thick, with sternocleidomastoid ridges running down to the collarbone)
     add(SK, loft(resample(norm([
-      { y: 1.40, rx: 0.071, rz: 0.067 }, { y: 1.50, rx: 0.069, rz: 0.065 }, { y: 1.55, rx: 0.063, rz: 0.06, cz: 0.004 }, { y: 1.61, rx: 0.057, rz: 0.054, cz: 0.006 },
+      { y: 1.40, rx: 0.078, rz: 0.072 }, { y: 1.50, rx: 0.076, rz: 0.071 }, { y: 1.55, rx: 0.065, rz: 0.062, cz: 0.004 }, { y: 1.61, rx: 0.058, rz: 0.055, cz: 0.006 },
     ], { cz: 0 }), 3), 16, (r, phi, o) => bumpRing(r, phi, o, (y, ph) => {
       let a = ph % TAU; if (a < 0) a += TAU; if (a > PI) a = TAU - a;
       const ka = lerp(0.35, 1.25, smooth(1.47, 1.6, y));                 // SCM: from the sternum (front) up behind the ear
       return 0.0045 * gauss(a - ka, 0.22) * smooth(1.46, 1.5, y) * smooth(1.62, 1.57, y) - 0.003 * gauss(a, 0.2) * gauss(y - 1.5, 0.02);
-    })), null, chain([[B.chest, 1.44], [B.neck, 1.49], [B.head, 1.57]]));
+    }), { color: (r, ph, p, c) => { const k = 1 - 0.19 * smooth(1.5, 1.6, r.y); c[0] = k; c[1] = k * 0.975; c[2] = k * 0.965; } }), null, chain([[B.chest, 1.44], [B.neck, 1.49], [B.head, 1.57]]));
 
     // ---------- fitted athletic tee: hugs the chest, lats and arms; crew-neck rib; PURDUE across the chest
     add(TOP, loft(TORSO, 36, torsoPt, { color: (r, ph, p, c) => {
@@ -653,8 +658,8 @@ export class Character {
       c[0] = c[1] = c[2] = r.y < 0.951 ? 0.84 : k;
     } }), null, torsoW);
     {
-      const col = []; for (let i = 0; i <= 24; i++) { const a = PI + i / 24 * TAU; /* seam at the back */ col.push([0.083 * Math.sin(a), 1.503 - 0.014 * Math.pow(Math.max(0, Math.cos(a)), 2), 0.077 * Math.cos(a) + 0.002]); }
-      add(TOP, sweep(col, { closed: true, a: 0.0055, b: 0.0045, seg: 5, samples: 28, normalFn: (Cp, t, o) => o.set(Cp.x, 0, Cp.z) }), [0.88, 0.88, 0.88], chain([[B.chest, 1.48], [B.neck, 1.53]]));
+      const col = []; for (let i = 0; i <= 24; i++) { const a = PI + i / 24 * TAU; /* seam at the back */ col.push([0.078 * Math.sin(a), 1.523 - 0.016 * Math.pow(Math.max(0, Math.cos(a)), 2), 0.073 * Math.cos(a) + 0.002]); }
+      add(TOP, sweep(col, { closed: true, a: 0.0068, b: 0.005, seg: 5, samples: 28, normalFn: (Cp, t, o) => o.set(Cp.x, 0, Cp.z) }), [0.88, 0.88, 0.88], chain([[B.chest, 1.48], [B.neck, 1.53]]));
     }
     add(PRINT, patchOn(TORSO, 16, 4, (u, v, o) => { o[0] = 1.305 + 0.082 * v; o[1] = (u - 0.5) * 1.06; }, () => 0.0032, null, torsoSurf), null, torsoW);
 
@@ -662,7 +667,7 @@ export class Character {
     for (let si = 0; si < 2; si++) {
       const s = SIDES[si], sx = s * BIND[B.armL][0], sz = BIND[B.armL][2];
       const ARM = side(s, 'armL', 'armR'), FORE = side(s, 'foreL', 'foreR'), HAND = side(s, 'handL', 'handR'), FING = side(s, 'fingL', 'fingR');
-      const armW = chain([[FORE, 1.1], [ARM, 1.19]]);
+      const armW = chain([[FORE, 1.1], [ARM, 1.19], [ARM, 1.38], [side(s, 'clavL', 'clavR'), 1.476]]);
       const ar = []; for (let i = 0; i <= 44; i++) ar.push({ y: lerp(0.872, 1.405, i / 44) });
       add(ARMS, loft(ar, 20, (r, phi, o) => armPt(s, r.y, phi, 0, o), { color: (r, phi, p, c) => {
         const cs = Math.cos(phi), sn = Math.sin(phi);
@@ -672,13 +677,13 @@ export class Character {
       } }), null, armW);
       // sleeve: hugs the arm, rib hem at mid-biceps
       const sl = []; for (let i = 0; i <= 18; i++) sl.push({ y: lerp(1.285, 1.48, i / 18) });
-      add(TOP, loft(sl, 20, (r, phi, o) => armPt(s, r.y, phi, r.y < 1.3 ? 0.0042 : 0.0058 + 0.002 * smooth(1.33, 1.42, r.y), o), {
+      add(TOP, loft(sl, 24, (r, phi, o) => armPt(s, r.y, phi, r.y < 1.3 ? 0.0042 : 0.0058 + 0.002 * smooth(1.33, 1.42, r.y), o), {
         color: (r, phi, p, c) => { const hem = r.y < 1.302 ? 0.86 : 1; const tension = 1 + 0.04 * gauss(r.y - 1.41, 0.04) * Math.max(0, Math.sin(phi)); c[0] = c[1] = c[2] = hem * tension; },
       }), null, armW);
       // veins: cephalic up the forearm and over the biceps, basilic branch on the inner forearm
       const vein = (pts, bone) => {
-        const P3 = pts.map(([y, ph]) => armPt(s, y, ph, 0.0009, [0, 0, 0]));
-        add(ARMS, sweep(P3, { a: 0.0017, b: 0.0011, seg: 4, samples: 14, normalFn: (Cp, t, o) => o.set(Cp.x - sx, 0, Cp.z - sz) }), [0.9, 0.87, 0.93], bone);
+        const P3 = pts.map(([y, ph]) => armPt(s, y, ph, 0.0002, [0, 0, 0]));
+        add(ARMS, sweep(P3, { a: 0.0017, b: 0.0011, seg: 4, samples: 14, normalFn: (Cp, t, o) => o.set(Cp.x - sx, 0, Cp.z - sz) }), [0.97, 0.95, 0.98], bone);
       };
       vein([[0.905, 0.25], [0.96, 0.32], [1.01, 0.22], [1.06, 0.3], [1.11, 0.12]], armW);
       vein([[0.94, -0.5], [0.99, -0.42], [1.035, -0.25], [1.08, -0.05], [1.12, 0.05]], armW);
@@ -726,7 +731,7 @@ export class Character {
         const pts = []; for (let i = 0; i <= 8; i++) { const y = lerp(0.14, ph * s > 0 ? 0.86 : 0.8, i / 8); surfAt(LT, y, ph, P); pts.push([P[0] + Math.sign(P[0] - s * HX) * 0.0012, y, P[2]]); }
         add(PANTS, sweep(pts, { a: 0.0018, b: 0.0012, seg: 3, samples: 10, normalFn: (Cp, t, o) => o.set(Cp.x - s * HX, 0, 0) }), [0.62, 0.62, 0.62], legW);
       }
-      const pk = []; for (let i = 0; i <= 6; i++) { const u = i / 6; const y = 0.875 - 0.075 * Math.sin(PI * u) - 0.008; surfAt(PELVIS, y, s * (2.55 + 0.42 * (u - 0.5) * 2) * 1, P); pk.push([P[0], y, P[2] - 0.0012]); }
+      const pk = []; for (let i = 0; i <= 6; i++) { const u = i / 6; const y = 0.892 - 0.062 * Math.sin(PI * u); surfAt(PELVIS, y, s * (2.55 + 0.42 * (u - 0.5) * 2) * 1, P); pk.push([P[0], y, P[2] - 0.0012]); }
       add(PANTS, sweep(pk, { a: 0.0016, b: 0.0012, seg: 3, samples: 10, normalFn: (Cp, t, o) => o.set(Cp.x, 0, Cp.z) }), [0.6, 0.6, 0.6], pelvisW);
     }
 
@@ -772,40 +777,92 @@ export class Character {
     this.body = m;
   }
 
-  _buildPack() {
-    const C = BIND[B.chest][1];
-    const dark = [0.15, 0.16, 0.18], mid = [0.22, 0.23, 0.26], gold = [0.81, 0.69, 0.47], strapC = [0.09, 0.09, 0.1];
-    const pcs = [], DZ = -0.022;             // pushed back to clear the broad, deep back
-    const P = (g, c) => pcs.push(prep(g, c));
-    const body = resample(norm([
-      { y: 0.997, rx: 0, rz: 0 }, { y: 1.0, rx: 0.115, rz: 0.05 }, { y: 1.018, rx: 0.145, rz: 0.069 }, { y: 1.05, rx: 0.15, rz: 0.075 },
-      { y: 1.29, rx: 0.149, rz: 0.075 }, { y: 1.36, rx: 0.142, rz: 0.072 }, { y: 1.41, rx: 0.116, rz: 0.062 }, { y: 1.437, rx: 0.07, rz: 0.042 }, { y: 1.446, rx: 0, rz: 0 },
-    ], { cz: -0.19 + DZ, p: 3.2 }), 1);
-    P(loft(body, 16, ringY), dark);
-    P(loft([{ y: 1.288, rx: 0.1515, rz: 0.0765, cz: -0.19 + DZ, p: 3.2 }, { y: 1.31, rx: 0.1515, rz: 0.0765, cz: -0.19 + DZ, p: 3.2 }], 18, ringY), gold);
-    const pocket = resample(norm([
-      { y: 1.035, rx: 0, rz: 0 }, { y: 1.04, rx: 0.1, rz: 0.022 }, { y: 1.06, rx: 0.116, rz: 0.03 }, { y: 1.19, rx: 0.114, rz: 0.03 }, { y: 1.215, rx: 0.096, rz: 0.024 }, { y: 1.222, rx: 0, rz: 0 },
-    ], { cz: -0.284 + DZ, p: 3 }), 1);
-    P(loft(pocket, 12, ringY), mid);
-    P(rbox(0.05, 0.03, 0.006).translate(0, 1.13, -0.316 + DZ), gold);
-    P(rbox(0.012, 0.03, 0.008).translate(0.085, 1.172, -0.316 + DZ), gold);
-    P(sweep([[-0.045, 1.425, -0.2 + DZ], [-0.035, 1.468, -0.2 + DZ], [0.035, 1.468, -0.2 + DZ], [0.045, 1.425, -0.2 + DZ]], { a: 0.009, b: 0.006, seg: 5, samples: 8, up: [0, 0, 1] }), strapC);
-    const tp = [0, 0, 0], tn = [0, 0, 0];
+  // puffer coat, worn over the tee when it snows: quilted baffles, stand collar, zip, welt pockets, small chest print
+  _buildCoat() {
+    const parts = [], P = [0, 0, 0], N = [0, 0, 0];
+    const add = (slot, g, col, wf) => parts.push(prep(g, col, wf, undefined, slot));
+    const baffle = (y) => Math.pow(Math.abs(Math.sin(PI * (y - 0.955) / 0.092)), 0.45);
+    const fill = (y) => (y < 0.955 ? 0.017 : y > 1.47 ? 0.013 : 0.015 + 0.012 * baffle(y));
+    const shade = (y) => (y < 0.955 ? 0.72 : y > 1.47 ? 0.95 : 0.74 + 0.26 * baffle(y));
+    const onBody = (y, ph, off, out) => {
+      surfAt(TORSO, y, ph, out, N);
+      const d = off + 0.8 * Math.max(0, torsoBump(y, ph));
+      out[0] += N[0] * d; out[2] += N[2] * d; return out;
+    };
+    const rr = []; for (let i = 0; i <= 56; i++) rr.push({ y: lerp(0.9, 1.522, i / 56) });
+    add(ARMS, loft(rr, 44, (r, ph, o) => onBody(r.y, ph, fill(r.y), o), { color: (r, ph, p, c) => { c[0] = c[1] = c[2] = shade(r.y); } }), null, torsoW);
+    // stand collar, lined dark inside the rim
+    const col = resample(norm([{ y: 1.498, rx: 0.102, rz: 0.09 }, { y: 1.53, rx: 0.09, rz: 0.085 }, { y: 1.562, rx: 0.082, rz: 0.079 }, { y: 1.566, rx: 0.072, rz: 0.069 }, { y: 1.545, rx: 0.069, rz: 0.066 }], { cz: 0.002 }), 1);
+    add(ARMS, loft(col, 32, ringY, { color: (r, ph, p, c) => { c[0] = c[1] = c[2] = r.rx < 0.075 ? 0.55 : 0.92; } }), null, chain([[B.chest, 1.49], [B.neck, 1.56]]));
+    const line = (pts, a, b, color, wf) => add(FIX, sweep(pts, { a, b, seg: 4, samples: 20, normalFn: (C2, t, o) => o.set(C2.x, 0, C2.z) }), color, wf);
+    const zip = []; for (let i = 0; i <= 12; i++) { const y = lerp(0.91, 1.5, i / 12); onBody(y, 0, fill(y) + 0.0025, P); zip.push([0, y, P[2]]); }
+    zip.push([0, 1.532, 0.0895], [0, 1.56, 0.0828]);
+    line(zip, 0.0045, 0.0022, [0.05, 0.05, 0.055], torsoW);
+    add(FIX, rbox(0.009, 0.026, 0.004).translate(0, 1.478, zip[11][2] + 0.004), [0.62, 0.48, 0.22], B.chest);
+    for (const s of SIDES) {
+      const welt = []; for (let i = 0; i <= 5; i++) { const t = i / 5, y = lerp(1.01, 1.13, t); onBody(y, s * lerp(0.95, 0.62, t), fill(y) + 0.003, P); welt.push([P[0], y, P[2]]); }
+      line(welt, 0.004, 0.0022, [0.04, 0.04, 0.045], torsoW);
+    }
+    // old-gold hem piping and sleeve bands, so he still reads against a night sky
+    const band = (y0, y1) => loft([{ y: y0 }, { y: y1 }], 44, (r, ph, o) => onBody(r.y, ph, fill(r.y) + 0.0022, o));
+    add(FIX, band(0.946, 0.962), [0.6, 0.45, 0.2], torsoW);
+    add(PRINT, patchOn(TORSO, 12, 4, (u, v, o) => { o[0] = 1.33 + 0.042 * v; o[1] = 0.11 + 0.39 * u; }, () => 0.033, null, torsoSurf), null, torsoW);
+    // sleeves to the wrist with ribbed cuffs
     for (let si = 0; si < 2; si++) {
       const s = SIDES[si];
-      const on = (y, ph, off) => { torsoSurf(TORSO, y, s * ph, tp, tn); return [tp[0] + tn[0] * off, y, tp[2] + tn[2] * off]; };
-      const pts = [
-        [s * 0.1, 1.405, -0.123 + DZ], [s * 0.122, 1.47, -0.088], [s * 0.13, 1.488, 0.0], on(1.455, 0.5, 0.012), on(1.40, 0.6, 0.012),
-        on(1.30, 0.66, 0.011), on(1.19, 0.72, 0.011), on(1.09, 0.86, 0.011), on(1.045, 1.45, 0.011), [s * 0.14, 1.035, -0.13 + DZ * 0.5],
-      ];
-      P(sweep(pts, { a: 0.021, b: 0.0048, p: 3, seg: 4, samples: 18, phi0: PI / 4, normalFn: (Cp, t, o) => o.set(Cp.x, Cp.y - 1.24, Cp.z) }), strapC);
-      const bk = on(1.215, 0.71, 0.017);
-      P(rbox(0.05, 0.022, 0.008).rotateY(s * 0.55).translate(bk[0], bk[1], bk[2]), [0.55, 0.56, 0.58]);
+      const w = chain([[side(s, 'foreL', 'foreR'), 1.1], [side(s, 'armL', 'armR'), 1.19], [side(s, 'armL', 'armR'), 1.38], [side(s, 'clavL', 'clavR'), 1.476]]);
+      const q = (y) => Math.pow(Math.abs(Math.sin(PI * (y - 0.945) / 0.106)), 0.45);
+      const sl = []; for (let i = 0; i <= 52; i++) sl.push({ y: lerp(0.915, 1.474, i / 52) });
+      const puff = (y) => (y < 0.945 ? 0.006 : 0.01 + 0.0065 * q(y));
+      add(ARMS, loft(sl, 24, (r, phi, o) => armPt(s, r.y, phi, puff(r.y), o), { color: (r, ph, p, c) => { c[0] = c[1] = c[2] = r.y < 0.945 ? 0.68 : 0.76 + 0.24 * q(r.y); } }), null, w);
+      for (const y0 of [1.286, 1.316]) add(FIX, loft([{ y: y0 }, { y: y0 + 0.015 }], 24, (r, phi, o) => armPt(s, r.y, phi, puff(r.y) + 0.0022, o)), [0.6, 0.45, 0.2], w);
     }
-    const g = mergeGeometries(pcs, false).translate(0, -C, 0);
-    this.pack = new THREE.Mesh(g, this.mats.pack);
+    const g = mergeGeometries(parts, false);
+    const m = new THREE.SkinnedMesh(g, this.mats.body);
+    m.name = 'character_coat'; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.visible = false;
+    this.root.add(m); m.bind(this.skeleton, new THREE.Matrix4());
+    this.coat = m;
+  }
+
+  // backpack moulded to the back; a second copy sits further out over the coat
+  _buildPack() {
+    this.packGeo = [this._packGeometry(0.004, 0.008), this._packGeometry(0.03, 0.036)];
+    this.pack = new THREE.Mesh(this.packGeo[0], this.mats.pack);
     this.pack.name = 'backpack'; this.pack.castShadow = this.pack.receiveShadow = true;
     this.bones[B.chest].add(this.pack);
+  }
+
+  _packGeometry(off, strapOff) {
+    const C = BIND[B.chest][1];
+    const dark = [0.022, 0.023, 0.028], mid = [0.036, 0.038, 0.046], gold = [0.6, 0.45, 0.2], strapC = [0.014, 0.014, 0.017];
+    const pcs = [], P = (g, c) => pcs.push(prep(g, c)), tp = [0, 0, 0], tn = [0, 0, 0];
+    const back = (y) => surfAt(TORSO, y, PI, tp)[2] - off;
+    // cross sections that hug the spine: the front face of every ring rests on the back
+    const hug = (keys, extra = 0) => resample(norm(keys.map((k) => ({ ...k, cz: back(k.y) - k.rz - extra })), { p: 3.2 }), 2);
+    const BODY = [{ y: 1.03, rx: 0, rz: 0.001 }, { y: 1.036, rx: 0.105, rz: 0.04 }, { y: 1.07, rx: 0.138, rz: 0.062 }, { y: 1.14, rx: 0.144, rz: 0.068 },
+      { y: 1.27, rx: 0.14, rz: 0.064 }, { y: 1.35, rx: 0.13, rz: 0.057 }, { y: 1.405, rx: 0.108, rz: 0.044 }, { y: 1.436, rx: 0.07, rz: 0.028 }, { y: 1.446, rx: 0, rz: 0.001 }];
+    P(loft(hug(BODY), 24, ringY), dark);
+    P(loft(hug([{ y: 1.052, rx: 0, rz: 0.001 }, { y: 1.058, rx: 0.09, rz: 0.018 }, { y: 1.085, rx: 0.112, rz: 0.026 }, { y: 1.205, rx: 0.108, rz: 0.026 }, { y: 1.235, rx: 0.088, rz: 0.018 }, { y: 1.242, rx: 0, rz: 0.001 }], 0.116), 18, ringY), mid);
+    const rear = (y, more) => back(y) - 0.132 - more;
+    const arc = (pts, a, c) => P(sweep(pts, { a, b: a * 0.7, seg: 4, samples: 14, up: [0, 0, -1] }), c);
+    arc([[-0.098, 1.2, rear(1.2, 0.05)], [-0.06, 1.225, rear(1.225, 0.046)], [0, 1.233, rear(1.233, 0.044)], [0.06, 1.225, rear(1.225, 0.046)], [0.098, 1.2, rear(1.2, 0.05)]], 0.0042, gold);
+    arc([[-0.104, 1.315, rear(1.315, -0.016)], [-0.06, 1.35, rear(1.35, -0.012)], [0, 1.362, rear(1.362, -0.016)], [0.06, 1.35, rear(1.35, -0.012)], [0.104, 1.315, rear(1.315, -0.016)]], 0.0038, strapC);
+    P(rbox(0.046, 0.03, 0.006).translate(0, 1.135, rear(1.135, 0.052)), gold);
+    P(new THREE.CylinderGeometry(0.03, 0.028, 0.17, 12).translate(0.158, 1.13, back(1.13) - 0.066), mid);
+    P(new THREE.CylinderGeometry(0.022, 0.022, 0.07, 10).translate(0.158, 1.245, back(1.245) - 0.066), gold);
+    P(sweep([[-0.042, 1.43, back(1.43) - 0.022], [-0.032, 1.47, back(1.45) - 0.024], [0.032, 1.47, back(1.45) - 0.024], [0.042, 1.43, back(1.43) - 0.022]], { a: 0.009, b: 0.006, seg: 5, samples: 8, up: [0, 0, 1] }), strapC);
+    for (let si = 0; si < 2; si++) {
+      const s = SIDES[si];
+      const on = (y, ph, extra = 0) => { torsoSurf(TORSO, y, s * ph, tp, tn); const d = strapOff + extra; return [tp[0] + tn[0] * d, y, tp[2] + tn[2] * d]; };
+      const pts = [
+        [s * 0.105, 1.39, back(1.39) - 0.012], on(1.462, PI - 0.62), [s * 0.128, 1.49 + strapOff, -0.006], on(1.462, 0.6), on(1.40, 0.6),
+        on(1.30, 0.66), on(1.19, 0.72), on(1.095, 0.9), on(1.055, 1.5), on(1.05, 2.25), [s * 0.12, 1.055, back(1.055) - 0.02],
+      ];
+      P(sweep(pts, { a: 0.022, b: 0.0055, p: 3, seg: 4, samples: 34, phi0: PI / 4, normalFn: (Cp, t, o) => o.set(Cp.x, (Cp.y - 1.3) * 1.6, Cp.z) }), strapC);
+      const bk = on(1.22, 0.7, 0.007);
+      P(rbox(0.052, 0.022, 0.008).rotateY(s * 0.55).translate(bk[0], bk[1], bk[2]), [0.12, 0.125, 0.14]);
+    }
+    return mergeGeometries(pcs, false).translate(0, -C, 0);
   }
 
   _buildHats() {
@@ -978,7 +1035,7 @@ export class Character {
     set(SK, c.skin); set(TOP, c.shirt); set(PANTS, c.pants); set(SHOE, c.shoes); set(HAIR, c.hair);
     // winter kit: the coat's sleeves run to the wrist and the hands go into gloves; otherwise both are bare skin
     const P = this.U.uSlotPar.value, wk = !!c.winter;
-    if (wk) { U[ARMS].copy(U[TOP]).multiplyScalar(0.94); U[HANDS].set('#17171a'); P[ARMS].set(0.92, 0.75, 0); P[HANDS].set(0.82, 0.6, 0); }
+    if (wk) { U[ARMS].copy(U[TOP]); U[HANDS].set('#17171a'); P[ARMS].set(0.56, 0.22, 0); P[HANDS].set(0.82, 0.6, 0); }
     else { U[ARMS].copy(U[SK]); U[HANDS].copy(U[SK]); P[ARMS].copy(P[SK]); P[HANDS].copy(P[SK]); }
     U[PRINT].copy(U[TOP]);
     // print colour: near-black on light tops, gold on dark ones
@@ -986,12 +1043,13 @@ export class Character {
     this.U.uPrintCol.value.set(lum > 0.32 ? '#141414' : '#cfb991');
     for (const [k, h] of Object.entries(this.hats)) h.visible = c.hat === k;
     this.hatHair = this.hats[c.hat] ? 0.86 : 1;
-    if (this.pack) this.pack.visible = !!c.backpack;
+    if (this.coat) this.coat.visible = wk;
+    if (this.pack) { this.pack.visible = !!c.backpack; this.pack.geometry = this.packGeo[wk ? 1 : 0]; }
     // hairstyle (curly volume and the bun sit under a hat's crown, so they hide while one is worn), glasses, build
     const style = c.hairStyle || 'crop', hatOn = !!this.hats[c.hat];
     if (this.mats.hairX) { this.mats.hairX.color.set(typeof c.hair === 'string' ? c.hair : '#2b1d14'); }
     if (this.hairX) for (const [k, m] of Object.entries(this.hairX)) m.visible = k === style && !(hatOn && (k === 'curly' || k === 'bun'));
-    this.hairStyleK = style === 'buzz' ? 0.9 : 1;
+    this.hairStyleK = style === 'buzz' ? 0.968 : 1; // any lower and the shell sinks into the scalp
     if (this.glasses) { this.glasses.visible = this.glassesLens.visible = !!c.glasses; }
     // physique: uniform chest scale (bigger torso / shoulders, no shear on the swinging arms), neck counter-scaled
     // so the head keeps its size; thicker upper arms and thighs in their cross-section only; overall height on the root
@@ -1415,7 +1473,7 @@ export class Character {
     if (S.blink >= 0) { S.blink += dt / 0.16; if (S.blink >= 1) S.blink = -1; else lid = Math.sin(PI * S.blink); }
     this.bones[B.eyes].rotation.x = 0.62 * lid;
     const hs = this.hatHair * (this.hairStyleK || 1);
-    this.bones[B.hair].scale.set(hs > 0.99 ? 1 : 0.965, hs * (1 + S.hair), hs > 0.99 ? 1 : 0.965);
+    this.bones[B.hair].scale.set(hs > 0.99 ? 1 : 0.985, hs * (1 + S.hair), hs > 0.99 ? 1 : 0.985);
   }
 }
 const LEG_BONES = [B.thighL, B.shinL, B.footL, B.thighR, B.shinR, B.footR];

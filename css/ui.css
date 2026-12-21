@@ -621,7 +621,7 @@ button.pu-pen:focus-visible > .pu-patch, button.pu-pen.is-active > .pu-patch { b
 .pu-root.is-menu .pu-fn, .pu-root.is-map .pu-fn, .pu-root.is-ovl .pu-fn, .pu-root.is-hud-hidden .pu-fn { opacity: 0; }
 .pu-root.is-menu .pu-fn-skip, .pu-root.is-ovl .pu-fn-skip { pointer-events: none; }
 /* arrival: the first seconds belong to the view. Plate, hint strip, cheat sheet and notes wait their turn. */
-.pu-root.is-arriving :is(.pu-label, .pu-hints, .pu-keys, .pu-toasts) { opacity: 0 !important; }
+.pu-root.is-arriving :is(.pu-label, .pu-hints, .pu-keys, .pu-toasts, .pu-prompt) { opacity: 0 !important; }
 .pu-root.is-arriving-2 .pu-keys { opacity: 0 !important; }
 @media (max-width: 700px) { .pu-fn { top: calc(var(--hm) + 5.6em); width: 16.5em; font-size: 0.92em; } }
 @media (max-height: 480px) { .pu-fn { top: calc(var(--hm) + 4.6em); width: 15em; font-size: 0.85em; } .pu-fn-sub { display: none; } }

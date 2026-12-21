@@ -458,7 +458,10 @@ export function buildNature(ctx, parent, helpers) {
     update(dt, env, force = false) {
       const p = env.player;
       const px = p ? p.x : 0, pz = p ? p.z : 0;
-      if (grass) grass.uCenter.value.set(px, pz);
+      if (grass) {
+        grass.uCenter.value.set(px, pz);
+        grass.mesh.visible = ctx.uniforms.uSnow.value < 0.55; // under snow cover the tufts are buried (and drew as dark flecks)
+      }
       timer += dt;
       if (leaves && (force || (px - lx) ** 2 + (pz - lz) ** 2 > 100 || timer > 3)) {
         lx = px; lz = pz; timer = 0;

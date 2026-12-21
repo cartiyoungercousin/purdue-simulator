@@ -198,3 +198,65 @@ export const CONTACT_GLSL = `
     diffuseColor.rgb *= 1.0 - 0.55 * cao_;
   }
 `;
+
+// near-camera snow surface: drifts, footprints (TR = how trodden), sparkle and the soft sky glow at night.
+// Needs a tMacro sampler, uSnow and `world`; insert before lights_physical_fragment.
+export const snowDetailGLSL = (K, TR) => /* glsl */`
+  if (uSnow > 0.02) {
+    float sd_ = length(vViewPosition);
+    float sk_ = (${K}) * (1.0 - smoothstep(50.0, 95.0, sd_));
+    if (sk_ > 0.003) {
+      vec2 sq_ = vWPos.xz;
+      float tr_ = ${TR};
+      float sh_ = texture2D(tMacro, sq_ / 11.0).r * 0.65 + texture2D(tMacro, sq_ / 2.7).g * 0.35;
+      vec2 fc_ = sq_ / vec2(0.46, 0.8); vec2 fi_ = floor(fc_);
+      float fh_ = wHash12(fi_);
+      vec2 ff_ = fract(fc_) - 0.5 + (vec2(wHash12(fi_ + 7.1), wHash12(fi_ + 3.7)) - 0.5) * 0.45;
+      float fp_ = (1.0 - smoothstep(0.45, 1.0, length(ff_ * vec2(3.4, 2.1)))) * step(1.0 - 0.6 * tr_, fh_) * (1.0 - smoothstep(22.0, 40.0, sd_));
+      float pk_ = tr_ * smoothstep(0.35, 0.6, texture2D(tMacro, sq_ / 5.0).b);
+      vec3 sc_ = mix(vec3(0.70, 0.78, 0.96), vec3(1.0, 1.0, 1.0), smoothstep(0.28, 0.7, sh_));
+      sc_ *= 1.0 - 0.12 * pk_;
+      sc_ = mix(sc_, vec3(0.55, 0.62, 0.8), fp_ * 0.55);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * sc_ * 1.07, sk_);
+      normal = wBump(normal, (sh_ * mix(0.3, 0.08, tr_) - fp_ * 0.035) * sk_, -vViewPosition);
+      float sg_ = wHash12(floor(sq_ * 70.0));
+      vec3 sv_ = normalize(vViewPosition);
+      float sp_ = step(0.992, sg_) * smoothstep(0.75, 1.0, sin(sg_ * 400.0 + dot(sv_.xy, vec2(31.0, 23.0)) + dot(sq_, vec2(1.7, 1.3))));
+      totalEmissiveRadiance += vec3(0.75, 0.85, 1.0) * sp_ * sk_ * (1.0 - fp_) * (1.0 - smoothstep(6.0, 26.0, sd_)) * 0.5;
+      totalEmissiveRadiance += vec3(0.030, 0.040, 0.066) * sk_;
+    }
+  }
+`;
+
+// cleared walks: packed snow in patches over damp concrete, trodden all over, so paving still reads as paving
+export function shovelledGLSL() {
+  return /* glsl */`
+  float cov_ = smoothstep(0.34, 0.66, texture2D(tMacro, vWPos.xz / 8.0).r * 0.55 + texture2D(tMacro, vWPos.xz / 2.1).g * 0.45);
+  {
+    float up_ = smoothstep(0.55, 0.95, inverseTransformDirection(normal, viewMatrix).y);
+    float k_ = clamp(uSnow * up_, 0.0, 1.0);
+    diffuseColor.rgb *= 1.0 - 0.2 * k_ * (1.0 - cov_);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.95), k_ * mix(0.2, 0.88, cov_));
+    roughnessFactor = mix(roughnessFactor, mix(0.32, 0.8, cov_), k_);
+  }
+  ` + snowDetailGLSL('clamp(uSnow * mix(0.35, 0.95, cov_), 0.0, 1.0)', '1.0');
+}
+
+// snow lying on the tops of things that otherwise use a plain material (benches, bins, tent canopies).
+// `minY` keeps it off anything sheltered below that height.
+export function snowCap(mat, uniforms, key, minY = -100) {
+  return patch(mat, {
+    key, world: true, uniforms: { uSnow: uniforms.uSnow },
+    fragmentPars: 'uniform float uSnow;',
+    frag: { lights_physical_fragment: { before: `
+      if (uSnow > 0.02) {
+        float up_ = smoothstep(0.6, 0.9, inverseTransformDirection(normal, viewMatrix).y) * step(${minY.toFixed(2)}, vWPos.y);
+        float n_ = wHash12(floor(vWPos.xz * 14.0));
+        float k_ = clamp(uSnow * up_ * (0.85 + 0.25 * n_), 0.0, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.97), k_);
+        roughnessFactor = mix(roughnessFactor, 0.78, k_);
+        totalEmissiveRadiance += vec3(0.022, 0.03, 0.05) * k_;
+      }
+    ` } },
+  });
+}
