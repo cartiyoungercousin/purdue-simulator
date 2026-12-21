@@ -82,6 +82,13 @@ export class WeatherFX {
     t.intensity = kind === 'rain' || kind === 'snow' || kind === 'storm' ? 1 : 0;
   }
 
+  /** Skip the ramp: the world opens with this weather already here (snow on the ground, puddles filled). */
+  settle() {
+    Object.assign(this.state, this.target);
+    const u = this.ctx.uniforms, k = this.target.kind;
+    u.uSnow.value = k === 'snow' ? 1 : 0; u.uWet.value = k === 'rain' || k === 'storm' ? 1 : 0;
+  }
+
   update(dt, env) {
     const s = this.state, t = this.target, k = Math.min(1, dt * 0.4);
     s.cover += (t.cover - s.cover) * k;

@@ -18,10 +18,10 @@ export const DEFAULTS = {
   invertY: false,
   fov: 70,                    // 50 .. 100
   camera: 'third',            // 'first' | 'third'
-  timeMode: 'fixed',          // 'fixed' (default: clear sunny early afternoon) | 'golden' (today's golden hour) | 'live' (West Lafayette clock)
-  fixedHour: 13,             // 0..24 when timeMode = 'fixed'
+  timeMode: 'fixed',          // 'fixed' (default: a snowy 12:30 AM) | 'golden' (today's golden hour) | 'live' (West Lafayette clock)
+  fixedHour: 0.5,             // 0..24 when timeMode = 'fixed'
   timeSpeed: 1,               // time-lapse multiplier (1, 60, 600)
-  weather: 'clear',           // 'live' | 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog'
+  weather: 'snow',            // 'live' | 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog'
   season: 'live',             // 'live' (real date) | 'spring' | 'summer' | 'autumn' | 'winter'
   showMinimap: true,
   showLabels: true,
@@ -55,16 +55,11 @@ class Settings {
     try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { saved = {}; }
     this.values = { ...structuredClone(DEFAULTS), ...saved, character: { ...DEFAULTS.character, ...(saved.character || {}) } };
     if (!QUALITY[this.values.quality]) this.values.quality = DEFAULTS.quality;
-    // one-time move to the golden-hour default for players who never changed time or weather
-    if (!this.values.goldenDefault) {
-      if (saved.timeMode === undefined || (saved.timeMode === 'live' && (saved.weather ?? 'live') === 'live')) { this.values.timeMode = 'golden'; this.values.weather = 'clear'; }
-      this.values.goldenDefault = true;
-      try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch { /* private mode */ }
-    }
-    // one-time move to the clear & sunny early-afternoon default for everyone
-    if (!this.values.sunnyDefault) {
-      this.values.timeMode = 'fixed'; this.values.fixedHour = 13; this.values.weather = 'clear';
-      this.values.sunnyDefault = true;
+    // first visit, or still on the old "sunny 1 PM" default: snow at 12:30 AM. Anyone who picked their own sky keeps it.
+    if (!this.values.snowDefault) {
+      const untouched = !saved.sunnyDefault || (saved.timeMode === 'fixed' && saved.fixedHour === 13 && saved.weather === 'clear');
+      if (untouched) for (const k of ['timeMode', 'fixedHour', 'weather']) this.values[k] = DEFAULTS[k];
+      this.values.snowDefault = true;
       try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch { /* private mode */ }
     }
   }

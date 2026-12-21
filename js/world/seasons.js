@@ -30,7 +30,9 @@ export function initSeasons(ctx) {
   if (!U.uSeason) U.uSeason = { value: 0.5 };
   const target = () => {
     const v = ctx.settings?.get?.('season') || 'live';
-    return FIXED[v] ?? seasonFromDate(new Date());
+    if (FIXED[v] !== undefined) return FIXED[v];
+    const d = seasonFromDate(new Date());
+    return ctx.settings?.get?.('weather') === 'snow' && d > 0.12 && d < 0.88 ? FIXED.winter : d; // no snow on green trees in July
   };
   let s = target(), goal = s;
   U.uSeason.value = s;
@@ -43,7 +45,7 @@ export function initSeasons(ctx) {
     U.uSeason.value = s;
   };
   apply();
-  try { ctx.settings?.onChange?.((k) => { if (k === 'season') goal = target(); }); } catch { /* optional */ }
+  try { ctx.settings?.onChange?.((k) => { if (k === 'season' || k === 'weather') goal = target(); }); } catch { /* optional */ }
   let t = 0, snowK = -1;
   return {
     get value() { return s; },

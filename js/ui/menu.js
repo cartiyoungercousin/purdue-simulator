@@ -86,13 +86,14 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
   const foot = h('footer', { class: 'pu-foot' }, h('div', { class: 'pu-foot-line' }, footTxt, landingKeyStrip()), rail);
 
   // ---------------------------------------------------------------- right side: sticky note, punch card, ticket
+  const tkPlace = h('div', { class: 'pu-tk-place', text: 'Out there tonight' });
   const tkTime = h('b'), tkZone = h('small'), tkWx = h('b'), tkWxIco = h('span', { class: 'pu-tk-ico' });
   const tkStatus = h('span', { class: 'pu-online' }, h('i'), h('span'));
   const now = wlNow();
   const ticket = h('div', { class: 'pu-ticket', 'aria-label': 'West Lafayette right now' },
     h('div', { class: 'pu-tk-stub', 'aria-hidden': 'true' }, [['Sec', '18'], ['Row', '6'], ['Seat', '9']].map(([a, b]) => h('span', null, h('small', { text: a }), h('b', { text: b })))),
     h('div', { class: 'pu-tk-main' },
-      h('div', { class: 'pu-tk-top' }, tkWxIco, h('div', null, h('div', { class: 'pu-tk-place', text: 'Right now on campus' }), tkWx)),
+      h('div', { class: 'pu-tk-top' }, tkWxIco, h('div', null, tkPlace, tkWx)),
       h('div', { class: 'pu-tk-row' }, h('span', null, tkTime, ' ', tkZone), h('span', { text: `${+now.mo}/${+now.d}/${now.y}` }), tkStatus)));
   const noteT = h('b'), noteB = h('span');
   const sticky = h('button', { class: 'pu-sticky', type: 'button', 'aria-label': 'Next note', onclick: () => { nextNote(); sfx('map'); } },
@@ -301,6 +302,9 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
     setText(tkWx, wx ? [wx, i.tempText].filter(Boolean).join(', ') : 'Looking out the window');
     const kind = wx ? weatherKind(wx) : 'live';
     if (tkWxIco._k !== kind) { tkWxIco._k = kind; tkWxIco.innerHTML = weatherIcon(kind); }
+    // the ticket describes the campus you're about to walk into; it only says "live" when clock and weather both are
+    setText(tkPlace, i.live ? 'Right now on campus' : i.night ? 'Out there tonight' : 'Out there today');
+    tkStatus.style.visibility = i.live ? '' : 'hidden';
     tkStatus.classList.toggle('is-off', !state.online);
     setText(tkStatus.lastChild, state.online ? 'live' : 'offline');
   }

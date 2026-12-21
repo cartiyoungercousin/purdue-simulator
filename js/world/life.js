@@ -414,8 +414,11 @@ function pedCalendar() {
 }
 const pedGauss = (d, s) => Math.exp(-(d / s) * (d / s));
 const pedLerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+// fresh snow late at night: half the dorms come out for it (1 from 9 PM to 1:30 AM, gone by 3)
+const snowNight = (h, weather) => (weather !== 'snow' ? 0 : h >= 21 || h < 1.5 ? 1 : h < 3 ? (3 - h) / 1.5 : 0);
 export function crowdDensity(hour, weekend, weather, night = 0) {
-  const h = ((hour % 24) + 24) % 24;
+  const h = ((hour % 24) + 24) % 24, sn = snowNight(h, weather);
+  if (sn > 0) return Math.max(0.42 * sn, 0.025);
   let d;
   if (h < 1) d = pedLerp(0.16, 0.07, h);
   else if (h < 5) d = 0.04;
@@ -1639,7 +1642,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       const mn = (hour % 1) * 60, surge = !cal.weekend && hour >= 8 && hour < 18 ? Math.max(pedGauss(mn - 20, 7), pedGauss(mn - 50, 7), pedGauss(mn + 10, 7)) : 0;
       frac[WALK] = dens;
       frac[BENCH] = day && !wet ? Math.min(0.8, 0.25 + dens * 0.5) : 0;
-      frac[STAND] = hour >= 8 && hour < 22 && w !== 'storm' ? Math.min(0.95, 0.15 + 0.4 * dens + 0.45 * surge) : 0;
+      frac[STAND] = hour >= 8 && hour < 22 && w !== 'storm' ? Math.min(0.95, 0.15 + 0.4 * dens + 0.45 * surge) : 0.5 * snowNight(hour, w);
       frac[DOOR] = hour >= 8 && hour < 21 && w !== 'storm' ? Math.min(0.95, 0.08 + 0.85 * surge + 0.1 * dens) : 0;
       frac[LAWN] = frac[FRIS] = cal.warm && hour >= 9 && hour < 19 && (w === 'clear' || w === 'cloudy') ? 0.85 : 0;
       frac[WAIT] = day && w !== 'storm' ? Math.min(0.95, 0.12 + 0.8 * surge + 0.25 * dens) : 0;

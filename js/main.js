@@ -135,8 +135,10 @@ async function boot() {
     ctx.reservedLights = { inHemi, inDir, jet, spot };
   }
   weather = new WeatherFX(ctx);
+  if (settings.get('weather') !== 'live') { weather.setTarget(settings.get('weather')); weather.settle(); }
   liveWeather = new LiveWeather();
   liveWeather.onUpdate = () => applyWeatherSetting();
+  applyWeatherSetting();
 
   stage(0.15, 0.55);
   try {
@@ -325,13 +327,19 @@ function updateEnv(dt = 0) {
   simHour = null;
   env.hour = modeHour();
 }
+// picking snow on a warm day: show a temperature it could snow at
+function shownTempC() {
+  const t = liveWeather.tempC;
+  return t != null && settings.get('weather') === 'snow' ? Math.min(t, -1) : t;
+}
 function applyWeatherSetting() {
   if (!weather) return;
   const w = settings.get('weather');
   if (w === 'live') weather.setTarget(liveWeather.kind, liveWeather.ok ? liveWeather.cloud : null);
   else weather.setTarget(w);
-  const tempText = liveWeather.tempC != null ? `${Math.round(liveWeather.tempC * 9 / 5 + 32)}°F / ${Math.round(liveWeather.tempC)}°C` : '—';
-  ui.setInfo({ timeText: formatClock(localHour()), weatherText: w === 'live' ? liveWeather.text : w[0].toUpperCase() + w.slice(1), tempText, online: navigator.onLine });
+  const tC = shownTempC(), tempText = tC != null ? `${Math.round(tC * 9 / 5 + 32)}°F / ${Math.round(tC)}°C` : '—';
+  const hour = simHour ?? modeHour();
+  ui.setInfo({ timeText: formatClock(hour), night: hour < 5 || hour >= 18, live: w === 'live' && settings.get('timeMode') === 'live', weatherText: w === 'live' ? liveWeather.text : w[0].toUpperCase() + w.slice(1), tempText, online: navigator.onLine });
 }
 
 settings.onChange((k, v) => {
@@ -698,7 +706,7 @@ function gameTick(dt) {
     lastChimeHour = h;
   }
 
-  ui.updateHUD({ x: player.pos.x, z: player.pos.z, heading: player.yaw, hour: env.hour, weather: env.weather, tempC: liveWeather.tempC, fps, firstPerson: player.mode === 'first' && !photo,
+  ui.updateHUD({ x: player.pos.x, z: player.pos.z, heading: player.yaw, hour: env.hour, weather: env.weather, tempC: shownTempC(), fps, firstPerson: player.mode === 'first' && !photo,
     altitude: player.pos.y + (player.grounded ? 0 : 0), speed: Math.hypot(player.speed, player.vel.y) });
   cullInstances(camera);
   P1('misc');
