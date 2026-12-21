@@ -69,10 +69,13 @@ export class Player {
     ctx.player = this;
 
     this.character = new Character();
-    this.character.apply(ctx.settings.get('character'));
+    // snowing and still in the stock tee: put him in a black Purdue jacket, beanie and gloves (any chosen outfit is left alone)
+    const dress = () => { const c = ctx.settings.get('character') || {}; const cold = ctx.settings.get('weather') === 'snow' && (c.shirt || '#cfb991') === '#cfb991' && (c.hat || 'none') === 'none';
+      this.character.apply(cold ? { ...c, shirt: '#1c1c1c', hat: 'beanie', winter: true } : { ...c, winter: false }); };
+    dress();
     ctx.scene.add(this.character.root);
     ctx.settings.onChange((k, v) => {
-      if (k === 'character') this.character.apply(v);
+      if (k === 'character' || k === 'weather') dress();
       if (k === 'camera') this.mode = v;
     });
     this.touch = { move: new THREE.Vector2(), active: false };

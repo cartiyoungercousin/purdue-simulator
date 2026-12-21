@@ -602,3 +602,26 @@ button.pu-pen:focus-visible > .pu-patch, button.pu-pen.is-active > .pu-patch { b
 @media (prefers-reduced-motion: reduce) {
   .pu-root *, .pu-root *::before, .pu-root *::after, .pu-dlg, .pu-bubble { animation-duration: 0.001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }
 }
+
+/* ---- "First night" slip: a notebook strip under the clock, one line at a time ---- */
+.pu-fn { position: absolute; left: var(--hm); top: calc(var(--hm) + 6.6em); z-index: 2; width: 19.5em; max-width: 78vw; padding: 0.7em 0.9em 0.8em 1em; pointer-events: none; background: var(--tx-paper), #fffdf6; border-radius: 2px 3px 8px 2px / 2px 3px 4px 2px; box-shadow: 0 7px 11px rgba(20, 12, 4, 0.42); transform: translateX(-112%) rotate(-5deg); opacity: 0; transition: transform 0.55s cubic-bezier(0.2, 1.2, 0.4, 1), opacity 0.3s; }
+.pu-fn.is-on { transform: rotate(-1.1deg); opacity: 1; }
+.pu-fn-head { display: flex; align-items: baseline; gap: 0.6em; margin-bottom: 0.4em; padding-bottom: 0.3em; border-bottom: 1.5px solid rgba(194, 53, 31, 0.55); }
+.pu-fn-title { font: 700 1.24em/1 var(--hand); color: var(--redpen); }
+.pu-fn-count { flex: 1; font: 400 0.92em/1 var(--hand); color: #7b684b; }
+.pu-root .pu-fn-skip { pointer-events: auto; padding: 0.25em 0.5em; border: 0; background: none; font: 400 0.95em/1 var(--hand); color: #7b684b; text-decoration: underline; cursor: pointer; }
+.pu-fn-line { display: flex; align-items: flex-start; gap: 0.6em; }
+.pu-fn-tick { position: relative; flex: none; width: 1.15em; height: 1.15em; margin-top: 0.12em; border: 1.6px solid var(--pen); border-radius: 3px 2px 4px 2px; }
+.pu-fn-tick::after { content: ''; position: absolute; left: 0.2em; top: -0.42em; width: 0.55em; height: 1.15em; border: solid var(--redpen); border-width: 0 0.2em 0.2em 0; transform: rotate(40deg) scale(0); transform-origin: 60% 80%; transition: transform 0.32s cubic-bezier(0.2, 1.7, 0.4, 1); }
+.pu-fn.is-ticked .pu-fn-tick::after { transform: rotate(40deg) scale(1); }
+.pu-fn-words { display: flex; flex-direction: column; gap: 0.2em; min-width: 0; }
+.pu-fn-text { font: 700 1.14em/1.25 var(--hand); color: var(--pen); transition: opacity 0.3s; }
+.pu-fn.is-ticked .pu-fn-text { text-decoration: line-through; text-decoration-color: var(--redpen); opacity: 0.7; }
+.pu-fn-sub { font: 400 0.98em/1.25 var(--hand); color: #5d4c33; }
+.pu-root.is-menu .pu-fn, .pu-root.is-map .pu-fn, .pu-root.is-ovl .pu-fn, .pu-root.is-hud-hidden .pu-fn { opacity: 0; }
+.pu-root.is-menu .pu-fn-skip, .pu-root.is-ovl .pu-fn-skip { pointer-events: none; }
+/* arrival: the first seconds belong to the view. Plate, hint strip, cheat sheet and notes wait their turn. */
+.pu-root.is-arriving :is(.pu-label, .pu-hints, .pu-keys, .pu-toasts) { opacity: 0 !important; }
+.pu-root.is-arriving-2 .pu-keys { opacity: 0 !important; }
+@media (max-width: 700px) { .pu-fn { top: calc(var(--hm) + 5.6em); width: 16.5em; font-size: 0.92em; } }
+@media (max-height: 480px) { .pu-fn { top: calc(var(--hm) + 4.6em); width: 15em; font-size: 0.85em; } .pu-fn-sub { display: none; } }

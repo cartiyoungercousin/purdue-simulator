@@ -103,12 +103,41 @@ const WATER_N = /* glsl */`
   }
 `;
 
+// Near-camera snow character: soft drift relief, blue hollows, trodden footprints, sparkle, faint night glow.
+// K = snow amount expression, TR = trodden factor (1 on walks, ~0 on lawns). Gated by uSnow and distance.
+const snowDetailGLSL = (K, TR) => /* glsl */`
+  if (uSnow > 0.02) {
+    float sd_ = length(vViewPosition);
+    float sk_ = (${K}) * (1.0 - smoothstep(50.0, 95.0, sd_));
+    if (sk_ > 0.003) {
+      vec2 sq_ = vWPos.xz;
+      float tr_ = ${TR};
+      float sh_ = texture2D(tMacro, sq_ / 11.0).r * 0.65 + texture2D(tMacro, sq_ / 2.7).g * 0.35;
+      vec2 fc_ = sq_ / vec2(0.46, 0.8); vec2 fi_ = floor(fc_);
+      float fh_ = wHash12(fi_);
+      vec2 ff_ = fract(fc_) - 0.5 + (vec2(wHash12(fi_ + 7.1), wHash12(fi_ + 3.7)) - 0.5) * 0.45;
+      float fp_ = (1.0 - smoothstep(0.45, 1.0, length(ff_ * vec2(3.4, 2.1)))) * step(1.0 - 0.6 * tr_, fh_) * (1.0 - smoothstep(22.0, 40.0, sd_));
+      float pk_ = tr_ * smoothstep(0.35, 0.6, texture2D(tMacro, sq_ / 5.0).b);
+      vec3 sc_ = mix(vec3(0.70, 0.78, 0.96), vec3(1.0, 1.0, 1.0), smoothstep(0.28, 0.7, sh_));
+      sc_ *= 1.0 - 0.12 * pk_;
+      sc_ = mix(sc_, vec3(0.55, 0.62, 0.8), fp_ * 0.55);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * sc_ * 1.07, sk_);
+      normal = wBump(normal, (sh_ * mix(0.3, 0.08, tr_) - fp_ * 0.035) * sk_, -vViewPosition);
+      float sg_ = wHash12(floor(sq_ * 70.0));
+      vec3 sv_ = normalize(vViewPosition);
+      float sp_ = step(0.992, sg_) * smoothstep(0.75, 1.0, sin(sg_ * 400.0 + dot(sv_.xy, vec2(31.0, 23.0)) + dot(sq_, vec2(1.7, 1.3))));
+      totalEmissiveRadiance += vec3(0.75, 0.85, 1.0) * sp_ * sk_ * (1.0 - fp_) * (1.0 - smoothstep(6.0, 26.0, sd_)) * 0.5;
+      totalEmissiveRadiance += vec3(0.030, 0.040, 0.066) * sk_;
+    }
+  }
+`;
+
 export function makeGroundMaterials(ctx, tex) {
   const L = lawnShading(ctx);
   const U = ctx.uniforms;
   const terrain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   patch(terrain, {
-    key: 'world-terrain-v7', world: true, layerBias: true, clouds: true, season: true,
+    key: 'world-terrain-v8', world: true, layerBias: true, clouds: true, season: true,
     uniforms: { tDirt: { value: tex.dirt }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, tGMask: WU.tGMask, uGMaskXf: WU.uGMaskXf, uGMaskOn: WU.uGMaskOn, ...contactUniforms(), ...L.uniforms },
     vertexPars: 'attribute float aT; varying float vT;',
     vBegin: 'vT = aT;',
@@ -122,6 +151,7 @@ export function makeGroundMaterials(ctx, tex) {
           float sn_ = clamp(uSnow * 1.6 - mac2.b * 0.6 + pEdge * uSnow * 0.5, 0.0, 1.0); // plowed drifts along path edges
           diffuseColor.rgb *= 1.0 - uWet * 0.28 * (1.0 - sn_);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96), sn_);
+        ` + snowDetailGLSL('sn_', '((vT > 0.5 && vT < 3.5) ? 1.0 : 0.12)') + `
         }`,
       },
     },
@@ -142,7 +172,7 @@ export function makeGroundMaterials(ctx, tex) {
 
   const plaza = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   patch(plaza, {
-    key: 'world-plaza-v4', world: true, layerBias: true, clouds: true, puddles: true,
+    key: 'world-plaza-v5', world: true, layerBias: true, clouds: true, puddles: true,
     uniforms: { tPavers: { value: tex.pavers }, tMacro: { value: tex.macro }, uSnow: U.uSnow, uWet: U.uWet, ...photoArrayUniforms(['pavers'], 'CN'), ...contactUniforms() },
     fragmentPars: 'uniform sampler2D tPavers; uniform sampler2D tMacro; uniform float uSnow; uniform float uWet;' + photoArrayPars(['pavers'], 'CN') + CONTACT_PARS,
     frag: {
@@ -153,7 +183,7 @@ export function makeGroundMaterials(ctx, tex) {
         diffuseColor.rgb *= pv_.rgb * (0.9 + 0.2 * texture2D(tMacro, vWPos.xz / 40.0).r);
       ` },
       normal_fragment_maps: { after: 'normal = wBump(normal, pB_, -vViewPosition); if (uPaversOn > 0.5 && uPHQ > 0.5) normal = wNormalMap(normal, -vViewPosition, puv_, phTN(PH_PAVERS, puv_).rgb, 0.9);' },
-      lights_physical_fragment: { before: CONTACT_GLSL + weatherGLSL(0.9, 0.3, 0.7) + puddleGLSL('tMacro', 0.8) },
+      lights_physical_fragment: { before: CONTACT_GLSL + weatherGLSL(0.9, 0.3, 0.7) + snowDetailGLSL('clamp(uSnow * 0.9, 0.0, 1.0)', '1.0') + puddleGLSL('tMacro', 0.8) },
     },
   });
 

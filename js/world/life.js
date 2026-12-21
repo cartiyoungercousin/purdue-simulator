@@ -437,7 +437,7 @@ export function crowdDensity(hour, weekend, weather, night = 0) {
 }
 
 const PED_GLSL = /* glsl */`
-uniform float uTime; uniform float uUmb;
+uniform float uTime; uniform float uUmb; uniform float uCold;
 attribute float aPart; attribute float aCat; attribute float aDet;
 attribute vec4 iPal; attribute vec4 iAux;
 // iAux.z packs the far-LOD flag and the door fade (no spare attribute slots: GPUs allow 16):
@@ -633,8 +633,24 @@ const PED_COLOR = /* glsl */`
     #else
       vec3 top_ = vec3(0.3);
     #endif
+    float gp_ = iGrk.z;
     bool shorts_ = pBit(b_, 3.0) > 0.5, tee_ = pBit(b_, 4.0) > 0.5;
-    float gp_ = iGrk.z;                  // Greek outfit pants: 1 khaki, 2 athletic, 3 black leggings, 4 jeans
+    // cold / snow: everyone in long sleeves + trousers, winter jackets, some beanies, scarves and gloves
+    float wSty_ = 0.0; bool cold_ = uCold > 0.5;
+    if (cold_) {
+      shorts_ = false; tee_ = false;
+      float wk_ = fract(k_ * 17.9), ws_ = fract(k_ * 23.3);
+      if (iGrk.y < 0.5) {
+        vec3 j_ = wk_ < 0.22 ? vec3(0.1) : wk_ < 0.32 ? vec3(0.81, 0.72, 0.57) : wk_ < 0.43 ? vec3(0.14, 0.18, 0.32) : wk_ < 0.52 ? vec3(0.32, 0.35, 0.24)
+          : wk_ < 0.6 ? vec3(0.45, 0.14, 0.17) : wk_ < 0.69 ? vec3(0.47) : wk_ < 0.76 ? vec3(0.64, 0.52, 0.38) : wk_ < 0.82 ? vec3(0.15, 0.3, 0.22)
+          : wk_ < 0.87 ? vec3(0.22, 0.36, 0.6) : wk_ < 0.91 ? vec3(0.64, 0.14, 0.13) : wk_ < 0.95 ? vec3(0.86, 0.85, 0.82) : sqrt(top_);
+        top_ = j_ * j_;
+      }
+      wSty_ = ws_ < 0.55 ? 1.0 : ws_ < 0.85 ? 2.0 : 3.0;          // puffer / hoodie / coat
+      if (pk_ >= 0.68 && pk_ < 0.8 && gp_ < 0.5) pants_ = vec3(0.2, 0.2, 0.22);
+    }
+    vPC = vec4(position, aCat); vSty = wSty_;
+    gp_ = iGrk.z;                  // Greek outfit pants: 1 khaki, 2 athletic, 3 black leggings, 4 jeans
     if (gp_ > 0.5) pants_ = gp_ < 1.5 ? vec3(0.72, 0.64, 0.48) : gp_ < 2.5 ? vec3(0.2, 0.22, 0.28) : gp_ < 3.5 ? vec3(0.07) : vec3(0.27, 0.34, 0.46);
     vec3 capC_ = uGrkCol[int(floor(iGrk.w / 16.0 + 0.001))];
     vec3 c_;
@@ -656,6 +672,17 @@ const PED_COLOR = /* glsl */`
     else if (cat_ < 11.5) c_ = top_;
     else if (cat_ < 12.5) c_ = capC_;
     else c_ = vec3(0.12, 0.03, 0.005);
+    if (cold_) {
+      float y_ = position.y; bool head_ = aPart > 1.5 && aPart < 2.5, arm_ = aPart > 6.5 && aPart < 10.5;
+      float ak_ = fract(k_ * 41.3);
+      vec3 acc_ = ak_ < 0.3 ? vec3(0.015) : ak_ < 0.5 ? vec3(0.62, 0.48, 0.28) : ak_ < 0.65 ? vec3(0.03, 0.04, 0.1) : ak_ < 0.78 ? vec3(0.25, 0.02, 0.03) : ak_ < 0.9 ? vec3(0.2) : vec3(0.7, 0.68, 0.62);
+      if (head_ && y_ > 1.672 && cat_ < 5.5 && (cat_ < 0.5 || cat_ > 4.5) && fract(k_ * 29.7) < 0.5 && pBit(b_, 6.0) < 0.5) { c_ = acc_; vPC.w = 20.0; }
+      if (arm_ && cat_ < 0.5 && fract(k_ * 31.3) < 0.45) { c_ = fract(k_ * 3.3) < 0.6 ? vec3(0.02) : acc_; vPC.w = 21.0; }
+      if (cat_ < 0.5 && aPart > 0.5 && aPart < 2.5 && y_ < 1.5) {
+        if (fract(k_ * 37.1) < 0.35) { c_ = fract(k_ * 9.1) < 0.5 ? acc_ : vec3(0.62, 0.48, 0.28); vPC.w = 22.0; }
+        else if (y_ < 1.465 && wSty_ > 0.5) { c_ = top_ * 0.8; vPC.w = 23.0; }
+      }
+    }
     vColor = c_ * color;
   }
 `;
@@ -664,6 +691,45 @@ const PED_COLOR = /* glsl */`
 const PED_FADE = /* glsl */`
         if (vFade > 0.002) { float n_ = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (n_ < vFade) discard; }`;
 const PED_GREEK_FRAG = /* glsl */`#include <color_fragment>
+        { // close-range clothing detail from the rest-pose position (fades out by ~26 m)
+          float dk_ = smoothstep(26.0, 5.0, length(vViewPosition));
+          if (dk_ > 0.01) {
+            vec3 po_ = vPC.xyz; float ct_ = vPC.w, s_ = 1.0;
+            bool tp_ = (ct_ > 0.5 && ct_ < 1.5) || (ct_ > 9.5 && ct_ < 11.5);
+            if (tp_ && vSty > 0.5) {
+              bool torso_ = abs(po_.x) < 0.17;
+              if (vSty < 1.5) {                                   // puffer: stitched baffles
+                float b_ = fract(po_.y / 0.085 + 0.3);
+                s_ *= 1.0 - 0.42 * (smoothstep(0.14, 0.0, b_) + smoothstep(0.86, 1.0, b_));
+                s_ *= 0.94 + 0.16 * sin(b_ * 3.14159);
+              } else if (vSty < 2.5) {                            // hoodie: kangaroo pocket, ribbed hem + cuffs
+                if (torso_ && po_.z > 0.0 && po_.y < 1.14) { float e_ = min(abs(po_.y - 1.13), abs(abs(po_.x) - 0.115 - (1.13 - po_.y) * 0.25)); if (abs(po_.x) < 0.115 + (1.13 - po_.y) * 0.25 + 0.004) s_ *= 0.72 + 0.28 * smoothstep(0.0, 0.006, e_); }
+                if (po_.y < 1.0 && torso_) s_ *= 0.86 + 0.1 * sin(po_.x * 900.0);
+                if (torso_ && po_.z > 0.0 && po_.y > 1.24) s_ *= 0.75 + 0.25 * smoothstep(0.0, 0.004, abs(abs(po_.x) - 0.022 - (po_.y - 1.24) * 0.08) );
+              } else {                                            // coat: buttons placket + pocket flaps
+                if (torso_ && po_.z > 0.0) { s_ *= 0.7 + 0.3 * smoothstep(0.0, 0.004, abs(po_.x - 0.02)); if (abs(abs(po_.x) - 0.1) < 0.045) s_ *= 0.75 + 0.25 * smoothstep(0.0, 0.004, abs(po_.y - 1.06)); }
+              }
+              if (vSty < 1.5 || vSty > 2.5) { if (torso_ && po_.z > 0.0) { float z_ = abs(po_.x); s_ *= 0.45 + 0.55 * smoothstep(0.003, 0.007, z_); if (z_ < 0.003) s_ *= 2.6; } }
+              if (torso_) s_ *= 0.8 + 0.2 * smoothstep(0.0, 0.006, abs(po_.y - 0.975));       // hem line
+              s_ *= 0.9 + 0.1 * smoothstep(0.0, 0.05, abs(po_.y - 1.1) + 0.02 * sin(po_.x * 60.0)); // waist crease
+            }
+            if (tp_) s_ *= 1.0 - 0.1 * (0.5 + 0.5 * sin(po_.y * 210.0 + po_.x * 40.0)) * exp(-pSq2((po_.y - 1.12) / 0.06, 2.0)) * step(0.17, abs(po_.x)); // elbow folds
+            if ((ct_ > 1.5 && ct_ < 2.5) || (ct_ > 7.5 && ct_ < 8.5)) {
+              s_ *= 0.8 + 0.2 * smoothstep(0.0, 0.004, abs(po_.z + 0.005));                    // side seam
+              s_ *= 1.0 - 0.16 * (0.5 + 0.5 * sin(po_.y * 190.0 + po_.x * 30.0)) * (exp(-pSq2((po_.y - 0.5) / 0.07, 2.0)) + exp(-pSq2((po_.y - 0.13) / 0.05, 2.0)));  // knee + ankle folds
+              if (po_.y > 0.8 && po_.z > 0.0) s_ *= 0.78 + 0.22 * smoothstep(0.0, 0.004, abs(abs(po_.x) - 0.11 - (po_.y - 0.8) * 0.25));  // front pockets
+              s_ *= 0.82 + 0.18 * smoothstep(0.0, 0.005, abs(po_.y - 0.1));                    // hem
+            }
+            if (ct_ > 2.5 && ct_ < 3.5) {                         // shoes: sole + laces
+              if (po_.y < 0.024) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33)) > 0.3 ? 0.08 : 0.75), dk_);
+              else if (po_.z > 0.05 && po_.y > 0.05) s_ *= 0.7 + 0.3 * step(0.45, fract(po_.z * 55.0));
+            }
+            if (ct_ > 4.5 && ct_ < 5.5) s_ *= 0.86 + 0.2 * sin(po_.x * 520.0 + sin(po_.y * 60.0) * 3.0) * sin(po_.z * 430.0 + po_.y * 80.0);  // hair strands
+            if (ct_ > 19.5 && ct_ < 20.5) { s_ *= 0.86 + 0.14 * sin(atan(po_.x, po_.z + 0.01) * 44.0); if (po_.y < 1.69) s_ *= 0.82; }      // knit beanie ribs + cuff
+            if (ct_ > 21.5 && ct_ < 22.5) s_ *= 0.85 + 0.15 * sin(po_.y * 500.0);                // scarf weave
+            diffuseColor.rgb *= mix(1.0, s_, dk_);
+          }
+        }
         if (vGrkOn > 0.5) {                // Greek letters across the chest panel (panel ~0.2 m x 0.13 m)
           float n_ = vGrk.w, cell_ = clamp(floor(vGrkUv.x * n_), 0.0, n_ - 1.0);
           float idx_ = cell_ < 0.5 ? vGrk.x : (cell_ < 1.5 ? vGrk.y : vGrk.z);
@@ -686,26 +752,26 @@ function greekAtlas() { // 8 x 3 grid of white Greek capitals on transparent
   const t = new THREE.CanvasTexture(c); t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
   return t;
 }
-export function crowdMaterials(ctx, uUmb) {
-  const U = { uTime: ctx.uniforms.uTime, uUmb, tGreek: { value: greekAtlas() }, uGrkCol: { value: GREEK_COLS.map((h) => new THREE.Color(h)) } };
+export function crowdMaterials(ctx, uUmb, uCold = { value: 0 }) {
+  const U = { uTime: ctx.uniforms.uTime, uUmb, uCold, tGreek: { value: greekAtlas() }, uGrkCol: { value: GREEK_COLS.map((h) => new THREE.Color(h)) } };
   const glsl = PED_PULSE + PED_GLSL;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
-  m.customProgramCacheKey = () => 'ped-crowd-v4';
+  m.customProgramCacheKey = () => 'ped-crowd-v5';
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + glsl)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vec3 pA_ = position; pedAnim(pA_, objectNormal);')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed = pA_; vFade = pFade();')
-      .replace('#include <common>', '#include <common>\nattribute vec4 iGrk; attribute vec2 aUv; uniform vec3 uGrkCol[16];\nvarying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn; varying float vFade;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 iGrk; attribute vec2 aUv; uniform vec3 uGrkCol[16];\nvarying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn; varying float vFade; varying vec4 vPC; varying float vSty;')
       .replace('#include <color_vertex>', PED_COLOR);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tGreek; varying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn; varying float vFade;')
+      .replace('#include <common>', '#include <common>\nfloat pSq2(float x, float e) { return x * x; }\nuniform sampler2D tGreek; varying vec4 vGrk; varying vec3 vLetCol; varying vec2 vGrkUv; varying float vGrkOn; varying float vFade; varying vec4 vPC; varying float vSty;')
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + PED_FADE)
       .replace('#include <color_fragment>', PED_GREEK_FRAG);
   };
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  d.customProgramCacheKey = () => 'ped-crowd-depth-v4';
+  d.customProgramCacheKey = () => 'ped-crowd-depth-v5';
   d.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
@@ -735,7 +801,8 @@ function buildCrowd(ctx, parent, helpers, o) {
   const RECYCLE = Math.min(220, RMAX + 20);                  // nobody is kept beyond what can be drawn
   let closeR = CLOSE_D, midR = MID_D, camX = 0, camZ = 0, camLow = true;
   const uUmb = { value: 0 };
-  const { m: mat, d: depthMat } = crowdMaterials(ctx, uUmb);
+  const uCold = { value: 0 };
+  const { m: mat, d: depthMat } = crowdMaterials(ctx, uUmb, uCold);
   const DYN = THREE.DynamicDrawUsage;
   const mkMesh = (geo, cap, name, shadow) => {
     const iPal = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DYN);
@@ -1671,6 +1738,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       arrX = null;
     }
     uUmb.value = w === 'rain' || w === 'storm' ? 1 : 0;
+    uCold.value = w === 'snow' || ({ live: !cal.warm, winter: true }[rootCtx.settings?.get?.('season') || 'live'] ?? false) ? 1 : 0;
     social.update(step, env);
     updateTalk(step, rootCtx);
     nearList.length = 0;

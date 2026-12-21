@@ -94,7 +94,7 @@ const side = (s, l, r) => (s > 0 ? B[l] : B[r]);
 const HEAD_Y = BIND[B.head][1];
 
 // material slots
-const SK = 0, TOP = 1, PANTS = 2, SHOE = 3, HAIR = 4, FIX = 5, EYE = 6, PRINT = 7;
+const SK = 0, TOP = 1, PANTS = 2, SHOE = 3, HAIR = 4, FIX = 5, EYE = 6, PRINT = 7, ARMS = 8, HANDS = 9; // arms / hands: skin, or coat sleeves / gloves in winter
 
 // ---------------------------------------------------------------- geometry helpers
 const W = [0, 0, 0]; // scratch skin result [bone0, bone1, weight1]
@@ -320,7 +320,7 @@ function bodyMaterial(U, fabric, print) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float aSlot; uniform vec3 uSlotCol[8]; uniform vec3 uSlotPar[8];
+        attribute float aSlot; uniform vec3 uSlotCol[10]; uniform vec3 uSlotPar[10];
         varying vec3 vSlotPar; varying float vPrint;`)
       .replace('#include <color_vertex>', `#include <color_vertex>
         { int si_ = int(aSlot + 0.5); vColor *= uSlotCol[si_]; vSlotPar = uSlotPar[si_]; vPrint = si_ == 7 ? 1.0 : 0.0; }`);
@@ -489,7 +489,7 @@ export class Character {
     // per-slot uniforms: colour, (roughness, fabric normal strength, skin scatter)
     const C = () => new THREE.Color(1, 1, 1);
     this.U = {
-      uSlotCol: { value: [C(), C(), C(), C(), C(), C(), C(), C()] },
+      uSlotCol: { value: [C(), C(), C(), C(), C(), C(), C(), C(), C(), C()] },
       uSlotPar: { value: [
         new THREE.Vector3(0.46, 0.0, 0.5),   // skin (slight sheen over muscle, warm scatter)
         new THREE.Vector3(0.9, 0.7, 0.0),    // top
@@ -499,6 +499,8 @@ export class Character {
         new THREE.Vector3(0.6, 0.0, 0.0),    // fixed colours
         new THREE.Vector3(0.12, 0.0, 0.0),   // eyes (glossy)
         new THREE.Vector3(0.86, 0.35, 0.0),  // print
+        new THREE.Vector3(0.46, 0.0, 0.5),   // arms (skin; coat sleeves in winter)
+        new THREE.Vector3(0.46, 0.0, 0.5),   // hands (skin; gloves in winter)
       ] },
       uPrintCol: { value: new THREE.Color(0x141414) },
     };
@@ -662,7 +664,7 @@ export class Character {
       const ARM = side(s, 'armL', 'armR'), FORE = side(s, 'foreL', 'foreR'), HAND = side(s, 'handL', 'handR'), FING = side(s, 'fingL', 'fingR');
       const armW = chain([[FORE, 1.1], [ARM, 1.19]]);
       const ar = []; for (let i = 0; i <= 44; i++) ar.push({ y: lerp(0.872, 1.405, i / 44) });
-      add(SK, loft(ar, 20, (r, phi, o) => armPt(s, r.y, phi, 0, o), { color: (r, phi, p, c) => {
+      add(ARMS, loft(ar, 20, (r, phi, o) => armPt(s, r.y, phi, 0, o), { color: (r, phi, p, c) => {
         const cs = Math.cos(phi), sn = Math.sin(phi);
         // crease in the elbow pit, a little shading where biceps meet triceps, warmer knuckle-side wrist
         const k = 1 - 0.09 * gauss(r.y - 1.145, 0.022) * Math.max(0, cs) - 0.04 * gauss(Math.abs(sn) - 1, 0.25) * gauss(r.y - 1.27, 0.06);
@@ -676,7 +678,7 @@ export class Character {
       // veins: cephalic up the forearm and over the biceps, basilic branch on the inner forearm
       const vein = (pts, bone) => {
         const P3 = pts.map(([y, ph]) => armPt(s, y, ph, 0.0009, [0, 0, 0]));
-        add(SK, sweep(P3, { a: 0.0017, b: 0.0011, seg: 4, samples: 14, normalFn: (Cp, t, o) => o.set(Cp.x - sx, 0, Cp.z - sz) }), [0.9, 0.87, 0.93], bone);
+        add(ARMS, sweep(P3, { a: 0.0017, b: 0.0011, seg: 4, samples: 14, normalFn: (Cp, t, o) => o.set(Cp.x - sx, 0, Cp.z - sz) }), [0.9, 0.87, 0.93], bone);
       };
       vein([[0.905, 0.25], [0.96, 0.32], [1.01, 0.22], [1.06, 0.3], [1.11, 0.12]], armW);
       vein([[0.94, -0.5], [0.99, -0.42], [1.035, -0.25], [1.08, -0.05], [1.12, 0.05]], armW);
@@ -700,7 +702,7 @@ export class Character {
       }
       hk.push([sweep([[-s * 0.006, -0.012, 0.022], [-s * 0.016, -0.036, 0.038], [-s * 0.024, -0.058, 0.044], [-s * 0.028, -0.07, 0.042]],
         { a: (t) => 0.0102 - 0.002 * t, b: (t) => (t > 0.9 ? 0.0092 * Math.sqrt(Math.max(0, (1 - t) / 0.1)) + 0.001 : 0.0092), seg: 4, samples: 5, up: [s, 0, 0] }), HAND]);
-      for (const [g, bone] of hk) add(SK, g.translate(sx, wy, sz), (x, y, z, o) => { const tip = clamp((wy - 0.14 - y) / 0.03, 0, 1); o[1] = 1 - 0.05 * tip; o[2] = 1 - 0.07 * tip; }, bone);
+      for (const [g, bone] of hk) add(HANDS, g.translate(sx, wy, sz), (x, y, z, o) => { const tip = clamp((wy - 0.14 - y) / 0.03, 0, 1); o[1] = 1 - 0.05 * tip; o[2] = 1 - 0.07 * tip; }, bone);
     }
 
     // ---------- jeans: seat, legs with side seams + inseams, rolled hems, back-pocket stitching
@@ -974,6 +976,10 @@ export class Character {
     const U = this.U.uSlotCol.value;
     const set = (i, v) => { if (typeof v === 'string' || typeof v === 'number') { try { U[i].set(v); } catch { /* bad colour */ } } };
     set(SK, c.skin); set(TOP, c.shirt); set(PANTS, c.pants); set(SHOE, c.shoes); set(HAIR, c.hair);
+    // winter kit: the coat's sleeves run to the wrist and the hands go into gloves; otherwise both are bare skin
+    const P = this.U.uSlotPar.value, wk = !!c.winter;
+    if (wk) { U[ARMS].copy(U[TOP]).multiplyScalar(0.94); U[HANDS].set('#17171a'); P[ARMS].set(0.92, 0.75, 0); P[HANDS].set(0.82, 0.6, 0); }
+    else { U[ARMS].copy(U[SK]); U[HANDS].copy(U[SK]); P[ARMS].copy(P[SK]); P[HANDS].copy(P[SK]); }
     U[PRINT].copy(U[TOP]);
     // print colour: near-black on light tops, gold on dark ones
     const s = U[TOP], lum = 0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b;

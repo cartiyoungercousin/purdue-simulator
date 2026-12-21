@@ -8,6 +8,7 @@ import { Post } from './core/post.js';
 import { warmBuffers } from './core/warm.js';
 import { WeatherFX } from './core/weather.js';
 import { Collectibles } from './core/collectibles.js';
+import { createFirstNight } from './ui/firstNight.js';
 import { Audio } from './core/audio.js';
 import { Cinematic } from './core/cinematic.js';
 import { createSurfaceMap } from './core/surface.js';
@@ -268,7 +269,7 @@ async function boot() {
   try { const { buildTraffic } = await import('./world/traffic.js'); traffic = ctx.traffic = buildTraffic(ctx); } catch (e) { console.warn('[traffic] unavailable', e); }
 
   // Bell Tower interaction
-  ctx.interact.add({ x: bt.x, z: bt.z, r: 9, prompt: '[E] Ring the Bell Tower', action: () => { audio.bell(0.6); ui.toast('The bells ring out across campus. Nice one.'); } });
+  ctx.interact.add({ x: bt.x, z: bt.z, r: 9, prompt: '[E] Ring the Bell Tower', action: () => { audio.bell(0.6); firstNight?.done('bell'); ui.toast('The bells ring out across campus. Nice one.'); } });
 
   // warm up shaders & first frame
   ctx.progress(0.5, 'Polishing limestone');
@@ -368,8 +369,37 @@ ui.onPlay(() => {
   player.enabled = true;
   renderer.domElement.focus();
   if (!matchMedia('(pointer: coarse)').matches) lockPointer();
-  if (!boot.welcomed) { boot.welcomed = true; ui.toast('Welcome to Purdue! Twelve golden trains are hiding on campus.' + (matchMedia('(pointer: coarse)').matches ? '' : ' The cheat sheet is bottom right.'), 6); }
+  if (!boot.welcomed && !beginFirstNight()) { boot.welcomed = true; ui.toast('Welcome to Purdue! Twelve golden trains are hiding on campus.' + (matchMedia('(pointer: coarse)').matches ? '' : ' The cheat sheet is bottom right.'), 6); }
 });
+// First visit: the arrival view gets a beat to itself (plate, hint strip, cheat sheet and notes hold back), then a
+// notebook slip suggests one thing at a time. Returning players get the plain welcome note instead.
+let firstNight = null;
+function beginFirstNight() {
+  const uiRoot = document.querySelector('.pu-root');
+  if (!uiRoot) return false;
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  if (coarse) return false; // phones keep the plain welcome note
+  const fn = createFirstNight(uiRoot, { touch: coarse, sfx: () => audio.bell?.(0.12) });
+  if (!fn.active) return false;
+  boot.welcomed = true; firstNight = fn;
+  uiRoot.classList.add('is-arriving', 'is-arriving-2');
+  setTimeout(() => fn.show(), 3000);
+  setTimeout(() => uiRoot.classList.remove('is-arriving-2'), 7000);
+  const x0 = player.pos.x, z0 = player.pos.z, tEnd = performance.now() + 9000;
+  const settle = setInterval(() => { // the place sign waits for the first steps
+    if (performance.now() < tEnd && Math.hypot(player.pos.x - x0, player.pos.z - z0) < 1.5) return;
+    clearInterval(settle); uiRoot.classList.remove('is-arriving');
+  }, 200);
+  const iv = setInterval(() => {
+    if (!fn.active) { clearInterval(iv); firstNight = null; return; }
+    if (!playing) return;
+    if (Math.hypot(player.pos.x - x0, player.pos.z - z0) > 7) fn.done('walk');
+    if (document.querySelector('.pu-dlg.is-on')) fn.done('talk');
+    if (collectibles.count > 0) fn.done('train');
+    if (player.gadget !== 'walk') fn.done('ride');
+  }, 350);
+  return true;
+}
 // Light pause: losing mouse capture (a stall, a notification, alt-tab, one Esc) no longer throws you back to the
 // station menu. The campus keeps rendering, and any click or key picks up where you left off. Esc again = full menu.
 let softPaused = false;
