@@ -1,0 +1,26 @@
+<!doctype html><title>A/B</title><style>body{margin:0}iframe{width:1536px;height:960px;border:0;display:block}</style>
+<iframe id="a" src="/"></iframe><iframe id="b" src="/.base/"></iframe>
+<script>
+// Setup: git archive HEAD into .base/ (git-ignored), serve the project root, then run `await ab()` in the console.
+// Interleaved A/B: the same spot in two builds, one frame each in turn, so clock changes hit both alike.
+const W = (id) => document.getElementById(id).contentWindow, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+window.ab = async ({ spots = ['bellTower', 'gateway', 'memorialUnion', 'greek', 'rossAde', 'mackey', '@sky'], n = 200 } = {}) => {
+  const ws = [W('a'), W('b')];
+  for (const w of ws) { while (!w.__purdue?.traffic || !w.__purdue.interiors) await wait(300); }
+  await wait(8000);
+  for (const w of ws) w.requestAnimationFrame = () => 0;
+  await wait(200);
+  for (const w of ws) { const R = w.__purdue.renderer; R.setPixelRatio(1.25); w.__purdue.post.composer.setPixelRatio(1.25); w.dispatchEvent(new w.Event('resize')); }
+  const out = {}, px = new Uint8Array(4);
+  for (const s of spots) {
+    for (const w of ws) { w.dispatchEvent(new w.CustomEvent('ui:travel', { detail: { id: s } })); for (let i = 0; i < 120; i++) w.__purdue.debugTick(1 / 60); await wait(20); }
+    const cpu = [[], []], full = [[], []];
+    const run = (k, arr, fin) => { const w = ws[k], gl = w.__purdue.renderer.getContext(); const t = performance.now(); w.__purdue.debugTick(1 / 60); if (fin) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); arr[k].push(performance.now() - t); };
+    for (let i = 0; i < n; i++) { run(i & 1, cpu); run(1 - (i & 1), cpu); if (i % 25 === 24) await wait(5); }
+    for (let i = 0; i < n; i++) { run(i & 1, full, 1); run(1 - (i & 1), full, 1); if (i % 25 === 24) await wait(5); }  // CPU + GPU, waiting for the frame to finish
+    const q = (a, p) => +[...a].sort((x, y) => x - y)[Math.floor(a.length * p)].toFixed(2);
+    out[s] = { cpuNew: q(cpu[0], 0.5), cpuOld: q(cpu[1], 0.5), frameNew: q(full[0], 0.5), frameOld: q(full[1], 0.5), p95New: q(full[0], 0.95), p95Old: q(full[1], 0.95) };
+  }
+  return out;
+};
+</script>

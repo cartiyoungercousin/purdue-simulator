@@ -135,9 +135,10 @@ export async function buildWorld(ctx) {
       props.update(dt, env);
       life.update(dt, env);
       lodTimer += dt;
-      if (lodTimer > 0.3 && env.player) {
+      if (lodTimer > 0.25 && env.player) {
         lodTimer = 0;
-        lod.update(env.player.x, env.player.z, (ctx.quality.drawDistance || 1600) + 150);
+        const e = ctx.camera ? ctx.camera.position : env.player;
+        lod.update(e.x, e.z, (ctx.quality.drawDistance || 1600) + 150, e.y);
       }
     },
   };

@@ -30,6 +30,8 @@ export async function initInteriors(ctx, sys) {
   const ringGeo = new THREE.RingGeometry(0.85, 1.0, 40).rotateX(-Math.PI / 2);
   const dotGeo = new THREE.CircleGeometry(0.16, 16).rotateX(-Math.PI / 2);
   ctx.scene.add(ringGroup);
+  const RING_CAP = 96, _rm = new THREE.Matrix4();
+  const ringSets = [ringGeo, dotGeo].map((g) => { const im = new THREE.InstancedMesh(g, ringMat, RING_CAP); im.count = 0; im.renderOrder = 2; im.frustumCulled = false; ringGroup.add(im); return im; });
 
   // Interior modules (~600 KB) are fetched in parallel in the background after the world is ready (loadAll), not
   // during boot; entering an interior waits for them if needed.
@@ -50,7 +52,7 @@ export async function initInteriors(ctx, sys) {
             const tmp = new Kit(ctx, { key, origin: m.origin, rot: m.rot });
             const [x, z] = tmp.toWorld(d.out[0], d.out[1]);
             ctx.interact.add({ x, z, r: d.r || 3.2, zone: null, prompt: `[E] Enter ${m.name}${d.label ? ' · ' + d.label : ''}`, action: () => api.enter(key, i) });
-            for (const g of [ringGeo, dotGeo]) { const ring = new THREE.Mesh(g, ringMat); ring.position.set(x, 0.06, z); ring.renderOrder = 2; ringGroup.add(ring); }
+            for (const im of ringSets) if (im.count < RING_CAP) { im.setMatrixAt(im.count++, _rm.makeTranslation(x, 0.06, z)); im.instanceMatrix.needsUpdate = true; }
           });
         } catch (e) { console.warn(`[interiors] ${key} unavailable:`, e); }
       }

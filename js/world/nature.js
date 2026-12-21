@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { rng, hash1, hash2 } from './util.js';
 import { patch, WU } from './shaders.js';
-import { InstanceSet } from './vegetation.js';
+import { InstanceSet } from './instances.js';
 import { layerY } from './ground.js';
 import { VT, initVegTextures } from './veg_textures.js';
 import { LAWN_GLSL_VERT } from './veg_lawn.js';

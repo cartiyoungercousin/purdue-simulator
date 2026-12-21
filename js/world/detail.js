@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, hash1, hash2, Grid, Batch, segDist2, pointInPoly, ccw, cleanRing, bbox, cleanName } from './util.js';
 import { patch, weatherGLSL, WU } from './shaders.js';
 import { photoArrayUniforms, photoArrayPars } from './photo.js';
-import { InstanceSet } from './vegetation.js';
+import { InstanceSet } from './instances.js';
 import { layerY } from './ground.js';
 
 const tmpC = new THREE.Color();

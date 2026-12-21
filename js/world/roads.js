@@ -1,6 +1,7 @@
 // Roads (asphalt ribbons with lane markings + kerbs), footpaths (jointed concrete), steps, crossings,
 // rails (ballast, sleepers, steel) and streams.
 import * as THREE from 'three';
+import { cullStatic } from './instances.js';
 import { ChunkedBatches, Grid, hash2, segDist2, yieldFrame } from './util.js';
 import { patch, weatherGLSL, puddleGLSL, CONTACT_GLSL, CONTACT_PARS, contactUniforms } from './shaders.js';
 import { photoArrayUniforms, photoArrayPars } from './photo.js';
@@ -786,7 +787,7 @@ export async function buildRoads(ctx, tex, parent, lod, groundMats) {
     ribbon(B, st, 2.6, layerY(8.2), linHex('#14302f'), exL(8.2), 'world');
   }
 
-  const meshes = batches.build(parent, { road: mats.road, path: mats.path, paint: mats.paint, steel: mats.steel, water: groundMats.water }, { cast: (m) => m === 'steel', receive: true }, lod);
+  const meshes = batches.build(parent, { road: mats.road, path: mats.path, paint: mats.paint, steel: mats.steel, water: groundMats.water }, { cast: (m) => m === 'steel', receive: true, flat: (m) => ({ paint: 420, path: 480, road: 650 })[m] }, lod);
 
   if (sleepers.length) {
     const n = sleepers.length / 3;
@@ -801,8 +802,7 @@ export async function buildRoads(ctx, tex, parent, lod, groundMats) {
       im.setMatrixAt(i, m);
     }
     im.receiveShadow = true;
-    im.computeBoundingSphere();
-    parent.add(im);
+    cullStatic(im, 420, parent);
   }
   return { meshes, materials: mats };
 }

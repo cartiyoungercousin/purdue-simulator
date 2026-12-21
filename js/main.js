@@ -12,6 +12,7 @@ import { Cinematic } from './core/cinematic.js';
 import { createSurfaceMap } from './core/surface.js';
 import { localHour, formatClock, LiveWeather, goldenHour } from './core/env.js';
 import { SPAWN } from './world/infill.js';
+import { cullInstances } from './world/instances.js';
 
 const PALETTE = {
   gold: 0xcfb991, goldDark: 0x8e6f3e, rush: 0xdaaa00, black: 0x000000, steel: 0x555960,
@@ -227,6 +228,9 @@ async function boot() {
     return d;
   };
   ctx.warmShaders = (obj) => {
+    // three.js draws see-through double-sided materials twice and re-resolves their shader program both times; the thin
+    // sheets that use it here (water, light cones, glass) look the same in one pass
+    obj.traverse((o) => { for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true; });
     if (!renderer.compileAsync) return Promise.resolve();
     const swapped = [];
     try {
@@ -520,7 +524,11 @@ function adaptResolution(rawDt) {
   if (dyn.acc < 1) return;
   const f = dyn.n / dyn.acc; dyn.acc = 0; dyn.n = 0;
   if (dyn.cool > 0) return;
-  if (f < 48 && dyn.scale > 0.55) { dyn.scale = Math.max(0.55, dyn.scale - (f < 30 ? 0.15 : 0.08)); dyn.cool = 1.5; applyPixelRatio(); }
+  if (dyn.trial) {                    // a lower resolution only helps when pixels are the bottleneck: keep it if it did, else undo it
+    const t = dyn.trial; dyn.trial = null;
+    if (f < t.f * 1.05) { dyn.scale = t.scale; dyn.hold = performance.now() + 60000; applyPixelRatio(); return; }
+  }
+  if (f < 48 && dyn.scale > 0.55 && performance.now() > (dyn.hold || 0)) { dyn.trial = { f, scale: dyn.scale }; dyn.scale = Math.max(0.55, dyn.scale - 0.15); dyn.cool = 1; applyPixelRatio(); }
   else if (f > 58 && dyn.scale < 1) { dyn.scale = Math.min(1, dyn.scale + 0.05); dyn.cool = 4; applyPixelRatio(); }
 }
 
@@ -683,6 +691,7 @@ function gameTick(dt) {
 
   ui.updateHUD({ x: player.pos.x, z: player.pos.z, heading: player.yaw, hour: env.hour, weather: env.weather, tempC: liveWeather.tempC, fps, firstPerson: player.mode === 'first' && !photo,
     altitude: player.pos.y + (player.grounded ? 0 : 0), speed: Math.hypot(player.speed, player.vel.y) });
+  cullInstances(camera);
   P1('misc');
   post.render(dt, env);
   P1('render');

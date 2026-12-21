@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   hash2, rng, signedArea, ccw, cw, cleanRing, centroid, pointInPoly, bbox, offsetRing, triangulate,
-  ChunkedBatches, cleanName, yieldFrame, CullSet,
+  ChunkedBatches, cleanName, yieldFrame,
 } from './util.js';
+import { InstanceSet, cullStatic } from './instances.js';
 import { patch, weatherGLSL } from './shaders.js';
 import { photoArrayUniforms, photoArrayPars } from './photo.js';
 
@@ -961,8 +962,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
       im.setColorAt(i, c.setRGB(hvac[o + 7], hvac[o + 8], hvac[o + 9]));
     }
     im.castShadow = true; im.receiveShadow = true;
-    im.computeBoundingSphere();
-    parent.add(im);
+    cullStatic(im, 1400, parent);
   }
 
   // ---- rooftop props (distance culled: vents, exhaust stacks, skylights, antennas)
@@ -979,7 +979,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     const geos = [vent, stack, sky, ant];
     const counts = [0, 0, 0, 0];
     for (let i = 0; i < roofProps.length; i += 6) counts[roofProps[i]]++;
-    const sets = geos.map((g, k) => { g.computeBoundingSphere(); return new CullSet(g, mats.hvac, counts[k]); });
+    const sets = geos.map((g, k) => { g.computeBoundingSphere(); return new InstanceSet(g, null, mats.hvac, counts[k]); });
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), yA = new THREE.Vector3(0, 1, 0), wc = new THREE.Color(1, 1, 1);
     for (let i = 0; i < roofProps.length; i += 6) {
       const k = roofProps[i];

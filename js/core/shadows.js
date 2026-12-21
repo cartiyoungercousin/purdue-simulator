@@ -21,6 +21,11 @@ const HALF_X = new THREE.Matrix4().makeScale(0.5, 1, 1);
 
 // receiver half-sizes (m) per tier: [near, far]
 const LAYOUT = { medium: [95], high: [42, 175], ultra: [50, 240] };
+// The far cascade is cached: it is re-rendered every FAR_EVERY frames (sooner when the view has swung or moved away from
+// the area it covers, or the light moved), and on the frames between only the near half of the atlas is cleared and drawn.
+const FAR_EVERY = 4, FAR_SLACK = 14; // frames, metres
+/** which cascade is being drawn (0 near, 1 far): lets small near-only casters skip the far one in onBeforeShadow */
+export const SHADOW_PASS = { cascade: 0 };
 const CASTER_REACH = 420; // m toward the sun that casters are still captured (long low-sun shadows)
 
 export class SunShadows {
@@ -29,10 +34,12 @@ export class SunShadows {
     this.boxes = [{ pos: new THREE.Vector3() }, { pos: new THREE.Vector3() }];
     this.L = new THREE.Vector3(0, 1, 0);
     this.n = 0;
+    this.farAge = 1e9; this.farX = 0; this.farZ = 0; this.farY = 0; this.farL = new THREE.Vector3();
     const sh = sunLight.shadow, self = this;
     // per-viewport matrices: viewport 0 = near cascade (its matrix goes to the shaders), 1 = far cascade
     sh.updateMatrices = function (light, vp = 0) {
       const b = self.boxes[vp], cam = this.camera;
+      SHADOW_PASS.cascade = vp;
       if (cam.left !== -b.hw || cam.top !== b.hh || cam.far !== b.far) {
         cam.left = -b.hw; cam.right = b.hw; cam.top = b.hh; cam.bottom = -b.hh; cam.near = 1; cam.far = b.far;
         cam.updateProjectionMatrix();
@@ -66,8 +73,9 @@ export class SunShadows {
       sh.mapSize.set(size, size);
       sh.map?.dispose(); sh.map = null;
     }
+    if (sh.map) sh.map.scissorTest = false;
     sh.autoUpdate = true;
-    for (const b of this.boxes) b.key = '';
+    this.farAge = 1e9;
   }
 
   // camera: the view camera; L: unit vector toward the light; enabled=false freezes the map (overcast)
@@ -78,7 +86,21 @@ export class SunShadows {
     sh.autoUpdate = enabled;
     if (!enabled) return;
     this.L.copy(L);
-    for (let i = 0; i < this.n; i++) this._fit(this.boxes[i], camera, L, lay[i], i === 0 ? 0.55 : 0.62, i === 0 ? (this.n === 1 ? 45 : 30) : 70);
+    this._fit(this.boxes[0], camera, L, lay[0], 0.55, this.n === 1 ? 45 : 30);
+    if (this.n === 2) {
+      const b = this.boxes[1], H = lay[1], map = sh.map;
+      camera.getWorldDirection(_f);
+      const fl = Math.hypot(_f.x, _f.z), ahead = H * 0.62 * Math.min(1, fl * 1.5) / Math.max(fl, 1e-4);
+      const cx = camera.position.x + _f.x * ahead, cz = camera.position.z + _f.z * ahead;
+      const off = Math.hypot(cx - this.farX, cz - this.farZ), age = ++this.farAge;
+      const far = !map || age >= FAR_EVERY || (age >= 2 && off > FAR_SLACK) || off > H * 0.4 || Math.abs(camera.position.y - this.farY) > 20 || this.farL.dot(L) < 0.9999995;
+      if (far) {
+        this._fit(b, camera, L, H, 0.62, 70);
+        this.farAge = 0; this.farX = cx; this.farZ = cz; this.farY = camera.position.y; this.farL.copy(L);
+      }
+      sh._viewportCount = far ? 2 : 1;
+      if (map) { map.scissorTest = !far; map.scissor.set(0, 0, far ? map.width : map.width >> 1, map.height); }
+    }
     if (this.n === 2) {
       // far-cascade atlas coords = near atlas coords * S + O  (see puCascadeShadow)
       const a = this.boxes[0], b = this.boxes[1];

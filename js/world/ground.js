@@ -263,6 +263,6 @@ export async function buildGround(ctx, tex, parent, lod) {
       if (cy > 0) B.tri(o + t[0], o + t[1], o + t[2]); else B.tri(o + t[0], o + t[2], o + t[1]);
     }
   }
-  const meshes = batches.build(parent, mats, { cast: false, receive: true }, lod);
+  const meshes = batches.build(parent, mats, { cast: false, receive: true, flat: (m) => ({ parking: 600, plaza: 600 })[m] }, lod);
   return { meshes, materials: mats, base };
 }

@@ -4,6 +4,7 @@
 // State St & Grant St.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { cullStatic } from './instances.js';
 import { hash2, Batch } from './util.js';
 import { patch } from './shaders.js';
 import { layerY } from './ground.js';
@@ -254,9 +255,7 @@ export function buildSignals(ctx, parent, helpers) {
       geo.setAttribute('iSig', new THREE.InstancedBufferAttribute(a, 2));
     }
     im.castShadow = cast; im.receiveShadow = !attr;
-    im.computeBoundingSphere();
-    parent.add(im);
-    return im;
+    return cullStatic(im, attr ? 520 : 800, parent);
   };
   const shadows = (ctx.quality.detail || 'high') === 'high';
   inst(poleGeo(), metal, poles, shadows);

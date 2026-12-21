@@ -17,6 +17,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+// Math.hypot is ~10x slower than this in V8, and these run hundreds of times a frame
+const hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c);
+
 const rnd = Math.random;
 const pick = (a) => a[Math.floor(rnd() * a.length)];
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -160,7 +163,7 @@ export function createSocial(ctx, parent, S) {
     for (let tr = 0; tr < 30; tr++) {
       const e = S.randomEdge();
       if (!e || e.blocked || e.leaf || e.cross) continue;
-      const d = Math.hypot(e.mx - S.px, e.mz - S.pz);
+      const d = hypot(e.mx - S.px, e.mz - S.pz);
       if (d < rMin || d > rMax) continue;
       if (ok && !ok(e)) continue;
       if (wantHidden && tr < 20 && S.visible(e.mx, e.mz)) continue;
@@ -250,7 +253,7 @@ export function createSocial(ctx, parent, S) {
         a.pose = 10; a.D = k < 0.25 ? k / 0.25 : Math.max(0, 1 - (k - 0.25) / 0.5);
         const back = k < 0.25 ? 0 : k < 0.65 ? (k - 0.25) / 0.4 : Math.max(0, 1 - (k - 0.65) / 1.6);
         b.pose = 11; b.D = Math.min(1, back * 1.4);
-        const ux = pB[0] - pA[0], uz = pB[1] - pA[1], ul = Math.hypot(ux, uz) || 1;
+        const ux = pB[0] - pA[0], uz = pB[1] - pA[1], ul = hypot(ux, uz) || 1;
         const bx = pB[0] + ux / ul * 0.5 * back, bz = pB[1] + uz / ul * 0.5 * back;
         if (S.free(bx, bz)) { b.x = bx; b.z = bz; }
         if (k > 2.3) {
@@ -272,8 +275,8 @@ export function createSocial(ctx, parent, S) {
         if (!c.arrived) {
           const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
           const reached = S.moveOn(c, dt, 1.9, sMid);
-          if (reached || Math.hypot(c.x - mx, c.z - mz) < 1.2) {
-            const nx = -(b.z - a.z), nz = b.x - a.x, nl = Math.hypot(nx, nz) || 1;
+          if (reached || hypot(c.x - mx, c.z - mz) < 1.2) {
+            const nx = -(b.z - a.z), nz = b.x - a.x, nl = hypot(nx, nz) || 1;
             for (const sgn of [1, -1]) { const x = mx + nx / nl * 0.45 * sgn, z = mz + nz / nl * 0.45 * sgn; if (S.free(x, z)) { c.x = x; c.z = z; break; } }
             c.arrived = true; c.pinned = true; say(c, LINES.breakUp, 3); c.pose = 13; c.freq = 0; c.ry = Math.atan2(mx - c.x, mz - c.z);
             if (sc.st === 1 || sc.st === 2) { sc.st = 3; sc.T = 0; a.x = pA[0]; a.z = pA[1]; b.x = pB[0]; b.z = pB[1]; }
@@ -377,7 +380,7 @@ export function createSocial(ctx, parent, S) {
       const fx = Math.sin(a.travel), fz = Math.cos(a.travel);
       const hx = a.x + fz * 0.2 * a.g + fx * 0.32, hz = a.z - fx * 0.2 * a.g + fz * 0.32, hy = S.pathY + 0.98 * a.h;
       const cx = dog.x + Math.sin(dog.ry) * 0.3, cz = dog.z + Math.cos(dog.ry) * 0.3, cy = S.pathY + 0.56;
-      const dx = cx - hx, dy = cy - hy, dz = cz - hz, L = Math.hypot(dx, dy, dz);
+      const dx = cx - hx, dy = cy - hy, dz = cz - hz, L = hypot(dx, dy, dz);
       v3.set(hx, hy, hz); e3.set(-Math.asin(clamp(dy / L, -1, 1)), Math.atan2(dx, dz), 0, 'YXZ'); q.setFromEuler(e3); s3.set(1, 1, L);
       P.leash.put(m4.compose(v3, q, s3));
     };
@@ -498,7 +501,7 @@ export function createSocial(ctx, parent, S) {
     const weather = env.weather || 'clear', hour = env.hour ?? 12;
     const ok = (weather === 'clear' || weather === 'cloudy') && hour >= 9.5 && hour < 18.5 && (env.snow || 0) < 0.3;
     for (const L of lawns) {
-      const near = Math.hypot(L.cx - S.px, L.cz - S.pz) < L.r + 140;
+      const near = hypot(L.cx - S.px, L.cz - S.pz) < L.r + 140;
       if (near && ok && !L.games) {
         L.games = [];
         const warm = S.warm, nCatch = warm ? (hi ? 3 : 2) : 1, nHacky = warm ? (hi ? 2 : 1) : (rnd() < 0.6 ? 1 : 0);

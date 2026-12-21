@@ -142,7 +142,7 @@ export class EnvProbe {
     const r = this.ctx.renderer;
     this.capAge += dt;
     if (this.enabled) {
-      if (this.face < 0 && (this.capAge > 6 || this.capPos.distanceToSquared(pos) > 40 * 40)) {
+      if (this.face < 0 && (this.capAge > 15 || this.capPos.distanceToSquared(pos) > 40 * 40)) {
         this.face = 0;
         this.capCam.position.set(pos.x, Math.max(1.6, pos.y), pos.z);
         this.capCam.updateMatrixWorld(true);

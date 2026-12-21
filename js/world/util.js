@@ -234,7 +234,7 @@ export class ChunkedBatches {
       if (opts.renderOrder) mesh.renderOrder = opts.renderOrder(b.mat) || 0;
       mesh.updateMatrix();
       parent.add(mesh);
-      if (lod) lod.addMesh(mesh);
+      if (lod) lod.addMesh(mesh, 0, opts.flat ? opts.flat(b.mat) || 0 : 0);
       out.push(mesh);
     }
     this.map.clear();
@@ -245,16 +245,18 @@ export class ChunkedBatches {
 // Distance culling registry for static chunk meshes.
 export class LodRegistry {
   constructor() { this.items = []; }
-  addMesh(mesh, extra = 0) {
+  // flat: draw distance (m) at eye level for painted-on-the-ground layers; they are edge-on (under a pixel) beyond it, and
+  // the limit opens up with height
+  addMesh(mesh, extra = 0, flat = 0) {
     const s = mesh.geometry.boundingSphere;
     if (!s) return;
-    this.items.push({ mesh, x: s.center.x, z: s.center.z, r: s.radius + extra });
+    this.items.push({ mesh, x: s.center.x, z: s.center.z, r: s.radius + extra, flat });
   }
-  update(px, pz, dist) {
+  update(px, pz, dist, eye = 1e3) {
     for (let i = 0; i < this.items.length; i++) {
       const it = this.items[i];
       const dx = it.x - px, dz = it.z - pz;
-      const lim = dist + it.r;
+      const lim = (it.flat ? Math.min(dist, it.flat + Math.max(0, eye - 2) * 40) : dist) + it.r;
       it.mesh.visible = dx * dx + dz * dz < lim * lim;
     }
   }
@@ -272,42 +274,3 @@ export function cleanName(n) {
   return code ? `${s} · ${code}` : s;
 }
 
-// Distance-culled instanced set (hi only): add() matrices up front, update() re-bins the visible ones.
-export class CullSet {
-  constructor(geo, mat, cap) {
-    this.geo = geo; this.mat = mat; this.cap = Math.max(1, cap); this.n = 0;
-    this.xs = new Float32Array(this.cap); this.zs = new Float32Array(this.cap);
-    this.mats = new Float32Array(this.cap * 16); this.cols = new Float32Array(this.cap * 3);
-  }
-  add(m4, color, x, z) {
-    if (this.n >= this.cap) return;
-    const i = this.n++;
-    m4.toArray(this.mats, i * 16);
-    this.cols[3 * i] = color.r; this.cols[3 * i + 1] = color.g; this.cols[3 * i + 2] = color.b;
-    this.xs[i] = x; this.zs[i] = z;
-  }
-  finalize(parent, cast = false) {
-    if (!this.n) return null;
-    const m = new THREE.InstancedMesh(this.geo, this.mat, this.n);
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.n * 3), 3);
-    m.count = 0; m.frustumCulled = false; m.castShadow = cast; m.receiveShadow = true;
-    parent.add(m);
-    this.mesh = m;
-    return m;
-  }
-  update(px, pz, dist) {
-    if (!this.mesh) return;
-    const d2 = dist * dist, M = this.mesh.instanceMatrix.array, C = this.mesh.instanceColor.array;
-    let k = 0;
-    for (let i = 0; i < this.n; i++) {
-      const dx = this.xs[i] - px, dz = this.zs[i] - pz;
-      if (dx * dx + dz * dz > d2) continue;
-      for (let j = 0; j < 16; j++) M[k * 16 + j] = this.mats[i * 16 + j];
-      C[3 * k] = this.cols[3 * i]; C[3 * k + 1] = this.cols[3 * i + 1]; C[3 * k + 2] = this.cols[3 * i + 2];
-      k++;
-    }
-    this.mesh.count = k;
-    this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
-  }
-}

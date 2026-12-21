@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, rng, Grid } from './util.js';
 import { patch } from './shaders.js';
-import { InstanceSet } from './vegetation.js';
+import { InstanceSet, cullStatic } from './instances.js';
 
 const tmpC = new THREE.Color();
 const lin = (h) => { tmpC.set(h); return [tmpC.r, tmpC.g, tmpC.b]; };
@@ -101,6 +101,20 @@ function bannerMat(ctx, mask, bg, fg, key) {
   });
 }
 
+// same silhouette with ~1/7 of the triangles, used from ~45 m on (a post is < 90 px tall there)
+function acornMid() {
+  const K = lin('#17191a');
+  const parts = [
+    lathe([[0.27, 0], [0.24, 0.16], [0.2, 0.2], [0.21, 0.42], [0.12, 0.66], [0.14, 0.75], [0.085, 1.06]], 7, K),
+    cyl(0.085, 0.06, 2.55, 6, 0, 1.06, 0, K, true),
+    lathe([[0.06, 3.56], [0.1, 3.62], [0.08, 3.78], [0.19, 3.95]], 7, K),
+    lathe([[0.24, 4.7], [0.18, 4.82], [0.05, 4.94], [0.05, 5.08], [0.001, 5.26]], 7, K),
+    box(1.24, 0.036, 0.036, 0, 2.45, 0, K), box(1.24, 0.036, 0.036, 0, 3.45, 0, K), box(0.03, 0.03, 0.5, 0, 3.5, 0, K),
+  ];
+  return mergeGeometries(parts);
+}
+const acornGlobeMid = () => new THREE.LatheGeometry([[0.13, 3.95], [0.25, 4.17], [0.26, 4.33], [0.2, 4.7]].map(([r, y]) => new THREE.Vector2(r, y)), 8);
+
 function acornGlobe() {
   // acorn-shaped clear/frosted globe: narrow neck in the fitter, full belly, rounded shoulder under the crown
   return new THREE.LatheGeometry([[0.001, 3.95], [0.13, 3.95], [0.2, 4.03], [0.25, 4.17], [0.26, 4.33], [0.25, 4.5], [0.23, 4.62], [0.2, 4.7], [0.001, 4.71]].map(([r, y]) => new THREE.Vector2(r, y)), 12);
@@ -140,7 +154,7 @@ function binGeo() {
   const K = lin('#1f2422');
   return mergeGeometries([cyl(0.3, 0.3, 0.9, 12, 0, 0, 0, K), cyl(0.33, 0.28, 0.12, 12, 0, 0.9, 0, lin('#2a302d'))]);
 }
-function instanced(geo, mat, list, parent, cast = false) {
+function instanced(geo, mat, list, parent, cast = false, dist = 0) {
   const n = list.length;
   if (!n) return null;
   const im = new THREE.InstancedMesh(geo, mat, n);
@@ -157,6 +171,7 @@ function instanced(geo, mat, list, parent, cast = false) {
   im.castShadow = cast;
   im.receiveShadow = true;
   im.computeBoundingSphere();
+  if (dist) return cullStatic(im, dist, parent);
   parent.add(im);
   return im;
 }
@@ -246,22 +261,24 @@ export function buildProps(ctx, parent, helpers) {
   const withEm = (g, e) => { g.setAttribute('aEm', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(e), 1)); return g; };
   const GLOW = lin('#f4efe4'), KK = lin('#17191a'), GG = lin('#8a8d8f');
   const acornHi = mergeGeometries([withEm(acornGeo(), 0), withEm(colored(acornGlobe(), GLOW), 1)]);
+  const acornMd = mergeGeometries([withEm(acornMid(), 0), withEm(colored(acornGlobeMid(), GLOW), 1)]);
   const oct = new THREE.OctahedronGeometry(0.3, 0); oct.scale(0.85, 1.3, 0.85); oct.translate(0, 4.33, 0);
   const acornLo = mergeGeometries([withEm(cyl(0.12, 0.07, 4.0, 5, 0, 0, 0, KK), 0), withEm(colored(oct, GLOW), 1)]);
   const cobraHi = mergeGeometries([withEm(cobraGeo(), 0), withEm(colored(cobraLens(), GLOW), 1)]);
   const arm = new THREE.BoxGeometry(2.8, 0.1, 0.1); arm.translate(1.4, 9.05, 0);
   const cobraLo = mergeGeometries([withEm(cyl(0.14, 0.08, 9.2, 5, 0, 0, 0, GG), 0), withEm(colored(arm, GG), 0), withEm(colored(cobraLens(), GLOW), 1)]);
-  for (const g of [acornHi, acornLo, cobraHi, cobraLo]) g.computeBoundingSphere();
+  for (const g of [acornHi, acornMd, acornLo, cobraHi, cobraLo]) g.computeBoundingSphere();
   const lampSets = [];
   const lm4 = new THREE.Matrix4(), lq = new THREE.Quaternion(), lv = new THREE.Vector3(), ls = new THREE.Vector3(1, 1, 1), LY = new THREE.Vector3(0, 1, 0), lc = new THREE.Color(1, 1, 1);
-  const mkSet = (hiG, loG, mat, list, cast) => {
+  const mkSet = (hiG, loG, mat, list, cast, midG) => {
     const set = new InstanceSet(hiG, loG, mat, Math.max(1, list.length));
+    if (midG) set.setMid(midG, 45);
     for (const it of list) { lv.set(it.x, 0, it.z); lq.setFromAxisAngle(LY, it.ry || 0); set.add(lm4.compose(lv, lq, ls), lc, it.x, it.z); }
     set.finalize(parent, cast);
     lampSets.push(set);
     return set;
   };
-  mkSet(acornHi, acornLo, lampMat, acorns, detail === 'high');
+  mkSet(acornHi, acornLo, lampMat, acorns, detail === 'high', acornMd);
   mkSet(cobraHi, cobraLo, lampMat, cobras, detail === 'high');
   const bannerSets = [];
   if (detail !== 'low') {
@@ -314,7 +331,7 @@ export function buildProps(ctx, parent, helpers) {
       n++;
     }
   }
-  instanced(benchGeo(), furn, benches, parent, false);
+  instanced(benchGeo(), furn, benches, parent, false, 320);
   for (const b of benches) ctx.collide.addBox(b.x, b.z, 1.85, 0.65, b.ry, 0, 0.85);
 
   // bins (data + one beside some benches)
@@ -325,7 +342,7 @@ export function buildProps(ctx, parent, helpers) {
     const b = benches[i];
     bins.push({ x: b.x + Math.cos(b.ry) * 1.4, z: b.z - Math.sin(b.ry) * 1.4, ry: 0 });
   }
-  instanced(binGeo(), furn, bins, parent, false);
+  instanced(binGeo(), furn, bins, parent, false, 260);
   for (const b of bins) ctx.collide.addCircle(b.x, b.z, 0.32, 0, 1);
 
   // traffic signals: see signals.js (mast-arm signals with cycling heads and street-name signs)

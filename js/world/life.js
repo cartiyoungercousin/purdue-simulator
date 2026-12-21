@@ -3,14 +3,18 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, hash1, hash2, Grid, ccw, cleanRing, pointInPoly, bbox, segDist2 } from './util.js';
 import { patch } from './shaders.js';
-import { InstanceSet } from './vegetation.js';
+import { InstanceSet, cullStatic } from './instances.js';
 import { layerY } from './ground.js';
+import { SHADOW_PASS } from '../core/shadows.js';
 import { pedestrianGeometry, pedestrianGeometryFar } from '../core/character.js';
 import { pedestrianGeometryClose } from './ped_close.js';
 import { buildFootGraph } from './life_paths.js';
 import { createSocial, LINES } from './life_social.js';
 import { createTalk } from './life_talk.js';
 import { createDialogue } from '../ui/dialogue.js';
+
+// Math.hypot is ~10x slower than this in V8, and these run hundreds of times a frame
+const hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c);
 
 const tmpC = new THREE.Color();
 const lin = (h) => { tmpC.set(h); return [tmpC.r, tmpC.g, tmpC.b]; };
@@ -97,7 +101,7 @@ function carLoGeo() {
 
 // bike along local +x, in the XY plane
 function rod(ax, ay, bx, by, r, col, body, z = 0) {
-  const len = Math.hypot(bx - ax, by - ay);
+  const len = hypot(bx - ax, by - ay);
   const g = new THREE.BoxGeometry(len, r, r);
   g.rotateZ(Math.atan2(by - ay, bx - ax));
   g.translate((ax + bx) / 2, (ay + by) / 2, z);
@@ -206,7 +210,7 @@ export function buildLife(ctx, parent, helpers) {
   const detail = quality.detail || 'high';
   const hi = detail === 'high', lo = detail === 'low';
   const { inBuilding, onAnyWay, segGrid, footprints } = helpers;
-  const veh = vehMaterial();
+  const veh = vehMaterial(); veh.userData.tinted = true;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   const col = new THREE.Color();
   const setM = (x, y, z, ry, s = 1) => { pv.set(x, y, z); q.setFromAxisAngle(Y, ry); sc.setScalar(s); return m4.compose(pv, q, sc); };
@@ -243,7 +247,7 @@ export function buildLife(ctx, parent, helpers) {
     for (let i = 0; i < ring.length; i += 2) {
       const j = (i + 2) % ring.length;
       const dx = ring[j] - ring[i], dz = ring[j + 1] - ring[i + 1];
-      const l = Math.hypot(dx, dz);
+      const l = hypot(dx, dz);
       if (l > best) { best = l; ux = dx / l; uz = dz / l; }
     }
     const vx = -uz, vz = ux;
@@ -279,10 +283,10 @@ export function buildLife(ctx, parent, helpers) {
       if (!r.pk || !(r.t === 'residential' || r.t === 'unclassified' || r.t === 'tertiary' || r.t === 'secondary' || r.t === 'service') || (r.w || 0) < 7 || r.p.length < 4) continue;
       const p = r.p, off = r.w / 2 - 1.15;
       let s = 0, next = 8;
-      const total = (() => { let L = 0; for (let i = 0; i < p.length / 2 - 1; i++) L += Math.hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]); return L; })();
+      const total = (() => { let L = 0; for (let i = 0; i < p.length / 2 - 1; i++) L += hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]); return L; })();
       for (let i = 0; i < p.length / 2 - 1; i++) {
         const ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3];
-        const L = Math.hypot(bx - ax, bz - az);
+        const L = hypot(bx - ax, bz - az);
         if (L < 1e-3) continue;
         const dx = (bx - ax) / L, dz = (bz - az) / L;
         while (next < s + L) {
@@ -342,7 +346,7 @@ export function buildLife(ctx, parent, helpers) {
       if (bd > 3.5 * 3.5) return;
       const j = (bi + 1) % n;
       const ax = ring[2 * bi], az = ring[2 * bi + 1], bx = ring[2 * j], bz = ring[2 * j + 1];
-      const L = Math.hypot(bx - ax, bz - az);
+      const L = hypot(bx - ax, bz - az);
       if (L < 4.5) return;
       const tx = (bx - ax) / L, tz = (bz - az) / L;
       let t = (ex - ax) * tx + (ez - az) * tz;
@@ -372,17 +376,15 @@ export function buildLife(ctx, parent, helpers) {
       }
     }
   }
-  const staticInst = (geo, mat, list, cast) => {
+  const staticInst = (geo, mat, list, cast, dist) => {
     if (!list.length) return null;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((it, i) => im.setMatrixAt(i, setM(it.x, it.y || 0, it.z, it.ry)));
     im.castShadow = cast; im.receiveShadow = true;
-    im.computeBoundingSphere();
-    parent.add(im);
-    return im;
+    return cullStatic(im, dist, parent);
   };
-  staticInst(doorGeo(true), veh, doorsC, !lo);
-  staticInst(doorGeo(false), veh, doorsN, false);
+  staticInst(doorGeo(true), veh, doorsC, !lo, 700);
+  staticInst(doorGeo(false), veh, doorsN, false, 700);
   for (const d of doorsC.concat(doorsN)) ctx.collide.addBox(d.x, d.z, 2.6, 0.3, d.ry, 0, 2.8);
   const plantMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   // plaza planters
@@ -401,7 +403,7 @@ export function buildLife(ctx, parent, helpers) {
       }
     }
   }
-  staticInst(planterGeo(), plantMat, planters, false);
+  staticInst(planterGeo(), plantMat, planters, false, 300);
   for (const p of planters) ctx.collide.addBox(p.x, p.z, 1.3, 1.3, p.ry, 0, 0.62);
 
   // bikes + hoops
@@ -804,6 +806,9 @@ function buildCrowd(ctx, parent, helpers, o) {
   const near = mkMesh(pedestrianGeometry(), NEAR_CAP, 'pedestrians', hi && !!quality.shadows);
   const far = mkMesh(pedestrianGeometryFar(), FAR_CAP, 'pedestrians_far', false);
   const close = mkMesh(pedestrianGeometryClose(), CLOSE_CAP, 'pedestrians_close', !!quality.shadows);
+  // the sculpted close-up people (7.5 m) are always inside the near shadow cascade: leave them out of the far one
+  close.mesh.onBeforeShadow = () => { if (SHADOW_PASS.cascade) close.mesh.count = 0; };
+  close.mesh.onAfterShadow = () => { close.mesh.count = close.k; };
   const triNear = near.mesh.geometry.index.count / 3, triFar = far.mesh.geometry.index.count / 3, triClose = close.mesh.geometry.index.count / 3;
 
   // ---- where people are: hotspots (malls, Union, WALC, Lawson, ...) and the State St sidewalks
@@ -825,11 +830,11 @@ function buildCrowd(ctx, parent, helpers, o) {
   const stateP = [];
   for (const r of data.roads) {
     if (!r.n || !/State St/i.test(r.n)) continue;
-    for (let i = 0; i < r.p.length; i += 2) if (Math.hypot(r.p[i], r.p[i + 1]) < 1600) stateP.push(r.p[i], r.p[i + 1]);
+    for (let i = 0; i < r.p.length; i += 2) if (hypot(r.p[i], r.p[i + 1]) < 1600) stateP.push(r.p[i], r.p[i + 1]);
   }
   const busyAt = (x, z) => {
-    let b = 0.1 * Math.exp(-Math.hypot(x, z + 80) / 700);
-    for (let i = 0; i < hot.length; i += 3) b = Math.max(b, hot[i + 2] * Math.exp(-Math.hypot(x - hot[i], z - hot[i + 1]) / 110));
+    let b = 0.1 * Math.exp(-hypot(x, z + 80) / 700);
+    for (let i = 0; i < hot.length; i += 3) b = Math.max(b, hot[i + 2] * Math.exp(-hypot(x - hot[i], z - hot[i + 1]) / 110));
     for (let i = 0; i < stateP.length; i += 2) if (Math.abs(x - stateP[i]) < 40 && Math.abs(z - stateP[i + 1]) < 40) { b = Math.max(b, 0.9); break; }
     return b;
   };
@@ -849,7 +854,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     const n0 = FG.nearestNode(dx, dz, 9, (n) => FG.lineFree(NX[n], NZ[n], dx, dz, 0.2, 0.35));
     if (n0 < 0) continue;
     let node = n0, edge = null;
-    if (Math.hypot(NX[n0] - dx, NZ[n0] - dz) > 0.6) { edge = FG.addLeaf(n0, dx, dz, 'door', null, 0.35); if (!edge) continue; node = edge.b; }
+    if (hypot(NX[n0] - dx, NZ[n0] - dz) > 0.6) { edge = FG.addLeaf(n0, dx, dz, 'door', null, 0.35); if (!edge) continue; node = edge.b; }
     doorNodes.add(n0);
     const pl = addPlace({ kind: 'door', node, edge, x: dx, z: dz, ry: d.ry, b: d.b || null, dining: DINING_RE.test(d.b || ''), w: 0.4 + busyAt(dx, dz) * (d.k === 'univ' ? 1 : 0.6) });
     if (edge) edge.info = pl;
@@ -862,7 +867,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       for (const end of [0, 1]) {
         const n = end ? e.b : e.a; if (deg[n] !== 1 || doorNodes.has(n)) continue;
         const v = end ? e.nv - 1 : 0, pv = end ? e.nv - 2 : 1;
-        const x = e.p[2 * v], z = e.p[2 * v + 1], ux = x - e.p[2 * pv], uz = z - e.p[2 * pv + 1], ul = Math.hypot(ux, uz) || 1;
+        const x = e.p[2 * v], z = e.p[2 * v + 1], ux = x - e.p[2 * pv], uz = z - e.p[2 * pv + 1], ul = hypot(ux, uz) || 1;
         let f = null;
         for (const dd of [0.8, 1.6, 3]) if (!f) f = FG.inBld(x + ux / ul * dd, z + uz / ul * dd);
         if (!f) for (let k = 0; k < 8 && !f; k++) f = FG.inBld(x + Math.cos(k * 0.785) * 2.2, z + Math.sin(k * 0.785) * 2.2);
@@ -887,8 +892,8 @@ function buildCrowd(ctx, parent, helpers, o) {
     if (!FG.free(fx, fz)) continue;
     const n0 = FG.nearestNode(fx, fz, 14, (n) => FG.lineFree(NX[n], NZ[n], fx, fz, 0.2, 0));
     if (n0 < 0) continue;
-    const edge = Math.hypot(NX[n0] - fx, NZ[n0] - fz) > 0.6 ? FG.addLeaf(n0, fx, fz, 'bench') : null;
-    if (Math.hypot(NX[n0] - fx, NZ[n0] - fz) > 0.6 && !edge) continue;
+    const edge = hypot(NX[n0] - fx, NZ[n0] - fz) > 0.6 ? FG.addLeaf(n0, fx, fz, 'bench') : null;
+    if (hypot(NX[n0] - fx, NZ[n0] - fz) > 0.6 && !edge) continue;
     const pl = addPlace({ kind: 'bench', node: edge ? edge.b : n0, edge, x: fx, z: fz, seatX: bx, seatZ: bz, ry: sit, taken: null, w: 0.7 });
     if (edge) edge.info = pl;
   }
@@ -898,7 +903,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     if (!MALL_RE.test(a.n || '')) continue;
     const ring = cleanRing(a.p); if (ring.length < 6) continue;
     const bb = bbox(ring);
-    lawnAreas.push({ name: a.n, ring, holes: a.holes || null, bb, cx: (bb[0] + bb[2]) / 2, cz: (bb[1] + bb[3]) / 2, r: Math.hypot(bb[2] - bb[0], bb[3] - bb[1]) / 2, games: null });
+    lawnAreas.push({ name: a.n, ring, holes: a.holes || null, bb, cx: (bb[0] + bb[2]) / 2, cz: (bb[1] + bb[3]) / 2, r: hypot(bb[2] - bb[0], bb[3] - bb[1]) / 2, games: null });
   }
   const lawnOK = (L, x, z) => pointInPoly(x, z, L.ring, L.holes) && !onAnyWay(x, z, 1.2) && FG.free(x, z);
   const lawnSpot = (L, clear) => {
@@ -953,7 +958,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       const l = pgrid.get(gx * 100003 + gz); if (!l) continue;
       for (const pi of l) {
         const pa = paths[pi]; if (pa.blocked) continue;
-        const d = Math.hypot(pa.mx - px, pa.mz - pz); if (d > R) continue;
+        const d = hypot(pa.mx - px, pa.mz - pz); if (d > R) continue;
         const len = pa.leaf ? 6 : Math.min(pa.L, 120);
         candSum += len * (0.06 + pa.busy * pa.busy) * Math.pow(18 / Math.max(18, d), 2.2);   // ~uniform in r (plus near bias), not in area
         candI[candN] = pi; candW[candN] = candSum; candN++;
@@ -1051,7 +1056,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     const benchOK = solo && day && !wet, lawnOK2 = (solo || a.grp.length <= 3) && cal.warm && !wet && hourNow >= 9 && hourNow < 19;
     pickBuf.length = 0; let sum = 0;
     placeGrid.query(x, z, 300, (pl) => {
-      const d = Math.hypot(pl.x - x, pl.z - z); if (d < 30 || d > 300) return;
+      const d = hypot(pl.x - x, pl.z - z); if (d < 30 || d > 300) return;
       if (pl.edge && pl.edge.blocked) return;
       let w = pl.w;
       if (pl.kind === 'door') { if (pl.dining) w *= meal ? 6 : 0.6; }
@@ -1131,7 +1136,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       else { a.s = Math.random() * pa.L; a.dir = Math.random() < 0.5 ? 1 : -1; a.fade = 0; }
       a.c = pa; a.seg = a.dir > 0 ? 0 : pa.nv - 2; a.lat = laneFor(pa); a.route = null; a.dest = null; a.st = MOVE;
       placeOnPath(a, a.s, a.lat);
-      const d = Math.hypot(P.x - px, P.z - pz);
+      const d = hypot(P.x - px, P.z - pz);
       const front = !camOK || (P.x - camPX) * camFX + (P.z - camPZ) * camFZ > 0;   // prefer the camera's front half (just outside the view) so people walk into shot
       if (d < maxD && (anywhere || pa.leaf === 'door' || (!visibleAt(P.x, P.z) && (front || tr >= 5 || Math.random() < 0.3)))) {
         freePlace(a); a.x = P.x; a.z = P.z; a.dist = d; a.hidden = 0; a.ryS = Math.atan2(P.dx, P.dz); a.blend = 0;
@@ -1205,7 +1210,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     for (let tries = 0; tries < 8; tries++) {
       const pa = wide[Math.floor(Math.pow(pr(), 1.6) * wide.length)];
       const v = Math.floor(pr() * (pa.nv - 1)), ax = pa.p[2 * v], az = pa.p[2 * v + 1], bx = pa.p[2 * v + 2], bz = pa.p[2 * v + 3];
-      const L = Math.hypot(bx - ax, bz - az); if (L < 4) continue;
+      const L = hypot(bx - ax, bz - az); if (L < 4) continue;
       const t = 0.3 + pr() * 0.4, sd = pr() < 0.5 ? 1 : -1, off = pa.hw * 0.6 + 0.4;
       const cx = ax + (bx - ax) * t - (bz - az) / L * off * sd, cz = az + (bz - az) * t + (bx - ax) / L * off * sd;
       if (!FG.free(cx, cz)) continue;
@@ -1249,7 +1254,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     for (let e = 0; e < 2; e++) {
       if (pr() > 0.7) continue;
       const v = e ? pa.nv - 1 : 0, ov = e ? 0 : pa.nv - 1;
-      const x = pa.p[2 * v], z = pa.p[2 * v + 1], ox = pa.p[2 * ov], oz = pa.p[2 * ov + 1], l = Math.hypot(ox - x, oz - z) || 1;
+      const x = pa.p[2 * v], z = pa.p[2 * v + 1], ox = pa.p[2 * ov], oz = pa.p[2 * ov + 1], l = hypot(ox - x, oz - z) || 1;
       const fx = (ox - x) / l, fz = (oz - z) / l;
       cluster(x - fx * 0.9, z - fz * 0.9, 1 + Math.floor(pr() * 3), WAIT, pr() * 0.7, fx, fz); nx++;
     }
@@ -1299,7 +1304,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     // front of the house = toward the nearest street
     const ns = nearestSeg(cx, cz, 90, (sg) => sg.veh);
     let fx = 0, fz = 1;
-    if (ns) { fx = ns.qx - cx; fz = ns.qz - cz; const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l; }
+    if (ns) { fx = ns.qx - cx; fz = ns.qz - cz; const l = hypot(fx, fz) || 1; fx /= l; fz /= l; }
     let e = 4; for (let i = 0; i < b.p.length; i += 2) e = Math.max(e, (b.p[i] - cx) * fx + (b.p[i + 1] - cz) * fz);
     houses.push({ b, n: b.n || '', g: b.g || '', cx, cz, fx, fz, e, sor, prim, sec, code: codeOf(lettersOf(b)), agents: null, fromSpots: false, hsh });
   }
@@ -1436,7 +1441,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     }
     greekFrac = greekActivity(hour, cal.weekend, w);
     for (const H of houses) {
-      const d = Math.hypot(H.cx - px, H.cz - pz);
+      const d = hypot(H.cx - px, H.cz - pz);
       if (d < 200 && (!H.agents || (!H.fromSpots && spotsFor(H).length))) createHouse(H);
     }
   }
@@ -1490,7 +1495,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     const pl = root.player;
     const playing = !!(pl && pl.enabled !== false && !pl.flying && !pl.driving && !(root.interiors && root.interiors.current));
     if (talking) {
-      const d = Math.hypot(talking.x - pxNow, talking.z - pzNow);
+      const d = hypot(talking.x - pxNow, talking.z - pzNow);
       if (d > 4.5 || !talking.on || !playing || talking.hidden > 0) endTalk(false);
       else { talkIt.x = talking.x; talkIt.z = talking.z; talkIt.r = 4.6; talkIt.prompt = '[E] Say bye'; talkSpeakT -= dt; }
       return;
@@ -1503,7 +1508,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       let best = 1e9;
       for (const a of nearList) {
         if (!talkable(a)) continue;
-        const ex = a.x - pxNow, ez = a.z - pzNow, d = Math.hypot(ex, ez);
+        const ex = a.x - pxNow, ez = a.z - pzNow, d = hypot(ex, ez);
         if (d > 2.4) continue;
         const dot = d > 0.01 ? (ex * camFX + ez * camFZ) / d : 1;
         if (dot < 0.3) continue;
@@ -1546,7 +1551,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     free: (x, z) => FG.free(x, z),
     putOnEdge(a, e, s, dir, lat) {
       a.c = e; a.s = Math.max(0, Math.min(e.L, s)); a.dir = dir; a.seg = dir > 0 ? 0 : e.nv - 2; a.lat = lat; a.route = null; a.ri = 0;
-      placeOnPath(a, a.s, lat); a.x = P.x; a.z = P.z; a.travel = a.ry = Math.atan2(P.dx, P.dz); a.on = true; a.y = pathY; a.dist = Math.hypot(a.x - pxNow, a.z - pzNow);
+      placeOnPath(a, a.s, lat); a.x = P.x; a.z = P.z; a.travel = a.ry = Math.atan2(P.dx, P.dz); a.on = true; a.y = pathY; a.dist = hypot(a.x - pxNow, a.z - pzNow);
     },
     moveOn(a, dt, speed, sT) {
       let reached = false;
@@ -1564,7 +1569,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     step(a, dt, speed, useRoute = true, lat) {
       const end = follow(a, speed * dt);
       placeOnPath(a, a.s, lat === undefined ? a.lat : lat);
-      a.x = P.x; a.z = P.z; a.y = pathY; a.travel = a.ry = Math.atan2(P.dx, P.dz); a.dist = Math.hypot(a.x - pxNow, a.z - pzNow);
+      a.x = P.x; a.z = P.z; a.y = pathY; a.travel = a.ry = Math.atan2(P.dx, P.dz); a.dist = hypot(a.x - pxNow, a.z - pzNow);
       a.fade = a.c.leaf === 'door' ? Math.max(0, Math.min(1, 1 - (a.dir > 0 ? a.c.L - a.s : a.s) / 1.3)) : 0;
       if (end && a.c.leaf === 'door') a.hiddenNow = true;
       return end;
@@ -1588,7 +1593,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       a.lat = Math.abs(a.lat) < 0.15 ? 0.3 : Math.abs(a.lat);
       // into the nearest reachable door, else just away
       let best = null, bd = 1e9;
-      placeGrid.query(a.x, a.z, 160, (pl) => { if (pl.kind !== 'door' || (pl.edge && pl.edge.blocked)) return; const d = Math.hypot(pl.x - a.x, pl.z - a.z); if (d > 25 && d < bd) { bd = d; best = pl; } });
+      placeGrid.query(a.x, a.z, 160, (pl) => { if (pl.kind !== 'door' || (pl.edge && pl.edge.blocked)) return; const d = hypot(pl.x - a.x, pl.z - a.z); if (d > 25 && d < bd) { bd = d; best = pl; } });
       const r = best ? FG.route(nodeAhead(a), best.node, 6000) : null;
       if (r) { a.route = r; a.ri = 0; } else S.randomRoute(a, 150);
     },
@@ -1601,7 +1606,7 @@ function buildCrowd(ctx, parent, helpers, o) {
     flyerPass(sp, dt) {
       for (const a of nearList) {
         if (a.type !== WALK || a.leader || a.grp || a.flyerT > 0 || a.tookFlyer || a.st !== MOVE || a.talk) continue;
-        const d = Math.hypot(a.x - sp.x, a.z - sp.z);
+        const d = hypot(a.x - sp.x, a.z - sp.z);
         if (d > 2.4) continue;
         a.tookFlyer = true;
         if (Math.random() < 0.35) { a.flyerT = 2.2; a.flyerX = sp.x; a.flyerZ = sp.z; if (Math.random() < 0.5) say(a, LINES.flyerThanks[Math.floor(Math.random() * LINES.flyerThanks.length)], 1.6); }
@@ -1695,21 +1700,21 @@ function buildCrowd(ctx, parent, helpers, o) {
     camOK = !!(cam && cam.projectionMatrix);
     if (camOK) {
       cam.updateMatrixWorld(); _pedPM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _pedFr.setFromProjectionMatrix(_pedPM);
-      const me = cam.matrixWorld.elements, fl = Math.hypot(me[8], me[10]) || 1; camFX = -me[8] / fl; camFZ = -me[10] / fl; camPX = me[12]; camPZ = me[14];
+      const me = cam.matrixWorld.elements, fl = hypot(me[8], me[10]) || 1; camFX = -me[8] / fl; camFZ = -me[10] / fl; camPX = me[12]; camPZ = me[14];
     }
-    const jumped = !(Math.hypot(px - lastPX, pz - lastPZ) <= 100);      // teleport / fast travel / first frame
+    const jumped = !(hypot(px - lastPX, pz - lastPZ) <= 100);      // teleport / fast travel / first frame
     lastPX = px; lastPZ = pz;
-    if (force || jumped || Math.hypot(px - candX, pz - candZ) > 25) buildCand(px, pz);
+    if (force || jumped || hypot(px - candX, pz - candZ) > 25) buildCand(px, pz);
     if (jumped && candN) {                                            // re-seed the whole pool around the new spot at once
       for (let i = 0; i < agents.length; i++) { const a = agents[i]; if (a.type === WALK && !a.leader) { spawnNear(a, px, pz, true); a.seen = false; a.lodAcc = 0; } }
     }
     // arrival / fast-travel points stay clear: nobody idles within ~3.5 m of where the player was dropped
     if (jumped) {
       arrX = px; arrZ = pz;
-      const clear = (a) => { if (Math.hypot(a.x - px, a.z - pz) < 3.6) { a.clear = true; a.on = false; } };
+      const clear = (a) => { if (hypot(a.x - px, a.z - pz) < 3.6) { a.clear = true; a.on = false; } };
       for (const a of agents) if (a.type !== WALK && a.type !== SOC) clear(a);
       for (const H of houses) if (H.agents) for (const a of H.agents) clear(a);
-    } else if (arrX !== null && Math.hypot(px - arrX, pz - arrZ) > 30) {
+    } else if (arrX !== null && hypot(px - arrX, pz - arrZ) > 30) {
       for (const a of agents) a.clear = false;
       for (const H of houses) if (H.agents) for (const a of H.agents) a.clear = false;
       arrX = null;
@@ -1725,7 +1730,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       const a = agents[i];
       if (a.type === SOC) {
         if (!a.on || a.free) { a.inView = false; continue; }
-        a.dist = Math.hypot(a.x - px, a.z - pz);
+        a.dist = hypot(a.x - px, a.z - pz);
         if (a.talk) talkPose(a, step);
         wanted += emit(a, px, pz, step);
         continue;
@@ -1762,7 +1767,7 @@ function buildCrowd(ctx, parent, helpers, o) {
           if (!a.seen || force || a.hidden > 0 || (!a.inView && a.dist > 40)) a.on = want;
           a.seen = true;
         } else { a.hidden = L.hidden; a.on = L.on; a.c = L.c; a.dir = L.dir; if (a.st !== L.st && L.st !== SIT) { if (L.st === MOVE && a.st === CHAT) beginBlend(a); a.st = L.st === CHAT ? a.st : MOVE; } }
-        if (a.hidden > 0 || !a.on || !a.c) { if (!a.leader) a.dist = Math.hypot(a.x - px, a.z - pz); a.inView = false; continue; }
+        if (a.hidden > 0 || !a.on || !a.c) { if (!a.leader) a.dist = hypot(a.x - px, a.z - pz); a.inView = false; continue; }
         if (tick) {
           let tx, tz, ry, pose = a.leader ? 0 : L.pose < 1.5 ? L.pose : 0;
           a.D = 0; a.fade = 0;
@@ -1817,7 +1822,7 @@ function buildCrowd(ctx, parent, helpers, o) {
           if (!a.talk) a.head = a.st === MOVE && a.grp && a.pose === 0 ? (a.slot % 2 ? -0.35 : 0.35) * (0.5 + 0.5 * Math.sin(t * 0.45 + i)) : a.st === SIT && a.seat && a.seat.kind === 'lawn' ? 0.2 * Math.sin(t * 0.2 + i) : 0;
         }
       } else {
-        if ((frame + i) % 4 === 0 || force || !a.seen) a.dist = Math.hypot(a.x - px, a.z - pz);
+        if ((frame + i) % 4 === 0 || force || !a.seen) a.dist = hypot(a.x - px, a.z - pz);
         if (!a.seen || force || (!a.inView && a.dist > 40)) a.on = want && !a.bad && !a.clear;
         a.seen = true;
         if (!a.on) { a.inView = false; continue; }
@@ -1845,7 +1850,7 @@ function buildCrowd(ctx, parent, helpers, o) {
       const gf = greekFrac;
       for (let j = 0; j < H.agents.length; j++) {
         const a = H.agents[j];
-        if ((frame + j) % 4 === 0 || force || !a.seen) a.dist = Math.hypot(a.x - px, a.z - pz);
+        if ((frame + j) % 4 === 0 || force || !a.seen) a.dist = hypot(a.x - px, a.z - pz);
         if (!a.seen || force || (!a.inView && a.dist > 40)) a.on = a.act < gf && !a.clear;
         a.seen = true;
         if (!a.on) { a.inView = false; continue; }
@@ -1871,14 +1876,14 @@ function buildCrowd(ctx, parent, helpers, o) {
       // never overlap the player: smooth push-out (sitters stay on their bench)
       let x = a.x, z = a.z;
       if (a.dist < 3 && a.type !== BENCH && a.type !== LAWN && !(a.type === GREEK && a.pose === 2) && a.pose !== 2 && a.pose !== 4 && !a.pinned && !a.talk) {
-        const ex = x - px, ez = z - pz, d = Math.hypot(ex, ez), stand = !WALKISH(a.pose), MIN = stand ? 1.2 : 0.64;
+        const ex = x - px, ez = z - pz, d = hypot(ex, ez), stand = !WALKISH(a.pose), MIN = stand ? 1.2 : 0.64;
         let tx = 0, tz = 0;
         if (d < MIN) { const f = (MIN - d) / (d || 1); tx = ex * f; tz = ez * f; if (d < 1e-3) tx = MIN; }
         if (stand && (tx || tz) && !FG.free(x + tx, z + tz)) { tx = a.pushX; tz = a.pushZ; }
         const kp = stand ? 5 : 14;
         a.pushX += (tx - a.pushX) * (1 - Math.exp(-kp * step)); a.pushZ += (tz - a.pushZ) * (1 - Math.exp(-kp * step));
         x += a.pushX; z += a.pushZ;
-        const ex2 = x - px, ez2 = z - pz, d2 = Math.hypot(ex2, ez2);
+        const ex2 = x - px, ez2 = z - pz, d2 = hypot(ex2, ez2);
         if (d2 < MIN) { const f = MIN / (d2 || 1); x = px + (d2 > 1e-3 ? ex2 * f : MIN); z = pz + (d2 > 1e-3 ? ez2 * f : 0); }
       } else if (a.pushX !== 0 || a.pushZ !== 0) { a.pushX *= 0.8; a.pushZ *= 0.8; if (Math.abs(a.pushX) + Math.abs(a.pushZ) < 1e-3) a.pushX = a.pushZ = 0; x += a.pushX; z += a.pushZ; }
       if (near.k + far.k + close.k >= TOTAL_CAP + CLOSE_CAP) return 1;

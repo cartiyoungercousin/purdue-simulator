@@ -377,27 +377,32 @@ function tagGeo(g, part, slot, bit = -1, col = null) {
 }
 
 // Fan: 5 boxes (thighs, torso, head, 2 arms) = 28 faces; shins are hidden behind the row in front.
+// The index lists the faces that matter at a distance first (userData.coarse of them): the rest are hidden or tiny.
 function fanGeometry() {
-  const parts = [];
-  const box = (w, h, d, x, y0, z, part, slot, drop, topSlot = -1, botSlot = -1) => {
+  const parts = [], fine = [];
+  const box = (w, h, d, x, y0, z, part, slot, drop, topSlot = -1, botSlot = -1, fineFaces = []) => {
     const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y0 + h / 2, z);
     const n = g.attributes.position.count;
     const sl = new Float32Array(n).fill(slot);
     if (topSlot >= 0) for (let i = 8; i < 12; i++) sl[i] = topSlot; // +y face vertices
     if (botSlot >= 0) for (let i = 12; i < 16; i++) sl[i] = botSlot; // -y face vertices
     if (drop) { const idx = g.index.array, keep = []; for (let f = 0; f < 6; f++) if (!drop.includes(f)) for (let k = 0; k < 6; k++) keep.push(idx[f * 6 + k]); g.setIndex(keep); }
+    for (let f = 0; f < 6; f++) if (!drop || !drop.includes(f)) fine.push(fineFaces.includes(f) ? 1 : 0);
     g.deleteAttribute('uv'); g.clearGroups();
     g.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(n).fill(part), 1));
     g.setAttribute('aSlot', new THREE.Float32BufferAttribute(sl, 1));
     g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
     parts.push(g);
   };
-  box(0.34, 0.5, 0.2, 0, 0.38, 0, 1, 0, null);                 // thighs (bottom face = knees when seated)
+  box(0.34, 0.5, 0.2, 0, 0.38, 0, 1, 0, null, -1, -1, [3, 5]);                 // thighs (bottom face = knees when seated)
   box(0.42, 0.56, 0.24, 0, 0.86, 0, 2, 1, [3]);                // torso
   box(0.2, 0.24, 0.22, 0, 1.44, 0.0, 3, 2, [3], 3);            // head, top = hair / cap
-  box(0.1, 0.58, 0.11, 0.265, 0.84, 0, 4, 4, null, -1, 2);     // left arm (+x), hand end skin
-  box(0.1, 0.58, 0.11, -0.265, 0.84, 0, 5, 4, null, -1, 2);    // right arm
+  box(0.1, 0.58, 0.11, 0.265, 0.84, 0, 4, 4, null, -1, 2, [1, 2]);     // left arm (+x), hand end skin
+  box(0.1, 0.58, 0.11, -0.265, 0.84, 0, 5, 4, null, -1, 2, [0, 2]);    // right arm
   const g = mergeGeometries(parts, false);
+  const src = g.index.array, sorted = [];
+  for (const want of [0, 1]) { fine.forEach((v, f) => { if (v === want) for (let k = 0; k < 6; k++) sorted.push(src[f * 6 + k]); }); if (!want) g.userData.coarse = sorted.length; }
+  g.setIndex(sorted);
   g.computeBoundingSphere();
   return g;
 }
@@ -432,7 +437,7 @@ function helmetGeometries() {
     out.push({ geo: place(new THREE.SphereGeometry(HC.r * 1.012, 2, 12, ph - 0.085, 0.17, 0, th)), slot: 0, col: '#141414' });
   }
   // facemask: bars as tubes along the shell curve, just in front of it
-  const bar = (pts, r = 0.0075) => out.push({ geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), Math.max(4, pts.length * 3), r, 5, false), slot: 0, col: '#8f9296' });
+  const bar = (pts, r = 0.0075) => out.push({ geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), Math.max(4, pts.length * 3), r, 5, false), slot: 0, col: '#8f9296', fine: true });
   const arc = (y, a0, rr) => { const pts = []; for (let k = 0; k <= 8; k++) { const a = -a0 + 2 * a0 * k / 8; pts.push([Math.sin(a) * HC.r * HC.sx * rr, y, HC.z + Math.cos(a) * HC.r * HC.sz * rr]); } return pts; };
   bar(arc(1.70, 0.78, 1.04));                 // brow bar (fixes the mask to the shell)
   bar(arc(1.627, 0.92, 1.12));                // eye-line bar
@@ -450,7 +455,8 @@ function personGeometry() {
   const B = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
   const S = (r, x, y, z, ws = 10, hs = 8, sx = 1, sy = 1, sz = 1, top = false) => new THREE.SphereGeometry(r, ws, hs, 0, TAU, 0, top ? Math.PI / 2 : Math.PI).scale(sx, sy, sz).translate(x, y, z);
   const C = (rt, rb, h, x, y, z, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
-  const add = (g, part, slot, bit = -1, col = null) => L.push(tagGeo(g, part, slot, bit, col));
+  const ranges = []; let at = 0; // index range, accessory bit and 'fine' flag of every part (see peopleGeometry)
+  const add = (g, part, slot, bit = -1, col = null, fine = false) => { const n = g.index.count; ranges.push({ at, n, bit, fine }); at += n; L.push(tagGeo(g, part, slot, bit, col)); };
   const GOLDC = '#c9a646', BRASS = '#d4af37', SILVER = '#c8ccd0';
   // lower body
   add(B(0.36, 0.2, 0.23, 0, 0.93, 0), 0, 2);
@@ -474,7 +480,7 @@ function personGeometry() {
   add(S(0.118, 0, 1.68, -0.012, 10, 5, 0.92, 1.0, 1.02, true), 6, 7, BIT.hair);
   // football helmet: elongated shell with an open face and bottom, a centre stripe hugging the dome, and a
   // wire facemask cage (bars follow the shell's curve) so the face shows through
-  for (const g of helmetGeometries()) add(g.geo, 6, g.slot, BIT.helmet, g.col);
+  for (const g of helmetGeometries()) add(g.geo, 6, g.slot, BIT.helmet, g.col, g.fine);
   add(C(0.105, 0.115, 0.24, 0, 1.84, 0, 10), 6, 4, BIT.band);               // shako
   add(B(0.18, 0.02, 0.08, 0, 1.73, 0.12), 6, 0, BIT.band, '#0a0a0a');
   add(B(0.08, 0.08, 0.012, 0, 1.85, 0.112), 6, 0, BIT.band, GOLDC);
@@ -514,7 +520,23 @@ function personGeometry() {
   add(new THREE.TorusGeometry(0.32, 0.05, 6, 14).rotateX(Math.PI / 2).rotateZ(0.5).translate(0, 1.28, 0), 5, 0, BIT.sousa, SILVER);
   add(C(0.32, 0.08, 0.32, 0, 0, 0, 14).rotateX(Math.PI / 2).translate(0, 2.08, 0.02), 5, 0, BIT.sousa, SILVER);
   const g = mergeGeometries(L, false);
+  g.userData.ranges = ranges;
   g.computeBoundingSphere();
+  return g;
+}
+// One field-people mesh per kind of outfit, holding only the parts that outfit can use (the whole wardrobe is ~3,400
+// triangles a person). Wire facemask bars sit at the end of the index so distant views and shadows can leave them out.
+const OUTFITS = [[BIT.helmet], [BIT.band, BIT.horn, BIT.bone], [BIT.band, BIT.snare, BIT.bass, BIT.sousa, BIT.plume, BIT.baton], [BIT.cap, BIT.headset, BIT.pole], [BIT.hair, BIT.poms, BIT.skirt, BIT.baton, BIT.flag]];
+const outfitOf = (mask) => { for (let k = 0; k < OUTFITS.length; k++) if ((mask & ~OUTFITS[k].reduce((m, b) => m | (1 << b), 0)) === 0) return k; return -1; };
+function outfitGeometry(full, bits, used) {
+  const src = full.index.array, idx = [], g = new THREE.BufferGeometry();
+  for (const fine of [false, true]) {
+    for (const r of full.userData.ranges) if (r.fine === fine && (r.bit < 0 || (bits.includes(r.bit) && used & (1 << r.bit)))) for (let i = 0; i < r.n; i++) idx.push(src[r.at + i]);
+    if (!fine) g.userData.coarse = idx.length;
+  }
+  g.setIndex(idx);
+  for (const k in full.attributes) g.setAttribute(k, full.attributes[k]);
+  g.boundingSphere = full.boundingSphere;
   return g;
 }
 
@@ -658,9 +680,15 @@ function createScene(ctx, group, LAY) {
     const pick = (P, x) => { for (const [c, w] of P) { if (x < w) return c; x -= w; } return P[0][0]; };
     const season = ctx.uniforms.uSeason?.value ?? 0.75, cold = season < 0.15 || season > 0.86 || (ctx.uniforms.uNight?.value || 0) > 0.5;
     const meshes = [], counts = [], plist = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+    // sections of ~1,300 seats, each with its own bounds, so the stands behind you cost nothing
+    const sections = [];
     for (const L of lists) {
-      const n = L.length / NF; if (!n) continue;
-      const order = new Uint32Array(n); for (let i = 0; i < n; i++) order[i] = i;
+      const n = L.length / NF, parts = Math.max(1, Math.round(n / 1300)); if (!n) continue;
+      const by = Array.from({ length: n }, (_, i) => i).sort((a, b) => L[a * NF + 6] - L[b * NF + 6]);
+      for (let s = 0; s < parts; s++) sections.push([L, Uint32Array.from(by.slice(Math.floor(s * n / parts), Math.floor((s + 1) * n / parts)))]);
+    }
+    for (const [L, order] of sections) {
+      const n = order.length;
       for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
       const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), fanMat, n);
       const M = mesh.instanceMatrix.array, col = new Float32Array(n * 3), fan = new Float32Array(n * 4), fan2 = new Float32Array(n * 4);
@@ -707,8 +735,11 @@ function createScene(ctx, group, LAY) {
     }
     // props: one instanced mesh per kind over the whole bowl, copying the holder's matrix and fan data
     const props = [];
-    for (const kind of [1, 2, 3, 4, 5]) {
-      const P = plist[kind], n = P.length / 2; if (!n) continue;
+    const S4 = Math.ceil(meshes.length / 4);
+    for (const kind of [1, 2, 3, 4, 5]) for (let quarter = 0; quarter < 4; quarter++) {
+      const P = [], A = plist[kind];
+      for (let i = 0; i < A.length; i += 2) if (Math.floor(A[i + 1] / S4) === quarter) P.push(A[i], A[i + 1]);
+      const n = P.length / 2; if (!n) continue;
       const ord = new Uint32Array(n); for (let i = 0; i < n; i++) ord[i] = i;
       for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = ord[i]; ord[i] = ord[j]; ord[j] = t; }
       const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), propMat, n);
@@ -850,27 +881,35 @@ function createScene(ctx, group, LAY) {
 
   const N = people.length;
   const pplGeo = personGeometry();
-  const ig = new THREE.BufferGeometry();
-  ig.index = pplGeo.index; for (const k in pplGeo.attributes) ig.setAttribute(k, pplGeo.attributes[k]);
-  const a0 = new Float32Array(N * 4), a1 = new Float32Array(N * 4), a2 = new Float32Array(N * 4), aAnim = new Float32Array(N * 4);
+  const pplCrews = OUTFITS.map(() => []);
+  for (const p of people) { const k = outfitOf(p.mask); p.crew = pplCrews[k]; p.o = p.crew.length; p.crew.push(p); }
+  const a0 = new Float32Array(N * 4), a1 = new Float32Array(N * 4), a2 = new Float32Array(N * 4);
   for (const p of people) {
     const o = p.i * 4;
     a0[o] = p.jersey.r; a0[o + 1] = p.jersey.g; a0[o + 2] = p.jersey.b; a0[o + 3] = p.kind;
     a1[o] = p.pants.r; a1[o + 1] = p.pants.g; a1[o + 2] = p.pants.b; a1[o + 3] = p.mask;
     a2[o] = p.hat.r; a2[o + 1] = p.hat.g; a2[o + 2] = p.hat.b; a2[o + 3] = p.sub + p.seed * 0.98;
   }
-  ig.setAttribute('iCol0', new THREE.InstancedBufferAttribute(a0, 4));
-  ig.setAttribute('iCol1', new THREE.InstancedBufferAttribute(a1, 4));
-  ig.setAttribute('iCol2', new THREE.InstancedBufferAttribute(a2, 4));
-  const animAttr = new THREE.InstancedBufferAttribute(aAnim, 4); animAttr.setUsage(THREE.DynamicDrawUsage);
-  ig.setAttribute('iAnim', animAttr);
-  const pplMesh = new THREE.InstancedMesh(ig, pplMat, N);
-  pplMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  pplMesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 115);
-  pplMesh.castShadow = !!ctx.quality?.shadows; pplMesh.receiveShadow = true; pplMesh.customDepthMaterial = pplDepth;
-  pplMesh.name = 'gamedayPeople'; pplMesh.matrixAutoUpdate = false; pplMesh.updateMatrix();
-  group.add(pplMesh);
-  const IM = pplMesh.instanceMatrix.array;
+  const pplMeshes = [];
+  pplCrews.forEach((crew, k) => {
+    const n = crew.length; if (!n) return;
+    const ig = outfitGeometry(pplGeo, OUTFITS[k], crew.reduce((m, p) => m | p.mask, 0));
+    const pick = (src) => { const a = new Float32Array(n * 4); crew.forEach((p, i) => a.set(src.subarray(p.i * 4, p.i * 4 + 4), i * 4)); return new THREE.InstancedBufferAttribute(a, 4); };
+    ig.setAttribute('iCol0', pick(a0)); ig.setAttribute('iCol1', pick(a1)); ig.setAttribute('iCol2', pick(a2));
+    const anim = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); anim.setUsage(THREE.DynamicDrawUsage);
+    ig.setAttribute('iAnim', anim);
+    const m = new THREE.InstancedMesh(ig, pplMat, n);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 115);
+    m.castShadow = !!ctx.quality?.shadows; m.receiveShadow = true; m.customDepthMaterial = pplDepth;
+    m.name = 'gamedayPeople'; m.matrixAutoUpdate = false; m.updateMatrix();
+    const full = ig.index.count, coarse = ig.userData.coarse;
+    m.onBeforeShadow = () => ig.setDrawRange(0, coarse);
+    m.onAfterShadow = () => ig.setDrawRange(0, m.userData.near ? full : coarse);
+    group.add(m); pplMeshes.push(m);
+    crew.IM = m.instanceMatrix.array; crew.anim = anim.array; crew.mesh = m; crew.animAttr = anim;
+    m.userData.crew = crew; m.userData.full = full; m.userData.coarse = coarse;
+  });
 
   // ------------------------------------------------------------------------------------------- ball, big drum
   const ballMat = new THREE.MeshStandardMaterial({ color: '#6a3519', roughness: 0.55 });
@@ -990,12 +1029,12 @@ function createScene(ctx, group, LAY) {
     p.fall += clamp((p.fallT ? 1.45 : 0) - p.fall, -dt * 2.2, dt * 4.5);
   };
   const write = (p, mode, ph, amp, prm) => {
-    const o = p.i * 16, k = p.scale, c = Math.cos(p.yaw), s = Math.sin(p.yaw), cf = Math.cos(p.fall), sf = Math.sin(p.fall);
+    const IM = p.crew.IM, aAnim = p.crew.anim, o = p.o * 16, k = p.scale, c = Math.cos(p.yaw), s = Math.sin(p.yaw), cf = Math.cos(p.fall), sf = Math.sin(p.fall);
     IM[o] = c * k; IM[o + 1] = 0; IM[o + 2] = -s * k; IM[o + 3] = 0;
     IM[o + 4] = s * sf * k; IM[o + 5] = cf * k; IM[o + 6] = c * sf * k; IM[o + 7] = 0;
     IM[o + 8] = s * cf * k; IM[o + 9] = -sf * k; IM[o + 10] = c * cf * k; IM[o + 11] = 0;
     IM[o + 12] = p.x; IM[o + 13] = FY + p.y + 0.13 * sf; IM[o + 14] = p.z; IM[o + 15] = 1;
-    const a = p.i * 4; aAnim[a] = mode; aAnim[a + 1] = ph; aAnim[a + 2] = amp; aAnim[a + 3] = prm;
+    const a = p.o * 4; aAnim[a] = mode; aAnim[a + 1] = ph; aAnim[a + 2] = amp; aAnim[a + 3] = prm;
   };
   const writeAuto = (p) => {
     let mode = p.mode;
@@ -1624,22 +1663,33 @@ function createScene(ctx, group, LAY) {
   ctx.gameday = { state: G, stats, audio, AS, listener: L, bigPlay: () => { G.forceBig = true; }, show: () => { if (G.phase !== 'break') { G.tdTeam = 0; startBreak(); } },
     td: () => { G.tdFx = 0; sfx('td', 1); bump(0, 1, 1); },
     tick: (sec) => { for (let s = 0; s < sec; s += 1 / 30) update(1 / 30, ctx.env, Math.min(G.camD || 60, SIM_R - 1)); } };
-  console.info(`[gameday] ${fans.total} fans in ${fans.meshes.length} instanced meshes (+${fans.propTotal} props in ${fans.props.length}), ${N} field people (1 instanced mesh)`);
+  console.info(`[gameday] ${fans.total} fans in ${fans.meshes.length} instanced meshes (+${fans.propTotal} props in ${fans.props.length}), ${N} field people in ${pplMeshes.length}`);
 
+  const _cl = new THREE.Vector3();
   const update = (dt, env, camD) => {
     G.camD = camD;
     const cam = env.camera || ctx.camera;
     // detail changes at runtime rebuild the crowd
     if ((detailCheck += dt) > 2) { detailCheck = 0; const d = ctx.quality?.detail || 'high'; if (d !== fansDetail) { buildFans(d); stats.fans = fans.total; stats.props = fans.propTotal; } }
     // field people (~2.7k tris each): no shadows beyond the bowl, hidden when they'd be a few pixels tall
-    pplMesh.castShadow = !!ctx.quality?.shadows && camD < 170;
-    pplMesh.visible = camD < 560;
+    const pplOn = camD < 560, pplCast = !!ctx.quality?.shadows && camD < 170;
+    _cl.copy(cam.position); group.worldToLocal(_cl);
+    for (const m of pplMeshes) {
+      m.visible = pplOn; m.castShadow = pplCast;
+      let near = false;                                     // facemask bars only when someone is close enough to see them
+      if (camD < 170 && m.userData.coarse < m.userData.full) { const M = m.instanceMatrix.array; for (let o = 12; o < M.length; o += 16) if ((M[o] - _cl.x) ** 2 + (M[o + 1] - _cl.y) ** 2 + (M[o + 2] - _cl.z) ** 2 < 2025) { near = true; break; } }
+      m.userData.near = near; m.geometry.setDrawRange(0, near ? m.userData.full : m.userData.coarse);
+    }
     special.visible = camD < 420;
     // thin the crowd with distance (instances are shuffled, so the first N are a uniform sample)
     const thin = camD < 140 ? 1 : clamp(1 - (camD - 140) / 560, 0.2, 1);
-    for (const m of fans.meshes) m.count = Math.max(1, Math.floor(m.userData.total * thin));
+    for (const m of fans.meshes) {
+      m.count = Math.max(1, Math.floor(m.userData.total * thin));
+      const near = _cl.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius < 28;
+      m.geometry.setDrawRange(0, near ? Infinity : fanGeo.userData.coarse);
+    }
     for (const m of fans.props) { m.visible = camD < 330; m.count = Math.max(1, Math.floor(m.userData.total * thin)); }
-    stats.drawCalls = fans.meshes.length + (camD < 330 ? fans.props.length : 0) + (pplMesh.visible ? 1 : 0) + 1 + 4 + (special.visible ? 9 : 0) + (fieldFlags.mesh.visible ? 1 : 0) + (pyro.points.visible ? 1 : 0);
+    stats.drawCalls = fans.meshes.length + (camD < 330 ? fans.props.length : 0) + (pplOn ? pplMeshes.length : 0) + 1 + 4 + (special.visible ? 9 : 0) + (fieldFlags.mesh.visible ? 1 : 0) + (pyro.points.visible ? 1 : 0);
     if (camD > SIM_R) { fieldFlags.mesh.visible = false; pyro.points.visible = false; audioFrame(dt, cam, true, false); simAccum += dt; return; }
     const sdt = Math.min(0.1, dt + simAccum); simAccum = 0;
     G.clock += sdt;
@@ -1670,7 +1720,7 @@ function createScene(ctx, group, LAY) {
     pyro.uniforms.uBurst.value = burst; pyro.uniforms.uSteam.value = G.tdFx - 1.6;
     pyro.points.visible = burst > -0.5 && burst < 14 && camD < 330;
     if (pyro.points.visible) { const cm = ctx.camera; pyro.uniforms.uScale.value = (ctx.renderer.domElement.height || 800) * 0.5 / Math.tan(THREE.MathUtils.degToRad((cm.fov || 70) / 2)); }
-    pplMesh.instanceMatrix.needsUpdate = true; animAttr.needsUpdate = true;
+    for (const m of pplMeshes) { m.instanceMatrix.needsUpdate = true; m.userData.crew.animAttr.needsUpdate = true; }
     audioFrame(sdt, cam, true, bandPlaying);
     // stands rumble under you on big moments (strongest in the stands, a little on the field)
     const k = (L.stand + 0.3 * L.field) * clamp(U.uJump.value * 1.15 + 0.35 * AS.third + 0.3 * U.uBounce.value * (L.stand > 0.5 && L.x > LXC - 5 ? 1 : 0.3), 0, 1.3);

@@ -15,6 +15,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Grid, hash2, pointInPoly } from './util.js';
 
+// Math.hypot is ~10x slower than this in V8, and these run hundreds of times a frame
+const hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c);
+
 // ------------------------------------------------------------------ constants
 const CAR_TYPES = { primary: 13.4, primary_link: 10, secondary: 12.5, secondary_link: 9, tertiary: 11.2, tertiary_link: 8.5, residential: 9.2, unclassified: 8.5, service: 5.2 };
 const RIDE_TYPES = { footway: 0, pedestrian: 0, path: 0, cycleway: 1 };
@@ -56,7 +59,7 @@ function part(g, col, body = 0.5, light = 0) {
 }
 const boxG = (w, h, d, x, y, z) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return g; };
 function rodXY(ax, ay, bx, by, th, wz, z = 0) {
-  const len = Math.hypot(bx - ax, by - ay);
+  const len = hypot(bx - ax, by - ay);
   const g = new THREE.BoxGeometry(len, th, wz);
   g.rotateZ(Math.atan2(by - ay, bx - ax));
   g.translate((ax + bx) / 2, (ay + by) / 2, z);
@@ -69,7 +72,7 @@ function roundedShape(pts) {
     const [x, y, r] = pts[i];
     const [px, py] = pts[(i + n - 1) % n], [qx, qy] = pts[(i + 1) % n];
     if (!r) { if (i) s.lineTo(x, y); else s.moveTo(x, y); continue; }
-    const l1 = Math.hypot(x - px, y - py), l2 = Math.hypot(qx - x, qy - y);
+    const l1 = hypot(x - px, y - py), l2 = hypot(qx - x, qy - y);
     const r1 = Math.min(r, l1 * 0.45), r2 = Math.min(r, l2 * 0.45);
     const ax = x + ((px - x) / l1) * r1, ay = y + ((py - y) / l1) * r1;
     const bx = x + ((qx - x) / l2) * r2, by = y + ((qy - y) / l2) * r2;
@@ -226,7 +229,7 @@ function riderTop(P, hipX, hipY, shX, shY, barX, barY, lean) {
   const torsoT = 0.22;
   P.push(rpart(rodXY(hipX, hipY, shX, shY, torsoT, 0.34), 1));
   // backpack behind the torso
-  const tx = shX - hipX, ty = shY - hipY, tl = Math.hypot(tx, ty), nx = -ty / tl, ny = tx / tl;
+  const tx = shX - hipX, ty = shY - hipY, tl = hypot(tx, ty), nx = -ty / tl, ny = tx / tl;
   const mx = (hipX + shX) / 2 + nx * 0.17, my = (hipY + shY) / 2 + ny * 0.17;
   P.push(rpart(rodXY(mx - tx / tl * 0.18, my - ty / tl * 0.18, mx + tx / tl * 0.18, my + ty / tl * 0.18, 0.13, 0.28), 7));
   const hx = shX + 0.05 + lean * 0.05, hy = shY + 0.17;
@@ -407,7 +410,7 @@ function buildGraph(roads, accept, { snap = 1.5, bend = 0.6, tjoin = null } = {}
       let isNode = i === n - 1 || use.get(vkey(x, z)) > 1;
       if (!isNode) {
         const ax = x - p[2 * i - 2], az = z - p[2 * i - 1], bx = p[2 * i + 2] - x, bz = p[2 * i + 3] - z;
-        const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+        const la = hypot(ax, az), lb = hypot(bx, bz);
         if (la > 1e-3 && lb > 1e-3 && (ax * bx + az * bz) / (la * lb) < Math.cos(bend)) isNode = true;
       }
       if (!isNode) { pts.push(x, z); continue; }
@@ -415,10 +418,10 @@ function buildGraph(roads, accept, { snap = 1.5, bend = 0.6, tjoin = null } = {}
       pts.push(nx[end], nz[end]);
       // drop zero-length segments
       const P = [pts[0], pts[1]];
-      for (let k = 2; k < pts.length; k += 2) if (Math.hypot(pts[k] - P[P.length - 2], pts[k + 1] - P[P.length - 1]) > 0.05) P.push(pts[k], pts[k + 1]);
+      for (let k = 2; k < pts.length; k += 2) if (hypot(pts[k] - P[P.length - 2], pts[k + 1] - P[P.length - 1]) > 0.05) P.push(pts[k], pts[k + 1]);
       if (P.length >= 4 && !(start === end && P.length < 8)) {
         const cum = new Float32Array(P.length / 2);
-        for (let k = 1; k < P.length / 2; k++) cum[k] = cum[k - 1] + Math.hypot(P[2 * k] - P[2 * k - 2], P[2 * k + 1] - P[2 * k - 1]);
+        for (let k = 1; k < P.length / 2; k++) cum[k] = cum[k - 1] + hypot(P[2 * k] - P[2 * k - 2], P[2 * k + 1] - P[2 * k - 1]);
         edges.push({ a: start, b: end, pts: new Float32Array(P), cum, len: cum[cum.length - 1], r, ...a });
       }
       start = end;
@@ -435,7 +438,7 @@ function buildGraph(roads, accept, { snap = 1.5, bend = 0.6, tjoin = null } = {}
 // Join each dangling node within tjoin(edge) m of another edge by splitting that edge at the projection.
 function mkCum(P) {
   const cum = new Float32Array(P.length / 2);
-  for (let k = 1; k < P.length / 2; k++) cum[k] = cum[k - 1] + Math.hypot(P[2 * k] - P[2 * k - 2], P[2 * k + 1] - P[2 * k - 1]);
+  for (let k = 1; k < P.length / 2; k++) cum[k] = cum[k - 1] + hypot(P[2 * k] - P[2 * k - 2], P[2 * k + 1] - P[2 * k - 1]);
   return cum;
 }
 function sliceEdge(e, s0, s1, a, b, nx, nz) {
@@ -463,7 +466,7 @@ function joinDangling(edges, nx, nz, tjoin) {
       if (e.a === n || e.b === n || ei === own[n]) return;
       const p = e.pts, ax = p[2 * k], az = p[2 * k + 1], dx = p[2 * k + 2] - ax, dz = p[2 * k + 3] - az, l2 = dx * dx + dz * dz;
       let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(qx - x, qz - z);
+      const qx = ax + dx * t, qz = az + dz * t, d = hypot(qx - x, qz - z);
       if (d < tjoin(e) && d < bd) { bd = d; best = { ei, n, s: e.cum[k] + t * Math.sqrt(l2), x: qx, z: qz }; }
     });
     if (best) { let a = req.get(best.ei); if (!a) req.set(best.ei, (a = [])); a.push(best); }
@@ -540,7 +543,7 @@ function signalJunctions(data) {
     const hw = w / 2;
     for (let i = 0; i < p.length / 2 - 1; i++) {
       const ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3];
-      const l = Math.hypot(bx - ax, bz - az);
+      const l = hypot(bx - ax, bz - az);
       if (l < 1e-3) continue;
       const dx = (bx - ax) / l, dz = (bz - az) / l;
       const s = { ax, az, bx, bz, dx, dz, hw, veh, id };
@@ -558,7 +561,7 @@ function signalJunctions(data) {
       const l2 = (s.bx - s.ax) ** 2 + (s.bz - s.az) ** 2;
       let t = ((x - s.ax) * (s.bx - s.ax) + (z - s.az) * (s.bz - s.az)) / l2; t = Math.max(0, Math.min(1, t));
       const qx = s.ax + (s.bx - s.ax) * t, qz = s.az + (s.bz - s.az) * t;
-      const d = Math.hypot(qx - x, qz - z);
+      const d = hypot(qx - x, qz - z);
       if (d > s.hw + 6) return;
       const e = byRoad.get(s.id);
       if (!e || d < e.d) byRoad.set(s.id, { s, d, qx, qz });
@@ -578,7 +581,7 @@ function signalJunctions(data) {
       if (Math.abs(den) > 1e-3) {
         const t = ((bx - ax) * dz2 - (bz - az) * dx2) / den;
         const px = ax + dx1 * t, pz = az + dz1 * t;
-        if (Math.hypot(px - x, pz - z) < 20) { jx = px; jz = pz; }
+        if (hypot(px - x, pz - z) < 20) { jx = px; jz = pz; }
       }
     }
     out.push({ x: jx, z: jz, d1x: r1.s.dx, d1z: r1.s.dz, h1: r1.s.hw, d2x: r2 ? r2.s.dx : 0, d2z: r2 ? r2.s.dz : 0, h2: r2 ? r2.s.hw : 0, two: !!r2, phase: hash2(jx, jz) * SIG_CYCLE });
@@ -644,9 +647,9 @@ export function buildTraffic(ctx, opts = {}) {
   for (const l of lanes) {
     let bestJ = null, bd = 20;
     for (const J of junctions) {
-      const dEnd = Math.hypot(G.nx[l.to] - J.x, G.nz[l.to] - J.z);
+      const dEnd = hypot(G.nx[l.to] - J.x, G.nz[l.to] - J.z);
       if (dEnd >= bd) continue;
-      const dStart = Math.hypot(G.nx[l.from] - J.x, G.nz[l.from] - J.z);
+      const dStart = hypot(G.nx[l.from] - J.x, G.nz[l.from] - J.z);
       if (dStart < dEnd + 3) continue;
       bestJ = J; bd = dEnd;
     }
@@ -656,7 +659,7 @@ export function buildTraffic(ctx, opts = {}) {
     if (J.two && Math.abs(l.etx * J.d2x + l.etz * J.d2z) > Math.abs(l.etx * J.d1x + l.etz * J.d1z)) { fam = 2; hwCross = J.h1; }
     const clearR = hwCross + 2.5;
     let s = l.endS - 0.5;
-    for (; s > l.startS + 1; s -= 1) { evalLane(l, s, 0); if (Math.hypot(EV.x - J.x, EV.z - J.z) >= clearR) break; }
+    for (; s > l.startS + 1; s -= 1) { evalLane(l, s, 0); if (hypot(EV.x - J.x, EV.z - J.z) >= clearR) break; }
     l.stopS = Math.max(l.startS + 0.5, s); l.J = J; l.fam = fam;
     nStops++;
   }
@@ -726,7 +729,7 @@ export function buildTraffic(ctx, opts = {}) {
     const p = e.pts;
     for (let i = 0; i < p.length / 2 - 1; i++) {
       const mx = (p[2 * i] + p[2 * i + 2]) / 2, mz = (p[2 * i + 1] + p[2 * i + 3]) / 2;
-      const r = Math.hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]) / 2 + e.w / 2 + 2;
+      const r = hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]) / 2 + e.w / 2 + 2;
       for (let ix = Math.floor((mx - r) / RCELL); ix <= Math.floor((mx + r) / RCELL); ix++)
         for (let iz = Math.floor((mz - r) / RCELL); iz <= Math.floor((mz + r) / RCELL); iz++) {
           const k = skey(ix, iz); let a = roadGrid.get(k); if (!a) roadGrid.set(k, (a = [])); a.push(p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3], e.w / 2 + 1.5);
@@ -1067,7 +1070,7 @@ export function buildTraffic(ctx, opts = {}) {
   function setupConnector(c, l, n) {
     c.c0x = l.ex; c.c0z = l.ez; c.c2x = n.sx; c.c2z = n.sz;
     c.ccx = G.nx[l.to]; c.ccz = G.nz[l.to];
-    const l1 = Math.hypot(c.ccx - c.c0x, c.ccz - c.c0z), l2 = Math.hypot(c.c2x - c.ccx, c.c2z - c.ccz), ch = Math.hypot(c.c2x - c.c0x, c.c2z - c.c0z);
+    const l1 = hypot(c.ccx - c.c0x, c.ccz - c.c0z), l2 = hypot(c.c2x - c.ccx, c.c2z - c.ccz), ch = hypot(c.c2x - c.c0x, c.c2z - c.c0z);
     c.clen = Math.max(0.3, (2 * ch + l1 + l2) / 3);
     c.co0 = l.off; c.co2 = n.off;
     const d = clamp(l.etx * n.stx + l.etz * n.stz, -1, 1), ang = Math.acos(d);
@@ -1283,7 +1286,7 @@ export function buildTraffic(ctx, opts = {}) {
     const p = n.pts, fwd = n.a === node;
     const k = fwd ? 0 : p.length - 2, k2 = fwd ? 2 : p.length - 4;
     let ox = p[k2] - p[k], oz = p[k2 + 1] - p[k + 1];
-    const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
+    const ol = hypot(ox, oz) || 1; ox /= ol; oz /= ol;
     const d = ix * ox + iz * oz;
     if (d < -0.5) return 0.02;
     let w = 0.3 + 2 * (d > 0 ? d * d : 0);
@@ -1414,7 +1417,7 @@ export function buildTraffic(ctx, opts = {}) {
       PSM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       FRU.setFromProjectionMatrix(PSM);
       for (let i = 0; i < 6; i++) { const pl = FRU.planes[i]; PL[4 * i] = pl.normal.x; PL[4 * i + 1] = pl.normal.y; PL[4 * i + 2] = pl.normal.z; PL[4 * i + 3] = pl.constant; }
-      cam.getWorldDirection(CF); const fl = Math.hypot(CF.x, CF.z) || 1; K.camFx = CF.x / fl; K.camFz = CF.z / fl;
+      cam.getWorldDirection(CF); const fl = hypot(CF.x, CF.z) || 1; K.camFx = CF.x / fl; K.camFz = CF.z / fl;
     }
     // day of week (refreshed once a minute; no per-frame allocation)
     K.minuteT -= dt;
