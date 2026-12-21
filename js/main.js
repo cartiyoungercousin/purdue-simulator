@@ -449,7 +449,7 @@ function pause() {
 }
 // ---------- travel / respawn ----------
 // "38 m south, facing north" lands these three behind the building with your nose on the brick
-const ARRIVE = { engineeringFountain: { x: 28.5, z: -108, yaw: 0.2 }, elliott: { x: -39.2, z: -23.6, yaw: 0.683 }, hovde: { x: 0.9, z: -132.9, yaw: 2.26 }, memorialUnion: { x: 256, z: 323, yaw: 0.12 } };
+const ARRIVE = { engineeringFountain: { x: 28.5, z: -108, yaw: 0.2 }, elliott: { x: -39.2, z: -23.6, yaw: 0.683 }, hovde: { x: 0.9, z: -132.9, yaw: 2.26 }, memorialUnion: { x: 251.9, z: 330, yaw: 0 }, armstrong: { x: 15.7, z: -430.5, yaw: 2.19 } };
 function travelTo(id) {
   if (typeof id === 'string' && id.startsWith('@in:')) { interiors?.enter(id.slice(4), 0); return; }
   interiors?.leaveSilently();
@@ -462,7 +462,7 @@ function travelTo(id) {
     player.setGadget('glider'); ui.toast?.('Glider deployed. Enjoy the view!', 3); return;
   }
   let x, z, look = 0;
-  if (id === 'boilermaker') { x = 188; z = 230; look = 0; }
+  if (id === 'boilermaker') { x = 199; z = 221; look = 1.4; } // beside the train, not under it
   else {
     const lm = L[id]; if (!lm) return;
     // stand back from the landmark on its south side, facing it

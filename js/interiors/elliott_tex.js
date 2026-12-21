@@ -1,4 +1,6 @@
 // Elliott Hall of Music interior: canvas textures, the material set and two sign atlases (printed + glowing).
+// Signs are limited to wayfinding and posters for the Purdue Christmas Show and PMO ensembles (purdue.edu); no
+// plaques, portraits or history text are drawn, since none could be checked against the real building.
 import * as THREE from 'three';
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
@@ -119,6 +121,9 @@ export function materials(K) {
   M('white', { color: 0xf0ece4, roughness: 0.8 });
   M('counter', { color: 0x3a2618, roughness: 0.4 });
   M('stone', { color: 0x8a7a62, roughness: 0.8 });
+  M('glassClear', { color: 0xbcd0da, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.08, depthWrite: false });
+  T.flute = K.tex('flute', 128, 64, (g, w, h) => { g.fillStyle = '#d3c6a8'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 16) { const gr = g.createLinearGradient(x, 0, x + 16, 0); gr.addColorStop(0, '#f0e7d0'); gr.addColorStop(0.45, '#d3c6a8'); gr.addColorStop(0.85, '#98896a'); gr.addColorStop(1, '#b4a686'); g.fillStyle = gr; g.fillRect(x, 0, 16, h); } });
+  M('flute', { map: T.flute, roughness: 0.75 });
   return T;
 }
 
@@ -126,12 +131,12 @@ export function materials(K) {
 // Regions are [x, y, w, h] in canvas pixels. sign(K, atlas, key, ...) builds a plane mapped to the region.
 const ATLAS = 2048;
 export const SIGNS = {
-  poster: [0, 0, 512, 768], plaque: [512, 0, 1024, 384], portrait: [1536, 0, 384, 512],
-  boxOffice: [512, 384, 768, 128], willCall: [512, 512, 768, 128], coatCheck: [1280, 512, 768, 128], refresh: [512, 640, 768, 128],
-  menu: [1280, 640, 512, 384], women: [0, 768, 256, 128], men: [256, 768, 256, 128],
+  poster: [0, 0, 512, 768], posterB: [512, 0, 384, 512], posterC: [896, 0, 384, 512], posterD: [1280, 0, 384, 512],
+  boxOffice: [512, 512, 768, 128], tickets: [1280, 512, 768, 128],
+  women: [0, 768, 256, 128], men: [256, 768, 256, 128],
   mainFloor: [512, 768, 512, 128], balcony: [0, 896, 512, 128], ushers: [512, 896, 512, 128], stageDoor: [0, 1024, 768, 128],
-  photos: [0, 1152, 1024, 384], noPhoto: [768, 1024, 512, 128], first: [1024, 1152, 512, 128], second: [1024, 1280, 512, 128],
-  dedication: [1024, 1408, 1024, 256], history: [0, 1536, 1024, 512], flagUS: [1536, 1664, 256, 160], flagP: [1792, 1664, 256, 160],
+  noPhoto: [768, 1024, 512, 128], first: [1024, 1152, 512, 128], second: [1024, 1280, 512, 128],
+  relief: [0, 1152, 512, 768], flagUS: [1536, 1664, 256, 160], flagP: [1792, 1664, 256, 160],
   exitDoor: [1536, 1824, 512, 128],
 };
 export const GLOWS = { exit: [0, 0, 256, 128], marquee: [256, 0, 768, 384], box: [0, 128, 256, 128] };
@@ -151,43 +156,41 @@ export function signAtlas(K) {
       txt(g, 'Purdue', x + w / 2, y + 300, 'italic bold 92px Georgia', '#fff'); txt(g, 'Christmas', x + w / 2, y + 395, 'italic bold 92px Georgia', '#fff'); txt(g, 'Show', x + w / 2, y + 490, 'italic bold 92px Georgia', '#fff');
       txt(g, 'Varsity Glee Club · Purduettes', x + w / 2, y + 580, '28px Georgia', '#e8cf8a'); txt(g, 'All-Campus & Community Chorale', x + w / 2, y + 618, '28px Georgia', '#e8cf8a');
       txt(g, 'ELLIOTT HALL OF MUSIC', x + w / 2, y + 690, 'bold 34px Georgia', '#fff'); }
-    { const [x, y, w, h] = box('plaque', '#6a4e26', '#e8cf8e', '#c9a256');
-      txt(g, 'EDWARD C. ELLIOTT HALL OF MUSIC', x + w / 2, y + 80, 'bold 62px "Times New Roman"', '#f0dca0');
-      txt(g, 'DEDICATED AS THE PURDUE HALL OF MUSIC MAY 3-4, 1940', x + w / 2, y + 170, 'bold 34px "Times New Roman"', '#ecd9a6');
-      txt(g, 'WALTER SCHOLER, ARCHITECT  ·  J. ANDRE FOUILHOUX, CONSULTING ARCHITECT', x + w / 2, y + 230, '28px "Times New Roman"', '#ecd9a6');
-      txt(g, 'NAMED IN 1958 FOR EDWARD CHARLES ELLIOTT', x + w / 2, y + 290, 'bold 32px "Times New Roman"', '#ecd9a6');
-      txt(g, 'PRESIDENT OF PURDUE UNIVERSITY 1922-1945', x + w / 2, y + 336, '30px "Times New Roman"', '#ecd9a6'); }
-    { const [x, y, w, h] = SIGNS.portrait; g.fillStyle = '#b08d4c'; g.fillRect(x, y, w, h); g.fillStyle = '#2b2218'; g.fillRect(x + 24, y + 24, w - 48, h - 48);
-      const gr = g.createRadialGradient(x + w / 2, y + 190, 10, x + w / 2, y + 220, 240); gr.addColorStop(0, '#5a4a36'); gr.addColorStop(1, '#1d160f'); g.fillStyle = gr; g.fillRect(x + 24, y + 24, w - 48, h - 48);
-      g.fillStyle = '#1a1a20'; g.beginPath(); g.moveTo(x + 70, y + h - 24); g.quadraticCurveTo(x + w / 2, y + 250, x + w - 70, y + h - 24); g.fill();
-      g.fillStyle = '#e8e2d6'; g.beginPath(); g.moveTo(x + w / 2 - 34, y + 300); g.lineTo(x + w / 2, y + 380); g.lineTo(x + w / 2 + 34, y + 300); g.fill();
-      g.fillStyle = '#5a1f24'; g.fillRect(x + w / 2 - 6, y + 300, 12, 70);
-      g.fillStyle = '#c99a7a'; g.beginPath(); g.ellipse(x + w / 2, y + 200, 62, 82, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#d8d4cc'; g.beginPath(); g.ellipse(x + w / 2, y + 140, 66, 34, 0, Math.PI, Math.PI * 2); g.fill();
-      g.strokeStyle = '#2a2a2a'; g.lineWidth = 4; g.strokeRect(x + w / 2 - 44, y + 188, 34, 20); g.strokeRect(x + w / 2 + 10, y + 188, 34, 20);
-      txt(g, 'EDWARD C. ELLIOTT', x + w / 2, y + h - 44, 'bold 22px Georgia', '#d8b46a'); }
-    panel('boxOffice', 'BOX OFFICE', 'bold 78px Georgia'); panel('willCall', 'WILL CALL', 'bold 78px Georgia'); panel('coatCheck', 'COAT CHECK', 'bold 78px Georgia'); panel('refresh', 'REFRESHMENTS', 'bold 74px Georgia');
-    { const [x, y, w, h] = box('menu', '#141414', '#fff', '#b08d4c'); txt(g, 'Concessions', x + w / 2, y + 46, 'italic bold 44px Georgia', '#e9cf8e');
-      const items = [['Hot Cocoa', '$3'], ['Coffee', '$3'], ['Hot Apple Cider', '$3'], ['Bottled Water', '$3'], ['Christmas Cookies', '$2'], ['Candy', '$3'], ['Popcorn', '$4']];
-      items.forEach(([a, b], i) => { txt(g, a, x + 40, y + 100 + i * 38, '30px Georgia', '#f4f0e6', 'left'); txt(g, b, x + w - 40, y + 100 + i * 38, '30px Georgia', '#f4f0e6', 'right'); }); }
+    // smaller lobby posters (the show and two of its ensembles)
+    const poster = (k, bg0, bg1, top, big, foot, art) => {
+      const [x, y, w, h] = SIGNS[k]; const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, bg0); gr.addColorStop(1, bg1); g.fillStyle = gr; g.fillRect(x, y, w, h);
+      g.strokeStyle = '#d9b45a'; g.lineWidth = 6; g.strokeRect(x + 10, y + 10, w - 20, h - 20); g.lineWidth = 2; g.strokeRect(x + 20, y + 20, w - 40, h - 40);
+      { let fs = 24; g.font = 'bold ' + fs + 'px Georgia'; while (g.measureText(top).width > w - 56 && fs > 10) { fs--; g.font = 'bold ' + fs + 'px Georgia'; } txt(g, top, x + w / 2, y + 58, 'bold ' + fs + 'px Georgia', '#e8cf8a'); }
+      art(x + w / 2, y + 205);
+      big.forEach((t, i) => txt(g, t, x + w / 2, y + 355 + i * 48, 'italic bold 42px Georgia', '#ffffff'));
+      txt(g, foot, x + w / 2, y + h - 42, '20px Georgia', '#e8cf8a');
+    };
+    const tree = (cx, cy) => { g.fillStyle = '#1f5a2c'; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(cx, cy - 100 + i * 45); g.lineTo(cx - 45 - i * 22, cy - 10 + i * 42); g.lineTo(cx + 45 + i * 22, cy - 10 + i * 42); g.closePath(); g.fill(); } g.fillStyle = '#ffd27a'; for (let i = 0; i < 26; i++) { g.beginPath(); g.arc(cx + Math.sin(i * 2.4) * (10 + i * 2.6), cy - 70 + i * 6.4, 4, 0, 6.3); g.fill(); } };
+    const notes = (cx, cy) => { g.strokeStyle = '#e8cf8a'; g.lineWidth = 2; for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(cx - 150, cy - 40 + i * 20); g.bezierCurveTo(cx - 50, cy - 80 + i * 20, cx + 50, cy + i * 20, cx + 150, cy - 40 + i * 20); g.stroke(); } g.fillStyle = '#fff'; for (const [dx, dy] of [[-90, -30], [-20, 0], [45, 20], [105, -12]]) { g.beginPath(); g.ellipse(cx + dx, cy + dy, 15, 11, -0.3, 0, 6.3); g.fill(); g.fillRect(cx + dx + 12, cy + dy - 62, 4, 62); } };
+    const flakes = (cx, cy) => { g.strokeStyle = '#eef3ff'; g.lineWidth = 3; for (const [dx, dy, r] of [[0, 0, 76], [-112, -60, 26], [108, 56, 32], [104, -70, 18], [-100, 70, 20]]) for (let k = 0; k < 6; k++) { const a = k * 1.047; g.beginPath(); g.moveTo(cx + dx, cy + dy); g.lineTo(cx + dx + Math.cos(a) * r, cy + dy + Math.sin(a) * r); g.stroke(); } };
+    poster('posterB', '#5a1019', '#22060c', 'PURDUE MUSICAL ORGANIZATIONS', ['Purdue', 'Christmas Show'], 'Elliott Hall of Music', tree);
+    poster('posterC', '#101a46', '#05081c', 'PURDUE', ['Varsity', 'Glee Club'], 'Purdue Musical Organizations', notes);
+    poster('posterD', '#123a2a', '#06140e', 'PURDUE', ['Purduettes'], 'Purdue Musical Organizations', flakes);
+    // Art Deco relief panel: lyre in a sunburst (ornament only, no lettering)
+    { const [x, y, w, h] = SIGNS.relief; const cx = x + w / 2, cy = y + h * 0.5; g.fillStyle = '#d6c7a4'; g.fillRect(x, y, w, h);
+      g.save(); g.beginPath(); g.rect(x + 34, y + 34, w - 68, h - 68); g.clip();
+      for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; g.fillStyle = i % 2 ? '#c4ab74' : '#e4d8ba'; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 520, a, a + Math.PI / 14); g.closePath(); g.fill(); }
+      g.restore();
+      g.strokeStyle = '#7a5a26'; g.lineWidth = 12; g.strokeRect(x + 16, y + 16, w - 32, h - 32); g.lineWidth = 4; g.strokeRect(x + 34, y + 34, w - 68, h - 68);
+      g.fillStyle = '#ded0ae'; g.beginPath(); g.ellipse(cx, cy, 170, 250, 0, 0, Math.PI * 2); g.fill(); g.lineWidth = 6; g.stroke();
+      const lyre = (dx, dy, col, lw) => { g.strokeStyle = col; g.lineWidth = lw; g.lineCap = 'round';
+        for (const sg of [1, -1]) { g.beginPath(); g.moveTo(cx + dx + sg * 34, cy + dy + 130); g.bezierCurveTo(cx + dx + sg * 130, cy + dy + 80, cx + dx + sg * 120, cy + dy - 40, cx + dx + sg * 70, cy + dy - 90); g.bezierCurveTo(cx + dx + sg * 40, cy + dy - 130, cx + dx + sg * 100, cy + dy - 175, cx + dx + sg * 112, cy + dy - 140); g.stroke(); }
+        g.beginPath(); g.moveTo(cx + dx - 80, cy + dy - 92); g.lineTo(cx + dx + 80, cy + dy - 92); g.moveTo(cx + dx - 58, cy + dy + 132); g.lineTo(cx + dx + 58, cy + dy + 132); g.moveTo(cx + dx - 70, cy + dy + 165); g.lineTo(cx + dx + 70, cy + dy + 165); g.stroke(); };
+      lyre(5, 6, 'rgba(60,40,10,0.45)', 24); lyre(0, 0, '#9a7632', 22); lyre(-2, -3, '#e3c57a', 7);
+      g.strokeStyle = '#7a5a26'; g.lineWidth = 3; for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(cx + i * 17, cy - 90); g.lineTo(cx + i * 14, cy + 128); g.stroke(); }
+    }
+    panel('boxOffice', 'BOX OFFICE', 'bold 78px Georgia'); panel('tickets', 'TICKETS', 'bold 78px Georgia');
     panel('women', 'WOMEN', 'bold 56px Georgia'); panel('men', 'MEN', 'bold 56px Georgia');
     panel('mainFloor', 'MAIN FLOOR', 'bold 64px Georgia'); panel('balcony', 'BALCONY  ↑', 'bold 64px Georgia'); panel('ushers', 'USHERS', 'bold 64px Georgia');
     panel('stageDoor', 'STAGE · AUTHORIZED PERSONNEL ONLY', 'bold 40px Georgia', '#3a0d10', '#f2e6c8');
     panel('noPhoto', 'NO PHOTOGRAPHY OR RECORDING', 'bold 30px Georgia');
     panel('first', 'FIRST BALCONY', 'bold 56px Georgia'); panel('second', 'SECOND BALCONY', 'bold 52px Georgia');
     panel('exitDoor', 'EXIT', 'bold 72px Georgia', '#3a0d10', '#f2e6c8');
-    { const [x, y, w, h] = box('photos', '#3a2818', '#fff', '#b08d4c'); const r = rng(61);
-      const caps = ['Purdue Varsity Glee Club', 'Purduettes', 'Purdue Christmas Show', 'Hall of Music, 1940'];
-      for (let i = 0; i < 4; i++) { const px = x + 30 + i * 248, py = y + 40; g.fillStyle = '#eee7d6'; g.fillRect(px, py, 220, 250); g.fillStyle = i === 3 ? '#8a8070' : '#50483e'; g.fillRect(px + 12, py + 12, 196, 196);
-        if (i < 3) for (let row = 0; row < 4; row++) for (let k = 0; k < 9; k++) { g.fillStyle = i === 1 ? '#7a1a22' : '#111'; g.fillRect(px + 22 + k * 20 + (row % 2) * 8, py + 60 + row * 34, 12, 26); g.fillStyle = '#d8b090'; g.beginPath(); g.arc(px + 28 + k * 20 + (row % 2) * 8, py + 54 + row * 34, 6, 0, 6.3); g.fill(); }
-        else { g.fillStyle = '#5a4a3a'; g.fillRect(px + 30, py + 90, 160, 110); g.beginPath(); g.ellipse(px + 110, py + 90, 80, 40, 0, Math.PI, 0); g.fill(); g.fillStyle = '#c8bca4'; for (let k = 0; k < 6; k++) g.fillRect(px + 40 + k * 26, py + 120, 8, 70); }
-        txt(g, caps[i], px + 110, py + 232, '19px Georgia', '#2a2018'); void r; }
-      txt(g, 'PURDUE MUSICAL ORGANIZATIONS', x + w / 2, y + 340, 'bold 34px Georgia', '#e9cf8e'); }
-    { const [x, y, w, h] = box('dedication', '#d9cfb6', '#3a3226', '#a08a62'); txt(g, 'HALL OF MUSIC', x + w / 2, y + 90, 'bold 92px "Times New Roman"', '#3a3226'); txt(g, 'MCMXL', x + w / 2, y + 190, 'bold 56px "Times New Roman"', '#5a4e3a'); }
-    { const [x, y, w, h] = box('history', '#f1ead8', '#2a2018', '#8a6a3a');
-      txt(g, 'One of the Largest Proscenium Theaters in the World', x + w / 2, y + 60, 'bold 38px Georgia', '#2a2018');
-      const L = ['6,005 seats on the main floor, first and second balconies -', 'forty-five more than Radio City Music Hall.', 'Built 1938-1940 for $1.2 million with help from the', 'Public Works Administration. Stage: 136 ft wide, 37 ft deep.', 'Home of Purdue Convocations, commencement and', 'the Purdue Christmas Show since the 1930s.'];
-      L.forEach((s, i) => txt(g, s, x + w / 2, y + 140 + i * 52, '30px Georgia', '#3a2e22')); }
     { const [x, y, w, h] = SIGNS.flagUS; for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? '#f4f4f4' : '#b22234'; g.fillRect(x, y + i * h / 13, w, h / 13 + 1); } g.fillStyle = '#3c3b6e'; g.fillRect(x, y, w * 0.42, h * 7 / 13); g.fillStyle = '#fff'; for (let i = 0; i < 30; i++) g.fillRect(x + 6 + (i % 6) * 17, y + 6 + Math.floor(i / 6) * 16, 4, 4); }
     { const [x, y, w, h] = SIGNS.flagP; g.fillStyle = '#111'; g.fillRect(x, y, w, h); g.fillStyle = '#cfb991'; g.fillRect(x, y + h - 22, w, 22); txt(g, 'P', x + w / 2, y + h / 2 - 8, 'bold 110px Arial Black, Arial', '#cfb991'); }
   }, { clamp: true, aniso: 8 });
@@ -199,7 +202,7 @@ export function glowAtlas(K) {
     { const [x, y, w, h] = GLOWS.exit; g.fillStyle = '#2a0303'; g.fillRect(x, y, w, h); txt(g, 'EXIT', x + w / 2, y + h / 2 + 4, 'bold 96px Arial', '#ff2a1a'); }
     { const [x, y, w, h] = GLOWS.box; g.fillStyle = '#3a2a10'; g.fillRect(x, y, w, h); const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, '#ffe7b0'); gr.addColorStop(1, '#c89a50'); g.fillStyle = gr; g.fillRect(x + 10, y + 10, w - 20, h - 20); g.strokeStyle = '#3a2a10'; g.lineWidth = 3; for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(x + 10 + i * 30, y + 10); g.lineTo(x + 10 + i * 30, y + h - 10); g.stroke(); } }
     { const [x, y, w, h] = GLOWS.marquee; g.fillStyle = '#05060c'; g.fillRect(x, y, w, h); g.strokeStyle = '#d9b45a'; g.lineWidth = 8; g.strokeRect(x + 8, y + 8, w - 16, h - 16);
-      txt(g, 'TONIGHT  ·  7:30 PM', x + w / 2, y + 60, 'bold 44px Arial', '#ffd27a'); txt(g, 'Purdue Christmas Show', x + w / 2, y + 150, 'italic bold 70px Georgia', '#ffffff');
+      txt(g, 'ELLIOTT HALL OF MUSIC', x + w / 2, y + 60, 'bold 44px Arial', '#ffd27a'); txt(g, 'Purdue Christmas Show', x + w / 2, y + 150, 'italic bold 70px Georgia', '#ffffff');
       txt(g, 'Purdue Musical Organizations', x + w / 2, y + 230, '40px Georgia', '#ffd27a'); txt(g, 'Performance in progress - please wait for an usher', x + w / 2, y + 310, '30px Arial', '#ff8a6a'); }
   }, { clamp: true, aniso: 8 });
 }

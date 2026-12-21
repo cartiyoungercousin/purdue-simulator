@@ -157,6 +157,8 @@ export class CollisionWorld {
 
   // March from a to b (Vector3s); returns fraction [0..1] of the first solid hit (for camera booms).
   march(a, b, steps = 24) {
+    // sample at least every 8 cm, so thin walls and door screens can't slip between two samples
+    steps = Math.max(steps, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 0.08));
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       if (this.solidAt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)) return (i - 1) / steps;

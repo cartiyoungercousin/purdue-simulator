@@ -83,6 +83,14 @@ export function makeTextures(K) {
     g.restore();
     g.fillStyle = 'rgba(255,230,190,0.05)'; g.fillRect(0, 0, w, h);
   });
+  // black-and-white geometric floor (8Eleven bistro), 1.2 m tile
+  T.geo = K.tex('geo', 256, 256, (g, w, h) => {
+    g.fillStyle = '#e8e4da'; g.fillRect(0, 0, w, h); g.fillStyle = '#1d1c1b';
+    const s = w / 4;
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { g.beginPath(); g.moveTo(i * s, j * s - s * 0.34); g.lineTo(i * s + s * 0.34, j * s); g.lineTo(i * s, j * s + s * 0.34); g.lineTo(i * s - s * 0.34, j * s); g.fill(); }
+    g.strokeStyle = '#1d1c1b'; g.lineWidth = 2;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) g.strokeRect(i * s + s * 0.34, j * s + s * 0.34, s * 0.32, s * 0.32);
+  });
   // Great Hall flagstones (limestone / travertine), 2.4 m tile
   T.flags = K.tex('flagstone', 512, 512, (g, w, h) => {
     const r = prng(31); g.fillStyle = '#8c8270'; g.fillRect(0, 0, w, h);
@@ -436,6 +444,38 @@ export function makeAtlas(K) {
   A.add('elevator', 256, 64, (g, w, h) => { g.fillStyle = '#111'; g.fillRect(0, 0, w, h); txt(g, 'ELEVATORS', w / 2, h / 2, 26, '#e9dcb8', { font: SANS, ls: 5 }); });
   A.add('frontDesk', 512, 96, (g, w, h) => { g.fillStyle = '#1b2333'; g.fillRect(0, 0, w, h); txt(g, 'FRONT DESK  ·  CHECK-IN', w / 2, h / 2, 30, '#e9dcb8', { font: SANS, ls: 4, max: w - 30 }); });
   A.add('lobbyBar', 384, 96, (g, w, h) => { g.fillStyle = '#1b2333'; g.fillRect(0, 0, w, h); txt(g, 'LOBBY BAR', w / 2, h / 2, 40, GOLD, { ls: 8 }); });
+  // cork notice board with pinned sheets (deliberately unreadable: no invented events)
+  A.add('bulletin', 384, 288, (g, w, h) => {
+    g.fillStyle = '#4b2f1c'; g.fillRect(0, 0, w, h); g.fillStyle = '#a97f50'; g.fillRect(14, 14, w - 28, h - 28);
+    speckle(g, w, h, 1400, ['#8a6238', '#c49a68'], r, 0.5, 2);
+    for (let i = 0; i < 11; i++) {
+      const pw = 54 + r() * 34, ph = 66 + r() * 40, x = 24 + (i % 4) * 86 + r() * 10, y = 24 + Math.floor(i / 4) * 82 + r() * 8;
+      g.fillStyle = ['#f2efe6', '#f2efe6', GOLD, '#dbe6ee', '#1b1b1b'][i % 5]; g.fillRect(x, y, pw, Math.min(ph, h - 24 - y));
+      g.fillStyle = i % 5 === 4 ? GOLD : '#444'; g.globalAlpha = 0.65; g.fillRect(x + 6, y + 8, pw - 12, 7); for (let k = 0; k < 5; k++) g.fillRect(x + 6, y + 24 + k * 8, (pw - 12) * (0.4 + r() * 0.6), 2.5); g.globalAlpha = 1;
+      g.fillStyle = '#b3261e'; g.beginPath(); g.arc(x + pw / 2, y + 3, 3.5, 0, 7); g.fill();
+    }
+  });
+  // wood collage of the campus (8Eleven): inlaid strips of different timbers
+  A.add('woodCollage', 768, 320, (g, w, h) => {
+    const woods = ['#7a5230', '#946a40', '#5e3d22', '#b08a58', '#4a2e1a', '#c4a070', '#855a36'];
+    const pick = () => woods[Math.floor(r() * woods.length)];
+    for (let y = 0; y < h; y += 16) { let x = -r() * 60; while (x < w) { const bw = 40 + r() * 90; g.fillStyle = pick(); g.fillRect(x, y, bw, 16); g.strokeStyle = 'rgba(30,18,8,0.55)'; g.strokeRect(x, y, bw, 16); x += bw; } }
+    const block = (x, top, bw, col) => { g.fillStyle = col; g.fillRect(x, top, bw, h - 40 - top); g.strokeStyle = '#2a1a0c'; g.lineWidth = 3; g.strokeRect(x, top, bw, h - 40 - top); g.fillStyle = 'rgba(30,18,8,0.7)'; for (let yy = top + 14; yy < h - 60; yy += 26) for (let xx = x + 10; xx < x + bw - 12; xx += 22) g.fillRect(xx, yy, 9, 14); };
+    block(40, 150, 130, '#8a4a30'); block(180, 180, 110, '#a85f3c'); block(300, 40, 46, '#9a5434'); block(360, 160, 150, '#8a4a30'); block(530, 190, 90, '#c4a070'); block(630, 140, 100, '#8a4a30');
+    g.fillStyle = '#2a1a0c'; g.beginPath(); g.moveTo(296, 40); g.lineTo(323, 8); g.lineTo(350, 40); g.fill(); g.fillStyle = '#e8dcc0'; g.beginPath(); g.arc(323, 74, 14, 0, 7); g.fill(); // the Bell Tower
+    g.fillStyle = '#5e3d22'; g.fillRect(0, h - 40, w, 40);
+    g.strokeStyle = '#2a1a0c'; g.lineWidth = 14; g.strokeRect(0, 0, w, h);
+  });
+  // chemical structure diagram (Boiler Up Bar): a plain fused-ring drawing
+  A.add('chem', 512, 256, (g, w, h) => {
+    g.fillStyle = '#14120f'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d8c79a'; g.fillStyle = '#d8c79a'; g.lineWidth = 3;
+    const hex = (cx, cy, R2) => { const p = []; for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; p.push([cx + Math.cos(a) * R2, cy + Math.sin(a) * R2]); } g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke(); for (let i = 0; i < 6; i += 2) { const [a, b] = p[i], [c, d] = p[(i + 1) % 6]; g.beginPath(); g.moveTo(a * 0.8 + cx * 0.2, b * 0.8 + cy * 0.2); g.lineTo(c * 0.8 + cx * 0.2, d * 0.8 + cy * 0.2); g.stroke(); } };
+    hex(150, 128, 48); hex(233, 128, 48); hex(274, 200 - 0.0, 48);
+    g.beginPath(); g.moveTo(108, 104); g.lineTo(66, 80); g.lineTo(34, 100); g.moveTo(275, 104); g.lineTo(318, 80); g.lineTo(360, 104); g.lineTo(402, 80); g.lineTo(444, 104); g.moveTo(360, 104); g.lineTo(360, 150); g.stroke();
+    txt(g, 'OH', 34, 112, 26, '#d8c79a', { font: SANS }); txt(g, 'O', 360, 168, 26, '#d8c79a', { font: SANS }); txt(g, 'OH', 466, 116, 26, '#d8c79a', { font: SANS });
+    g.strokeStyle = GOLD; g.lineWidth = 8; g.strokeRect(4, 4, w - 8, h - 8);
+  });
+  A.add('exit', 192, 80, (g, w, h) => { g.fillStyle = '#f4f2ec'; g.fillRect(0, 0, w, h); txt(g, 'EXIT', w / 2, h / 2 + 2, 52, '#b3261e', { font: SANS, weight: 'bold', ls: 6 }); });
   // flags of the International Flag Display
   FLAGS.forEach((f, i) => A.add('flag' + i, 128, 80, (g, w, h) => drawFlag(g, f, w, h)));
   A.add('flagUSA', 192, 120, (g, w, h) => drawFlag(g, ['usa'], w, h));

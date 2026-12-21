@@ -5,8 +5,12 @@
 // bays and Grant St punched windows; and an upper mezzanine level (textbooks & course materials by course,
 // order pickup / rental returns counter, school supplies & calculators, graduation & diploma frames), reached by
 // an open two-flight stair and an elevator. The octagonal corner tower is the exterior's sealed display vitrine;
-// inside, its back walls carry the store's heritage graphics (est. 1940, birthplace of Purdue Pete) behind the
-// checkout. Local frame: x = east, z = south (rot 0), origin at world (322, 315).
+// inside, its back walls carry the store name behind the checkout. Local frame: x = east, z = south (rot 0),
+// origin at world (322, 315).
+// Referenced (purdueu.com, Purdue Libraries, Purdue Exponent): name and address, supplying Purdue since 1939, Purdue
+// Pete drawn for the store in 1940, departments (Men/Women/Kids/Gifts/Holiday/Graduation/Textbooks, Harry's, Triple
+// XXX, Champion, Vera Bradley), textbook buy/sell/rent, free dorm delivery, limited postal station, UPS Access Point,
+// "Official Textbook Source for Purdue Athletics". Layout, fixtures and finishes are estimates.
 import * as THREE from 'three';
 import {
   buildMerchAtlas, buildSignAtlas, drawWood, drawTile, drawCarpet, drawCeil, drawSlat, drawOak, drawMat, drawPeg, COURSES, DEPTS,
@@ -26,9 +30,9 @@ export function meta() {
     doors: [
       { out: [17.87, 41.8], outYaw: Math.PI, in: [18.0, 36.4], inYaw: 0, label: 'State St' },
       { out: [31.84, 42.1], outYaw: Math.PI, in: [31.95, 36.7], inYaw: 0, label: 'State St (east)' },
-      { out: [-1.95, 9.75], outYaw: Math.PI / 2, in: [2.9, 9.62], inYaw: -Math.PI / 2, label: 'Grant St' },
+      { out: [-1.95, 9.75], outYaw: Math.PI / 2, in: [4.3, 9.7], inYaw: -Math.PI / 2, label: 'Grant St' },
     ],
-    light: { color: 0xfff7ec, ground: 0xd9cfbd, hemi: 1.6, dir: 0.95, dirColor: 0xfff3e2, env: 0.42, sun: 0.3, exposure: 1.0 },
+    light: { color: 0xfff4e4, ground: 0xc9bb9f, hemi: 1.35, dir: 0.9, dirColor: 0xffefda, env: 0.34, sun: 0.3, exposure: 0.98 },
   };
 }
 
@@ -192,12 +196,15 @@ export async function build(ctx, K) {
   K.mat('wood', { map: K.tex('wood', 512, 512, drawWood), roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   K.mat('carpet', { map: K.tex('carpet', 256, 256, drawCarpet), roughness: 0.95 });
   K.mat('mat', { map: K.tex('mat', 64, 64, drawMat), roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  K.mat('wall', { color: '#f1eee8', roughness: 0.9 });
+  K.mat('wall', { color: '#e9e3d5', roughness: 0.9 });
   K.mat('wallBlack', { color: '#1d1d1f', roughness: 0.8 });
   K.mat('wallGold', { color: '#cdb68b', roughness: 0.8 });
+  K.mat('wallChar', { color: '#3a372f', roughness: 0.85, emissive: new THREE.Color('#1a170f') });
   K.mat('ceil', { map: K.tex('ceil', 128, 128, drawCeil), roughness: 0.95 });
   K.mat('ceilDark', { color: '#2b2b2e', roughness: 0.95 });
-  K.mat('light', { color: '#ffffff', emissive: new THREE.Color('#fff7ea'), emissiveIntensity: 1.7, roughness: 0.4 });
+  K.mat('light', { color: '#ffffff', emissive: new THREE.Color('#fff2dc'), emissiveIntensity: 1.35, roughness: 0.4 });
+  K.mat('xmas', { color: '#2c5a2e', roughness: 0.85 });
+  K.mat('oldGold', { color: '#cfb991', roughness: 0.55, metalness: 0.15 });
   K.mat('chrome', { color: '#c8ccd0', metalness: 0.9, roughness: 0.22 });
   K.mat('blackMetal', { color: '#1f1f21', metalness: 0.5, roughness: 0.45 });
   K.mat('oak', { map: oakTex, roughness: 0.55 });
@@ -267,7 +274,8 @@ export async function build(ctx, K) {
   K.ceiling('ceilDark', FRONT, C2, { tile: 2 });
   // slab edge fascia + soffit band
   const eX0 = westX(EDGE), eX1 = snap(29.2, EDGE, 0.1).x, fasc0 = 4.9;
-  K.box('whiteLam', (fasc0 + eX1) / 2, (C1 + F2) / 2, EDGE + 0.12, eX1 - fasc0, F2 - C1, 0.24, { solid: false });
+  K.box('wallBlack', (fasc0 + eX1) / 2, (C1 + F2) / 2, EDGE + 0.12, eX1 - fasc0, F2 - C1, 0.24, { solid: false });
+  K.box('oldGold', (fasc0 + eX1) / 2, C1 - 0.025, EDGE + 0.12, eX1 - fasc0, 0.05, 0.27, { solid: false });
 
   // ---------- outer walls with the real openings
   const merge = (rects) => {
@@ -280,14 +288,35 @@ export async function build(ctx, K) {
     }
     return out;
   };
-  const doorSolids = [];
   for (let i = 0; i < S.length; i++) {
     const a = S[i], b = S[(i + 1) % S.length], tag = tagOf[i], ln = lines[i];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], nI = ln.nIn, ry = Math.atan2(-u[1], u[0]);
     const at = (s, off) => [a[0] + u[0] * s + nI[0] * off, a[1] + u[1] * s + nI[1] * off];
     const fts = EX.feats.filter((f) => f.side === tag).map((f) => { const c = L(f.c); return { ...f, s: (c[0] - a[0]) * u[0] + (c[1] - a[1]) * u[1] }; });
     const ops = merge(fts.map((f) => ({ a: f.s - f.w / 2, b: f.s + f.w / 2, y0: f.y0, y1: f.y1 })));
-    K.wall('wall', a[0], a[1], b[0], b[1], { h: C2, t: 0.2, openings: ops });
+    K.wall(tag === 'T' ? 'wallChar' : 'wall', a[0], a[1], b[0], b[1], { h: C2, t: 0.2, openings: ops });
+    if (tag === 'T') { const m = at(0.04, 0.115); K.box('oldGold', m[0], C2 / 2, m[1], 0.05, C2, 0.03, { ry, solid: false }); }
+    // fixture valances: a black band with a gold pinstripe at the head of the walls on both levels
+    {
+      const za = a[1], zb = b[1], tAt = (z) => Math.max(0, Math.min(1, (z - za) / (zb - za || 1e-9)));
+      const span = (below) => { // part of the edge (metres along) on one side of the mezzanine line
+        if (Math.abs(zb - za) < 1e-6) return (za <= EDGE) === below ? [0, len] : null;
+        const t = tAt(EDGE), lo = below === (zb > za) ? [0, t] : [t, 1];
+        return lo[1] - lo[0] > 0.01 ? [lo[0] * len, lo[1] * len] : null;
+      };
+      const band = (sp, y0, y1) => {
+        if (!sp || sp[1] - sp[0] < 0.3) return;
+        const m = at((sp[0] + sp[1]) / 2, 0.115);
+        K.box('wallBlack', m[0], (y0 + y1) / 2, m[1], sp[1] - sp[0], y1 - y0, 0.035, { ry, solid: false });
+        const g = at((sp[0] + sp[1]) / 2, 0.138);
+        K.box('oldGold', g[0], y0 + 0.07, g[1], sp[1] - sp[0], 0.045, 0.012, { ry, solid: false });
+      };
+      if (tag !== 'T') {
+        band(span(true), 3.66, C1 - 0.02);
+        band(span(true), C2 - 0.62, C2 - 0.02);
+        band(span(false), C2 - 0.72, C2 - 0.02);
+      }
+    }
     // baseboards (ground) between door openings; upper-level baseboard where the wall bounds the mezzanine
     const doorOps = ops.filter((o) => o.y0 < 0.3);
     let s0 = 0;
@@ -339,9 +368,11 @@ export async function build(ctx, K) {
           for (const [y, h] of [[0.1, 0.2], [hgt - 0.04, 0.08]]) K.box('alum', m[0], y, m[1], lw - 0.04, h, 0.06, { ry, solid: false });
           const pb = at(sc, off + 0.07); K.box('chrome', pb[0], 1.05, pb[1], lw - 0.25, 0.04, 0.04, { ry, solid: false });
         }
-        const m = at(f.s, off); doorSolids.push([m[0], m[1]]); K.solid(m[0], m[1], f.w + 0.1, 0.16, { ry, y0: 0, y1: 3 });
+        // thick enough that the camera boom (sampled every ~0.23 m) cannot slip through the closed doors
+        const m = at(f.s, -0.17); K.solid(m[0], m[1], f.w + 0.1, 0.52, { ry, y0: 0, y1: 3 });
         const ex = at(f.s, 0.14); SB.plane(ex[0], f.kind === 'sdoor' ? 4.25 : f.y1 + 0.4, ex[1], 0.38, 0.16, { ry: facing(nI), cell: 'exit' });
         const mt = at(f.s, 1.2); K.floor('mat', rect(-f.w / 2 - 0.3, -1.0, f.w / 2 + 0.3, 1.0).map(([px, pz]) => [mt[0] + px * u[0] + pz * nI[0], mt[1] + px * u[1] + pz * nI[1]]), 0.008, { tile: 0.5 });
+        SB.plane(mt[0], 0.016, mt[1], 1.15, 1.15, { rx: -Math.PI / 2, ry: Math.atan2(-nI[0], -nI[1]), cell: 'motionP' });
       }
     }
   }
@@ -353,10 +384,10 @@ export async function build(ctx, K) {
     K.box('rubber', x, 0.06, z, 0.54, 0.12, 0.54, { solid: false }); K.box('rubber', x, F2 + 0.06, z, 0.54, 0.12, 0.54, { solid: false });
   }
   const SZ = 24.85, SW = 2.2, sz0 = SZ - SW / 2, sz1 = SZ + SW / 2;
-  const f1 = K.stairs('whiteLam', 13.6, SZ, -1, 0, SW, 13, RISE, RUN, 0, { solidBelow: true });
-  K.box('whiteLam', f1.x - 0.7, f1.y / 2, SZ, 1.4, f1.y, SW, { walk: true }); K.box('oak', f1.x - 0.7, f1.y + 0.01, SZ, 1.42, 0.02, SW + 0.02, { solid: false });
-  const f2 = K.stairs('whiteLam', f1.x - 1.4, SZ, -1, 0, SW, 13, RISE, RUN, f1.y, { solidBelow: true });
-  K.box('whiteLam', (f2.x + f1.x - 1.4) / 2, f1.y / 2, SZ, f1.x - 1.4 - f2.x, f1.y, SW - 0.02);
+  const f1 = K.stairs('wallBlack', 13.6, SZ, -1, 0, SW, 13, RISE, RUN, 0, { solidBelow: true });
+  K.box('wallBlack', f1.x - 0.7, f1.y / 2, SZ, 1.4, f1.y, SW, { walk: true }); K.box('oak', f1.x - 0.7, f1.y + 0.01, SZ, 1.42, 0.02, SW + 0.02, { solid: false });
+  const f2 = K.stairs('wallBlack', f1.x - 1.4, SZ, -1, 0, SW, 13, RISE, RUN, f1.y, { solidBelow: true });
+  K.box('wallBlack', (f2.x + f1.x - 1.4) / 2, f1.y / 2, SZ, f1.x - 1.4 - f2.x, f1.y, SW - 0.02);
   for (let i = 0; i < 26; i++) { // nosings
     const fl = i < 13 ? 0 : 1, j = i % 13, x0 = fl ? f1.x - 1.4 : 13.6, y = (fl ? f1.y : 0) + (j + 1) * RISE;
     K.box('oak', x0 - RUN * (j + 0.5), y + 0.012, SZ, RUN + 0.02, 0.024, SW + 0.02, { solid: false });
@@ -444,10 +475,10 @@ export async function build(ctx, K) {
 
   /** nesting table with folded stacks (o.tiers: 2 adds a low riser), solid footprint */
   function table(x, z, w, d, ry = 0, o = {}) {
-    const h = o.h ?? 0.82, T = fr(x, z, ry);
+    const yb = o.y ?? 0, h = yb + (o.h ?? 0.82), T = fr(x, z, ry);
     K.box('oak', x, h - 0.025, z, w, 0.05, d, { ry, solid: false });
-    K.box('blackMetal', x, (h - 0.05) / 2, z, w - 0.1, h - 0.05, d - 0.1, { ry, solid: false });
-    K.solid(x, z, w, d, { ry, y0: 0, y1: h });
+    K.box('blackMetal', x, (yb + h - 0.05) / 2, z, w - 0.1, h - yb - 0.05, d - 0.1, { ry, solid: false });
+    K.solid(x, z, w, d, { ry, y0: yb, y1: h });
     const kinds = o.kinds || STK, nx = Math.max(1, Math.floor(w / 0.38)), nz = Math.max(1, Math.floor(d / 0.42));
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
       const k = kinds[(i + j * 3 + Math.floor(R() * 2)) % kinds.length], sh = 0.12 + R() * 0.16;
@@ -561,6 +592,7 @@ export async function build(ctx, K) {
     const f = fr(x, z, ry), [px, pz] = f(0, 0.145); MB.plane(px, y + 0.38, pz, 0.24, cell === 'printP' ? 0.24 : 0.09, { ry, cell });
     MB.geo(NECK, M4(x, y + 0.64, z), '#f2f0ec');
   }
+  const GOWN = proto(new THREE.CylinderGeometry(0.21, 0.36, 1.2, 14, 1, true));
   const BUST = proto(new THREE.CapsuleGeometry(0.19, 0.28, 3, 10)), ARM = proto(new THREE.CapsuleGeometry(0.055, 0.42, 2, 6));
   const NECK = proto(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 8)), HEAD = proto(new THREE.SphereGeometry(0.11, 10, 8)), LEG = proto(new THREE.CapsuleGeometry(0.075, 0.74, 2, 8));
   /** full mannequin (white gloss form), facing +z rotated by ry, standing at height y */
@@ -626,7 +658,7 @@ export async function build(ctx, K) {
     const candy = (u, bw, y, T, ry, i) => boxes(u, bw, y, T, ry, i, ['#4a2a18', '#cfb991', '#141414', '#7a1f2b']);
     gondola(14.72, 30.4, Math.PI / 2, 2.4, 1.3, 0.5, [0.3, 0.65, 1.0], candy, candy, { back: '#1d1d1f', frame: '#2b2b2d' });
   }
-  // --- tower walls behind checkout: heritage graphics
+  // --- tower walls behind checkout: store name, school marks and Purdue Pete
   {
     const fN = (k) => { const t = th0 + (k + 0.5) * Math.PI / 4; return [Math.cos(t), Math.sin(t)]; };
     const fc = (k, off = 4.62) => { const n = fN(k); return [TC[0] + n[0] * off, TC[1] + n[1] * off]; };
@@ -634,16 +666,23 @@ export async function build(ctx, K) {
     const p5 = fc(5), p4 = fc(4), p6 = fc(6), p3 = fc(3);
     SB.plane(p5[0], 2.05, p5[1], 3.3, 0.83, { ry: facing(n5), cell: 'logo' });
     SB.plane(p5[0], 6.1, p5[1], 2.6, 2.6, { ry: facing(n5), cell: 'motionP' });
-    SB.plane(p4[0], 6.0, p4[1], 3.5, 1.75, { ry: facing(n4), cell: 'heritage' });
+    SB.plane(p4[0], 5.7, p4[1], 1.6, 2.0, { ry: facing(n4), cell: 'peteFrame' });
     SB.plane(p6[0], 5.6, p6[1], 3.3, 0.83, { ry: facing(n6), cell: 'since' });
     SB.plane(p3[0], 6.0, p3[1], 3.4, 0.85, { ry: facing(n3), cell: 'boilerUp' });
-    for (const k of [3, 4, 5, 6]) { const p = fc(k, 4.6); K.box('wallGold', p[0], 4.55, p[1], 3.75, 0.12, 0.04, { ry: facing(fN(k)) + Math.PI / 2 * 0 , solid: false }); }
+    for (const k of [3, 4, 5, 6]) { const p = fc(k, 4.615); K.box('wallGold', p[0], 4.55, p[1], 3.75, 0.12, 0.04, { ry: facing(fN(k)), solid: false }); K.box('wallGold', p[0], 7.55, p[1], 3.75, 0.06, 0.04, { ry: facing(fN(k)), solid: false }); }
   }
   // --- entrance zone: security pedestals, Pete standee, plants
-  for (const x of [16.75, 19.15]) { const z = southZ(x) - 0.75; K.box('whiteLam', x, 0.8, z, 0.06, 1.6, 0.42); K.box('blackMetal', x, 0.04, z, 0.12, 0.08, 0.5, { solid: false }); }
-  for (const x of [30.95, 32.9]) { const z = southZ(x) - 0.75; K.box('whiteLam', x, 0.8, z, 0.06, 1.6, 0.42); }
+  // security pedestals stand clear of the window platforms so nobody can get wedged between them and a mannequin
+  // Open-frame gates right at the doors (a solid slab here filled the edge of the entry view).
+  for (const x of [17.12, 18.68, 31.15, 32.75]) {
+    const z = southZ(x) - 0.22;
+    for (const d of [-0.18, 0.18]) K.box('chrome', x, 0.78, z + d, 0.035, 1.56, 0.035, { solid: false });
+    for (const y of [0.55, 1.55]) K.box('chrome', x, y, z, 0.035, 0.035, 0.4, { solid: false });
+    K.box('blackMetal', x, 0.04, z, 0.12, 0.08, 0.5, { solid: false });
+    K.solid(x, z, 0.06, 0.42, { y0: 0, y1: 1.6 });
+  }
   SB.plane(15.4, 1.0, 34.9, 1.0, 2.0, { ry: 0.5, cell: 'pete', double: true }); K.solid(15.4, 34.9, 0.6, 0.3, { ry: 0.5, y0: 0, y1: 2 }); K.box('blackMetal', 15.4, 0.02, 34.9, 0.6, 0.04, 0.3, { ry: 0.5, solid: false });
-  plant(2.0, 7.0); plant(2.1, 12.5); plant(28.3, 36.9, 1.1);
+  plant(1.95, 5.9); plant(2.1, 12.5); plant(28.3, 36.9, 1.1);
   // --- storefront window displays (seen from the street and from inside)
   const platform = (x0, x1) => { const zf = southZ((x0 + x1) / 2), z = zf - 0.6; K.box('wallBlack', (x0 + x1) / 2, 0.2, z, x1 - x0, 0.4, 1.1); K.box('oak', (x0 + x1) / 2, 0.41, z, x1 - x0 + 0.02, 0.02, 1.12, { solid: false }); return z; };
   { let z = platform(15.25, 16.85); mannequin(16.05, 0.42, z, 0, '#161617', 'printP'); z = platform(19.05, 20.65); mannequin(19.85, 0.42, z, 0, '#cfb991', 'printBU', '#141414'); }
@@ -731,8 +770,10 @@ export async function build(ctx, K) {
   { // mural on the inside of the State St wall above the storefronts
     const i = tagOf.indexOf('S'), a = S[i], b = S[(i + 1) % S.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], n = lines[i].nIn;
     const s0 = 2.3, s1 = len - 0.4, m = [a[0] + u[0] * (s0 + s1) / 2 + n[0] * 0.115, a[1] + u[1] * (s0 + s1) / 2 + n[1] * 0.115];
-    SB.plane(m[0], 6.35, m[1], s1 - s0, (s1 - s0) / 8, { ry: facing(n), cell: 'mural' });
-    K.box('gold', m[0] - n[0] * 0.0, 4.55, m[1], s1 - s0, 0.08, 0.05, { ry: Math.atan2(-u[1], u[0]), solid: false });
+    const bw = Math.min(24, s1 - s0);
+    K.box('wallBlack', m[0] - n[0] * 0.01, 5.9, m[1] - n[1] * 0.01, s1 - s0, 1.7, 0.02, { ry: Math.atan2(-u[1], u[0]), solid: false });
+    SB.plane(m[0] + n[0] * 0.012, 5.9, m[1] + n[1] * 0.012, bw, bw / 16, { ry: facing(n), cell: 'deptBand' });
+    K.box('gold', m[0], 4.55, m[1], s1 - s0, 0.08, 0.05, { ry: Math.atan2(-u[1], u[0]), solid: false });
   }
   SB.plane(18.6, (C1 + F2) / 2, EDGE + 0.245, 11, 0.5, { cell: 'fascia' });
   for (const [x, cell] of [[13.0, 'bannerP'], [16.6, 'bannerG'], [20.2, 'bannerP'], [23.8, 'bannerG'], [27.4, 'bannerP']]) {
@@ -795,6 +836,112 @@ export async function build(ctx, K) {
   plant(5.9, 22.4, 0.9, Y); plant(17.6, 22.4, 0.9, Y);
   { const w = snap(1, 20.4, 0.11); SB.plane(w.x, Y + 2.0, w.z, 1.0, 1.5, { ry: w.ry, cell: 'poster1' }); }
 
+  // ======================================================================== WALL & FLOOR DRESSING
+  const E2 = Math.PI / 2;
+  /** framed garment on a wall: black frame, cream mat, jersey */
+  function framed(x, y, z, ry, cell = 'jersey', w = 1.0, h = 1.15) {
+    const T = fr(x, z, ry), [ax, az] = T(0, 0.02), [bx, bz] = T(0, 0.05), [cx, cz] = T(0, 0.062);
+    K.box('blackMetal', ax, y, az, w, h, 0.03, { ry, solid: false });
+    K.box('whiteLam', bx, y, bz, w - 0.12, h - 0.12, 0.012, { ry, solid: false });
+    MB.plane(cx, y, cz, w - 0.2, h - 0.2, { ry, cell });
+  }
+  /** high display ledge with busts and folded stacks above a fixture wall */
+  function ledge(x, z, ry, w, y, seed = 0) {
+    const T = fr(x, z, ry), [cx, cz] = T(0, 0.24);
+    K.box('oak', cx, y, cz, w, 0.05, 0.46, { ry, solid: false });
+    const [fx, fz] = T(0, 0.475); K.box('oldGold', fx, y - 0.005, fz, w, 0.075, 0.015, { ry, solid: false });
+    const n = Math.floor(w / 0.95), C = ['#161617', '#cfb991', '#9b9c9f', '#ecebe6'];
+    for (let i = 0; i < n; i++) {
+      const u = -w / 2 + (i + 0.5) * w / n;
+      if ((i + seed) % 2 === 0) { const [px, pz] = T(u, 0.25); const c = C[(i + seed) % 4]; bust(px, y + 0.025, pz, ry, c === '#cfb991' || c === '#ecebe6' ? 'printBU' : 'printP', c); }
+      else for (let k = 0; k < 2; k++) { const s = STK[(i + k + seed) % STK.length], [px, pz] = T(u - 0.18 + k * 0.36, 0.24); MB.box(px, y + 0.14, pz, 0.32, 0.23, 0.32, { ry, front: 'stack' + s, top: 'foldTop' + s }); }
+    }
+  }
+  /** column sleeve: black base with gold trim and a vertical school-name decal on every face */
+  function sleeve(x, z, yb) {
+    K.box('wallBlack', x, yb + 0.55, z, 0.54, 0.86, 0.54, { solid: false });
+    for (const y of [1.0, 3.45]) K.box('oldGold', x, yb + y, z, 0.54, 0.06, 0.54, { solid: false });
+    for (let k = 0; k < 4; k++) { const ry = k * E2; SB.plane(x + Math.sin(ry) * 0.256, yb + 2.45, z + Math.cos(ry) * 0.256, 0.3, 1.6, { ry, cell: 'vPurdue' }); }
+  }
+  for (const [x, z] of COLS_XZ) { if (z < 20) { sleeve(x, z, 0); sleeve(x, z, F2); } else sleeve(x, z, F2); }
+  // soffit beams with track heads under the mezzanine floor
+  for (const [z, x0, x1] of [[8.8, 1.3, 19.8], [16.6, 1.3, 28.9]]) {
+    K.box('wallBlack', (x0 + x1) / 2, C1 - 0.11, z, x1 - x0, 0.2, 0.42, { solid: false });
+    K.box('oldGold', (x0 + x1) / 2, C1 - 0.215, z, x1 - x0, 0.012, 0.44, { solid: false });
+    for (let x = x0 + 1.0; x < x1 - 0.5; x += 1.7) { K.cyl('blackMetal', x, C1 - 0.29, z, 0.055, 0.07, 0.15, { seg: 8, solid: false }); K.cyl('light', x, C1 - 0.37, z, 0.05, 0.05, 0.008, { seg: 8, solid: false }); }
+  }
+  // front hall: high ledges over the sweatshirt and hat walls, framed jerseys, school-name lettering + pennants
+  { const w = snap(28.9, 27.8, 0.1); ledge(w.x, w.z, w.ry, 7.4, 3.72, 0); }
+  { const w = snap(34.9, 34.7, 0.1); ledge(w.x, w.z, w.ry, 4.0, 2.82, 1); }
+  { const w = snap(31.95, 32.2, 0.11), T = fr(w.x, w.z, w.ry); for (let i = -1; i <= 1; i++) { const [px, pz] = T(i * 1.6, 0); framed(px, 4.7, pz, w.ry); } }
+  { const w = snap(westX(31.6), 31.6, 0.12), T = fr(w.x, w.z, w.ry);
+    SB.plane(w.x, 6.45, w.z, 5.4, 1.35, { ry: w.ry, cell: 'purdueBig' });
+    for (let i = 0; i < 6; i++) { const [px, pz] = T(-3.25 + i * 1.3, 0.01); MB.plane(px, 5.15 + (i % 2) * 0.1, pz, 1.15, 0.43, { ry: w.ry, cell: 'pennant' }); }
+    for (let i = -1; i <= 1; i++) { const [px, pz] = T(i * 2.1, 0); framed(px, 4.0, pz, w.ry, i ? 'flag' : 'jersey', i ? 1.5 : 0.95, i ? 0.95 : 1.05); }
+  }
+  // holiday display (the store's "Holiday" department): tree, wrapped boxes, gift table
+  {
+    const tx = 3.1, tz = 7.4;
+    K.cyl('pot', tx, 0.2, tz, 0.34, 0.26, 0.4, { seg: 12, solid: false });
+    for (const [y, r, h] of [[0.35, 0.66, 1.0], [0.95, 0.53, 0.9], [1.5, 0.4, 0.8], [2.0, 0.27, 0.65]]) K.add('xmas', new THREE.ConeGeometry(r, h, 14), M4(tx, y + h / 2, tz));
+    const BALL = proto(new THREE.SphereGeometry(0.05, 7, 5));
+    for (let i = 0; i < 46; i++) { const t = i / 46, y = 0.5 + t * 1.95, rr = 0.6 * (1 - t) + 0.1, a = i * 2.4; MB.geo(BALL, M4(tx + Math.cos(a) * rr, y, tz + Math.sin(a) * rr), ['#cfb991', '#daaa00', '#f4f1ea', '#141414'][i % 4]); }
+    K.add('gold', new THREE.OctahedronGeometry(0.16), M4(tx, 2.78, tz));
+    for (let i = 0; i < 9; i++) { const a = i * 0.72 + 0.2, rr = 0.52 + (i % 3) * 0.08, s = 0.16 + (i % 3) * 0.07, c = ['#141414', '#cfb991', '#f4f1ea', '#8e6f3e'][i % 4], x = tx + Math.cos(a) * rr, z = tz + Math.sin(a) * rr; MB.box(x, s / 2, z, s * 1.2, s, s * 1.1, { ry: a, c }); MB.box(x, s + 0.004, z, s * 1.22, 0.008, 0.035, { ry: a, c: i % 4 === 1 ? '#141414' : '#cfb991' }); }
+    K.solidCircle(tx, tz, 0.78, 0, 2.6);
+    table(5.0, 7.9, 1.0, 1.1, 0, { kinds: ['Gold', 'Blk', 'White'] });
+    for (let i = 0; i < 4; i++) MB.box(4.72 + i * 0.19, 0.82 + 0.2 + 0.12, 7.9, 0.16, 0.22, 0.16, { c: '#cfb991', front: 'mugWrap' });
+    sign1(4.2, 3.25, 7.9, 1.5, 0.375, 0, 'h_holiday');
+  }
+  // Vera Bradley quilted bags
+  {
+    table(10.4, 7.8, 1.6, 1.1, 0, { kinds: ['White'] });
+    for (let i = 0; i < 8; i++) {
+      const x = 9.82 + (i % 4) * 0.39, z = 7.55 + Math.floor(i / 4) * 0.5, q = 'quilt' + (i % 3), y = 1.06 + (i % 2) * 0.03;
+      MB.box(x, y + 0.02, z, 0.3, 0.26 + (i % 2) * 0.06, 0.18, { front: q, top: q, fc: '#ffffff', tc: '#ffffff', c: ['#1f3a63', '#6b2a4f', '#274e3d'][i % 3] });
+      K.add('chrome', new THREE.TorusGeometry(0.09, 0.012, 4, 12, Math.PI), M4(x, y + 0.17 + (i % 2) * 0.03, z));
+    }
+    sign1(10.4, 3.25, 7.8, 1.5, 0.375, 0, 'h_vera');
+  }
+  // accessories table, outerwear rail, loungewear rail
+  table(14.6, 14.4, 1.2, 1.6, 0, { kinds: ['Gray', 'Gold', 'Blk'], sign: 'newTent' });
+  straightRack(14.6, 17.3, 1.9, E2, ['#141414', '#cfb991', '#3b3c40']);
+  straightRack(8.0, 14.6, 1.7, E2, ['#9b9c9f', '#141414', '#ecebe6']);
+  // store directory stand and shopping baskets just inside the State St doors
+  {
+    const x = 21.55, z = 36.0;
+    K.box('blackMetal', x, 0.03, z, 0.6, 0.06, 0.4, { solid: false }); K.box('blackMetal', x, 0.6, z, 0.05, 1.1, 0.05, { solid: false });
+    K.box('blackMetal', x, 1.5, z, 0.88, 1.14, 0.04, { solid: false });
+    SB.plane(x, 1.5, z + 0.025, 0.82, 1.09, { cell: 'directory' }); SB.plane(x, 1.5, z - 0.025, 0.82, 1.09, { ry: Math.PI, cell: 'directory' });
+    K.solid(x, z, 0.9, 0.4, { y0: 0, y1: 2.1 });
+    for (let i = 0; i < 6; i++) { K.box('blackMetal', 14.45, 0.09 + i * 0.085, 37.55, 0.52, 0.07, 0.36, { solid: false }); K.box('oldGold', 14.45, 0.125 + i * 0.085, 37.55, 0.53, 0.012, 0.37, { solid: false }); }
+    K.solid(14.45, 37.55, 0.56, 0.4, { y0: 0, y1: 0.62 });
+  }
+  // ---------- upper level
+  table(5.2, 18.6, 1.7, 1.0, 0, { y: F2, kinds: ['Gold', 'Blk'] });
+  table(11.6, 18.6, 1.7, 1.0, 0, { y: F2, kinds: ['Gray', 'White', 'Blk'], sign: 'newTent' });
+  for (let i = 0; i < 4; i++) MB.box(4.6 + i * 0.4, F2 + 0.82 + 0.2 + 0.07, 18.6, 0.22, 0.14, 0.28, { c: '#222222', front: i % 2 ? 'notebook' : 'notebookG', top: i % 2 ? 'notebook' : 'notebookG', tc: '#ffffff' });
+  { const w = snap(westX(8.4), 8.4, 0.5); SB.plane(w.x, F2 + 3.0, w.z, 3.2, 0.8, { ry: w.ry, cell: 'h_athletics' }); }
+  { // limited postal station + UPS Access Point counter
+    const cx = 18.55, cz = 15.9;
+    K.box('wallBlack', cx, F2 + 0.52, cz, 0.65, 1.04, 2.6); K.box('counterTop', cx, F2 + 1.055, cz, 0.75, 0.03, 2.7, { solid: false });
+    K.box('oldGold', cx - 0.335, F2 + 0.8, cz, 0.012, 0.06, 2.6, { solid: false });
+    register(cx + 0.05, F2 + 1.07, cz - 0.5, -E2);
+    K.box('steel', cx, F2 + 1.11, cz + 0.6, 0.4, 0.07, 0.4, { solid: false }); // parcel scale
+    MB.box(cx, F2 + 1.24, cz + 0.6, 0.3, 0.2, 0.26, { c: '#b89466', front: 'box' });
+    shelfUnit(20.05, cz, -E2, 2.6, 2.0, 0.42, [0.35, 0.8, 1.25, 1.65], (u, bw, y, T, ry, i) => boxes(u, bw, y, T, ry, i, ['#b89466', '#a98455', '#c8a878', '#efe9dc']), { y0: F2, back: '#2b2b2d', frame: '#2b2b2d' });
+    sign1(cx, F2 + 2.75, cz, 2.2, 0.55, E2, 'h_postal', C2);
+  }
+  // graduation: forms in black gowns and caps
+  for (const [x, z] of [[27.9, 13.9], [27.9, 21.9]]) {
+    K.cyl('blackMetal', x, F2 + 0.02, z, 0.26, 0.27, 0.04, { seg: 14, solid: false });
+    MB.geo(GOWN, M4(x, F2 + 0.92, z, 0, 1, 1, 0.7), '#141416');
+    mannequin(x, F2, z, -E2, '#141416', 'printP', '#141416');
+    MB.box(x, F2 + 1.87, z, 0.2, 0.07, 0.2, { c: '#141416' }); MB.box(x, F2 + 1.915, z, 0.36, 0.02, 0.36, { ry: Math.PI / 4, c: '#141416' });
+    MB.box(x - 0.16, F2 + 1.83, z + 0.1, 0.015, 0.18, 0.015, { c: '#daaa00' });
+    for (const s of [-0.07, 0.07]) MB.box(x - 0.17, F2 + 1.22, z + s, 0.012, 0.6, 0.06, { c: '#cfb991' });
+  }
+
   // ======================================================================== PEOPLE
   const STAFF = '#1b1b1b';
   const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
@@ -811,7 +958,7 @@ export async function build(ctx, K) {
   P(16.3, 35.8, face(16.3, 35.8, 15.4, 34.9)); P(16.9, 36.1, face(16.9, 36.1, 15.4, 34.9)); // photo with Pete
   // women's / tees tables, round racks, sweatshirt wall
   for (const [x, z] of [[22.8, 26.6], [26.2, 26.6], [22.8, 30.4], [26.2, 30.4]]) { P(x - 0.95, z + (R() - 0.5), E); P(x + 0.95, z + (R() - 0.5), -E); if (R() < 0.6) P(x + (R() - 0.5) * 0.6, z - 1.3, 0); }
-  P(22.8, 35.3, Math.PI); P(23.6, 34.0, -E); P(26.2, 33.3, 0); P(27.1, 34.9, face(27.1, 34.9, 26.2, 34.3));
+  P(22.8, 35.3, Math.PI); P(23.78, 34.0, -E); P(26.2, 33.3, 0); P(27.1, 34.9, face(27.1, 34.9, 26.2, 34.3));
   P(27.9, 25.8, E); P(27.95, 29.0, E, { phone: 0.8 }); P(27.9, 30.6, E); P(27.3, 31.1, face(27.3, 31.1, 27.9, 30.6));
   // hats & SE corner
   P(30.6, 33.1, Math.PI); P(31.4, 33.15, Math.PI); P(33.2, 33.1, Math.PI); P(33.9, 33.7, E + 0.3); P(33.9, 36.6, Math.PI); P(32.7, 35.4, E); P(30.75, 34.2, -E);
@@ -878,8 +1025,33 @@ export async function build(ctx, K) {
   P(10.4, 13.0, -0.5, { h: 0.6 }); P(10.9, 12.9, -0.3); P(16.4, 24.15, face(16.4, 24.15, 13.6, 24.85)); P(15.6, 23.95, -E + 0.2);
   P(5.7, 12.9, 0.4); P(6.3, 15.0, Math.PI / 4, { h: 0.62 }); P(23.9, 37.1, 0.1); P(19.0, 13.5, E, { phone: 0.9 });
 
+  // ---------- exterior shell
+  // The exterior model builds its own little lit "rooms" behind the storefront and door glass (back wall painted with
+  // shelving, side walls, floor, display table). Those sit inside this interior (the shelf wall stood right in front of
+  // the State St doors), so hide them while we are inside and restore them as soon as we leave.
+  const ext = ctx.scene.getObjectByName('University Book Store');
+  if (ext) {
+    const ROOM = new Set(['ubsInterior', 'ubsMerch', 'ubsCeiling', 'wood', 'white', 'goldPaint', 'black', 'ubsHoodie', 'ubsGlass']);
+    const rooms = []; ext.traverse((o) => { if (o.isMesh && ROOM.has(o.name)) rooms.push(o); });
+    let hidden = false;
+    const show = (v) => { for (const m of rooms) m.visible = v; hidden = !v; };
+    K.onUpdate(() => { if (!hidden) show(false); });
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+    const guard = new THREE.Mesh(gg, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false }));
+    guard.name = 'bookstore-shell-guard'; guard.frustumCulled = false;
+    guard.onBeforeRender = () => { if (hidden && ctx.interiors?.current !== 'bookstore') show(true); };
+    ctx.scene.add(guard);
+  }
+
+  // shoppers at the holiday, gift and upper-level displays
+  P(5.0, 9.0, Math.PI); P(5.95, 7.9, -E2); P(3.9, 9.35, face(3.9, 9.35, 3.3, 7.9), { h: 0.66 }); P(10.0, 8.85, Math.PI); P(11.0, 8.85, Math.PI - 0.2);
+  P(10.4, 6.85, 0, { top: STAFF }); P(13.65, 14.2, E2); P(15.55, 14.9, -E2, { phone: 0.5 }); P(13.95, 17.6, E2); P(8.75, 15.2, -E2);
+  P(21.0, 36.9, 0.5); P(22.3, 36.6, face(22.3, 36.6, 21.55, 36.0));
+  P(5.0, 19.6, Math.PI, { y: F2 }); P(11.3, 19.65, Math.PI, { y: F2 }); P(12.8, 18.5, -E2, { y: F2 });
+  P(19.25, 15.4, -E2, { y: F2, top: STAFF }); P(17.85, 15.4, E2, { y: F2, pack: 0.8 }); P(17.8, 16.5, E2, { y: F2 });
+  P(26.9, 14.4, face(26.9, 14.4, 27.9, 13.9), { y: F2 }); P(26.8, 21.6, face(26.8, 21.6, 27.9, 21.9), { y: F2 });
+
   // ---------- finish batches
   K.extra.push(MB.mesh(merchMat, 'ubsMerchBatch'));
   SBs.forEach((b, i) => { if (b.p.length) K.extra.push(b.mesh(signMats[i], 'ubsSignBatch' + i)); });
-  void doorSolids;
 }

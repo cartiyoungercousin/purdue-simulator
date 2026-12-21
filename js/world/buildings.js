@@ -70,7 +70,7 @@ function makeMaterials(ctx, tex) {
 
   const roof = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   patch(roof, {
-    key: 'world-roof-v4', world: true, clouds: true,
+    key: 'world-roof-v6', world: true, clouds: true,
     uniforms: { tRoof: { value: tex.roof }, tShingle: { value: tex.shingle }, tConc: { value: tex.concrete }, uWet: U.uWet, uSnow: U.uSnow, ...photoArrayUniforms(['gravel', 'slate', 'concrete', 'rooftile'], 'CN') },
     vertexPars: 'attribute float aRT; varying float vRT; varying vec2 vRUv;',
     vBegin: 'vRT = aRT; vRUv = uv;',
@@ -86,15 +86,36 @@ function makeMaterials(ctx, tex) {
         if (vRT < 0.5) {
           rt_ = texture2D(tRoof, vRUv * 0.25).rgb;
           if (uGravelOn > 0.5 && rh_ < 0.55) { ruv_ = vRUv / 2.2; rt_ = phTC(PH_GRAVEL, ruv_).rgb * 6.0; rr_ = 0.95; rn_ = 0.8; if (uPHQ > 0.5) rnm_ = phTN(PH_GRAVEL, ruv_).rgb; }
+          { // membrane lap seams, patched repairs and ponding stains, so big roofs don't read as blank slabs
+            vec2 q_ = vRUv, fw_ = fwidth(q_);
+            float fade_ = 1.0 - smoothstep(0.12, 0.7, max(fw_.x, fw_.y));
+            float seam_ = max(step(fract(q_.x / 3.05), 0.03), step(fract(q_.y / 11.0), 0.009));
+            vec2 cell_ = floor((q_ + vec2(rh_ * 31.0, 0.0)) / vec2(6.1, 4.3));
+            float h_ = fract(sin(dot(cell_, vec2(12.99, 78.23))) * 43758.55);
+            float st_ = sin(q_.x * 0.21 + sin(q_.y * 0.13) * 2.0) * sin(q_.y * 0.17 + sin(q_.x * 0.11) * 2.0);
+            rt_ *= 1.0 - seam_ * fade_ * (rh_ < 0.55 ? 0.05 : 0.2);
+            rt_ *= h_ > 0.9 ? 0.82 : (h_ < 0.07 ? 1.14 : 1.0);
+            rt_ *= 1.0 - smoothstep(0.35, 0.95, st_) * 0.16;
+          }
         } else if (vRT < 1.5) {
           rt_ = texture2D(tShingle, vRUv * 0.5).rgb; rr_ = 0.78;
           if (uSlateOn > 0.5) { ruv_ = vRUv / 2.5; rt_ = phTC(PH_SLATE, ruv_).rgb * 24.0; rr_ = 0.6; rn_ = 0.9; if (uPHQ > 0.5) rnm_ = phTN(PH_SLATE, ruv_).rgb; }
         } else if (vRT < 2.5) {
           rt_ = texture2D(tConc, vRUv * 0.25).rgb * 1.15; rr_ = 0.92;
           if (uConcreteOn > 0.5) { ruv_ = vRUv / 3.0; rt_ = phTC(PH_CONCRETE, ruv_).rgb * 1.65; rn_ = 0.5; if (uPHQ > 0.5) rnm_ = phTN(PH_CONCRETE, ruv_).rgb; }
-        } else {
+        } else if (vRT < 3.5) {
           rt_ = texture2D(tShingle, vRUv * 0.5).rgb; rr_ = 0.72;
           if (uRooftileOn > 0.5) { ruv_ = vRUv / vec2(3.0, 2.7); rt_ = phTC(PH_ROOFTILE, ruv_).rgb / vec3(0.275, 0.105, 0.056) * 0.85; rr_ = 0.65; rn_ = 1.0; if (uPHQ > 0.5) rnm_ = phTN(PH_ROOFTILE, ruv_).rgb; }
+        } else { // parking garage top deck: concrete with painted stalls (same 2.75 m x 18 m bay frame as the cars in life.js)
+          rt_ = texture2D(tConc, vRUv * 0.25).rgb * 1.05; rr_ = 0.9;
+          float pv_ = mod(vRUv.y, 18.0);
+          float fu_ = max(fwidth(vRUv.x), 1e-3), fv_ = max(fwidth(vRUv.y), 1e-3);
+          float lu_ = 1.0 - smoothstep(0.07, 0.07 + fu_, abs(fract(vRUv.x / 2.75 + 0.5) - 0.5) * 2.75);
+          float lv_ = 1.0 - smoothstep(0.07, 0.07 + fv_, min(pv_, 18.0 - pv_));
+          float paint_ = clamp(lu_ * (step(pv_, 5.4) + step(12.6, pv_)) + lv_, 0.0, 1.0) * (1.0 - smoothstep(0.3, 1.4, max(fu_, fv_)));
+          float oil_ = smoothstep(0.55, 1.0, sin(vRUv.x * 2.285) * sin(vRUv.y * 0.349 + 0.6));
+          rt_ *= 1.0 - 0.14 * oil_;
+          rt_ = mix(rt_, vec3(1.9, 1.86, 1.7), paint_);
         }
         diffuseColor.rgb *= rt_;
         `,
@@ -490,7 +511,7 @@ function addFlat(B, ring, holes, y, up, col, ex, uvScale = 1) {
   if (!tris.length) return;
   const base = B.n;
   const ny = up ? 1 : -1;
-  for (const p of pts) B.vert(p.x, y, p.y, 0, ny, 0, p.x * uvScale, p.y * uvScale, col, ex);
+  for (const p of pts) { const uv = typeof uvScale === 'function' ? uvScale(p.x, p.y) : [p.x * uvScale, p.y * uvScale]; B.vert(p.x, y, p.y, 0, ny, 0, uv[0], uv[1], col, ex); }
   for (const t of tris) {
     const a = pts[t[0]], b = pts[t[1]], c = pts[t[2]];
     const cy = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
@@ -500,6 +521,32 @@ function addFlat(B, ring, holes, y, up, col, ex, uvScale = 1) {
 }
 
 // Horizontal strip between two rings with equal vertex counts.
+// rooftop air handler in unit space (scaled per instance to w x h x d): curb, casing, lid, louvres, door seam, fans
+function airHandlerGeo() {
+  const parts = [];
+  const add = (g, k) => {
+    if (g.index) g = g.toNonIndexed();
+    g.deleteAttribute('uv');
+    const n = g.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[3 * i] = k; a[3 * i + 1] = k; a[3 * i + 2] = k * 1.02; }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    parts.push(g);
+  };
+  const bx = (w, h, d, x, y, z, k) => add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), k);
+  bx(1.06, 0.07, 1.06, 0, 0.035, 0, 0.42);                  // curb
+  bx(1, 0.84, 1, 0, 0.49, 0, 1);                            // casing
+  bx(1.04, 0.05, 1.04, 0, 0.935, 0, 0.78);                  // lid
+  for (let i = 0; i < 5; i++) for (const s of [-1, 1]) bx(0.4, 0.045, 0.02, -0.22, 0.24 + i * 0.12, s * 0.505, 0.45); // louvres
+  for (const s of [-1, 1]) { bx(0.012, 0.66, 0.016, 0.12, 0.49, s * 0.505, 0.5); bx(0.05, 0.1, 0.022, 0.17, 0.52, s * 0.505, 0.28); }
+  bx(0.02, 0.5, 0.7, 0.505, 0.47, 0, 0.62);                 // service panel
+  for (const x of [-0.24, 0.24]) {                          // fan shrouds with guards
+    add(new THREE.CylinderGeometry(0.19, 0.2, 0.09, 12).translate(x, 1.0, 0), 0.6);
+    add(new THREE.CylinderGeometry(0.15, 0.15, 0.012, 12).translate(x, 1.05, 0), 0.16);
+    bx(0.32, 0.012, 0.022, x, 1.062, 0, 0.7); bx(0.022, 0.012, 0.32, x, 1.062, 0, 0.7);
+  }
+  return mergeGeometries(parts);
+}
+
 function addStrip(B, r0, r1, y, up, col, ex) {
   const n = r0.length / 2;
   const ny = up ? 1 : -1;
@@ -644,6 +691,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
   const hvac = []; // [x, z, y, w, d, h, rot, r, g, b]
   const roofProps = []; // [type, x, z, y, rot, scale]
   const footprints = []; // for vegetation/props exclusion
+  const decks = []; // parking garage top decks: life.js parks cars on them
   const list = data.buildings;
   const TRIM_TINT = [1, 1, 1];
 
@@ -831,7 +879,21 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     if (style === S.PARKING) { roofCol = lin('#8f8c86'); rt = 2; }
     else if (isRes) { roofCol = lin(SHINGLE[Math.floor(r() * SHINGLE.length)], 0.1, r); rt = 0; }
     else roofCol = lin(FLATROOF[Math.floor(r() * FLATROOF.length)], 0.08, r);
-    if (!tileRoof) addFlat(RB, ring, holes, roofY, true, roofCol, { aRT: [rt] });
+    if (style === S.PARKING && parapet) {
+      // stall frame along the longest wall, so rows run parallel to the building
+      let cx = 0, cz = 0, ux = 1, uz = 0, best = 0;
+      for (let i = 0; i < ring.length; i += 2) { cx += ring[i]; cz += ring[i + 1]; }
+      cx /= ring.length / 2; cz /= ring.length / 2;
+      for (let i = 0; i < ring.length; i += 2) { const j = (i + 2) % ring.length, dx = ring[j] - ring[i], dz = ring[j + 1] - ring[i + 1], l = Math.hypot(dx, dz); if (l > best) { best = l; ux = dx / l; uz = dz / l; } }
+      addFlat(RB, ring, holes, roofY, true, lin('#77746e'), { aRT: [4] }, (x, z) => [(x - cx) * ux + (z - cz) * uz, -(x - cx) * uz + (z - cz) * ux + 2]);
+      decks.push({ ring, holes, y: roofY, cx, cz, ux, uz });
+      // deck light poles down the drive aisles
+      for (let v = -5; v <= 5; v++) for (let u = -5; u <= 5; u++) {
+        const du = u * 22, dv = v * 18 + 9 - 2;
+        const px = cx + ux * du - uz * dv, pz = cz + uz * du + ux * dv;
+        if (pointInPoly(px, pz, ring, holes) && pointInPoly(px + 3, pz, ring, holes) && pointInPoly(px - 3, pz, ring, holes) && pointInPoly(px, pz + 3, ring, holes) && pointInPoly(px, pz - 3, ring, holes)) roofProps.push(9, px, pz, roofY, Math.atan2(uz, ux), 1);
+      }
+    } else if (!tileRoof) addFlat(RB, ring, holes, roofY, true, roofCol, { aRT: [rt] });
 
     // ---- red clay-tile hipped roof (Hovde-era Purdue academic buildings): limestone cornice, then a sloped
     // tile band from the eave ring up to an inset ring, flat (hidden) top inside.
@@ -895,7 +957,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
       // main axis from obb
       const ob = obb(ring);
       const rot = ob ? Math.atan2(ob.uz, ob.ux) : 0;
-      const count = Math.min(detail === 'high' ? 9 : 4, 1 + Math.floor(area / 500));
+      const count = Math.min(detail === 'high' ? 16 : 5, 1 + Math.floor(area / 280));
       let placed = 0;
       for (let t = 0; t < count * 6 && placed < count; t++) {
         const px = x0 + r() * (x1 - x0), pz = z0 + r() * (z1 - z0);
@@ -925,7 +987,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
         }
         return null;
       };
-      const nV = Math.min(detail === 'high' ? 10 : 4, Math.floor(area / 180));
+      const nV = Math.min(detail === 'high' ? 18 : 5, Math.floor(area / 110));
       for (let k = 0; k < nV; k++) { const p2 = spot(1.2); if (p2) roofProps.push(0, p2[0], p2[1], roofY, r() * 6.28, 0.8 + r() * 0.5); }
       if (area > 700) for (let k = 0; k < 1 + Math.floor(r() * 3); k++) { const p2 = spot(1.5); if (p2) roofProps.push(1, p2[0], p2[1], roofY, 0, 0.8 + r() * 0.8); }
       if (area > 1200 && r() < 0.6) {
@@ -933,6 +995,13 @@ export async function buildBuildings(ctx, tex, parent, lod) {
         if (p2) { const nS = 2 + Math.floor(r() * 4); for (let k = 0; k < nS; k++) roofProps.push(2, p2[0] + Math.cos(rot) * (k - nS / 2) * 2.4, p2[1] + Math.sin(rot) * (k - nS / 2) * 2.4, roofY, rot, 1); }
       }
       if (area > 2200 && r() < 0.25) { const p2 = spot(2); if (p2) roofProps.push(3, p2[0], p2[1], roofY, r() * 6.28, 0.8 + r() * 0.6); }
+      // duct and pipe runs follow the building's main axis; big roofs get a stair/elevator head and cooling towers
+      const axis = () => rot + (r() < 0.3 ? Math.PI / 2 : 0);
+      if (area > 450) for (let k = 0, n = Math.min(detail === 'high' ? 7 : 2, Math.floor(area / 650) + 1); k < n; k++) { const p2 = spot(3.4); if (p2) roofProps.push(4, p2[0], p2[1], roofY, axis(), 0.8 + r() * 0.3); }
+      if (area > 450) for (let k = 0, n = Math.min(detail === 'high' ? 5 : 2, Math.floor(area / 800) + 1); k < n; k++) { const p2 = spot(3.6); if (p2) roofProps.push(5, p2[0], p2[1], roofY, axis(), 1); }
+      if (area > 900) { const p2 = spot(3); if (p2) roofProps.push(6, p2[0], p2[1], roofY, rot, 0.9 + r() * 0.25); }
+      if (area > 800) for (let k = 0, n = Math.min(detail === 'high' ? 3 : 1, Math.floor(area / 1600) + 1); k < n; k++) { const p2 = spot(3.2); if (p2) roofProps.push(8, p2[0], p2[1], roofY, axis(), 1); }
+      if (area > 2400) for (let k = 0, n = 1 + Math.floor(r() * 2); k < n; k++) { const p2 = spot(3); if (p2) roofProps.push(7, p2[0], p2[1], roofY, rot, 1); }
     }
   }
 
@@ -943,12 +1012,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
   // HVAC instanced boxes
   const nH = hvac.length / 10;
   if (nH) {
-    const g = new THREE.BoxGeometry(1, 1, 1);
-    g.translate(0, 0.5, 0);
-    const cols = [];
-    const pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) { const top = pos.getY(i) > 0.99; cols.push(top ? 0.7 : 1, top ? 0.7 : 1, top ? 0.72 : 1); }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    const g = airHandlerGeo();
     const im = new THREE.InstancedMesh(g, mats.hvac, nH);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), yA = new THREE.Vector3(0, 1, 0);
     const c = new THREE.Color();
@@ -976,8 +1040,30 @@ export async function buildBuildings(ctx, tex, parent, lod) {
     const stack = mergeGeometries([cyl(0.24, 0.2, 2.6, 8, 0, DK), cyl(0.28, 0.28, 0.12, 8, 2.6, lin('#2a2b2d'))]);
     const sky = mergeGeometries([bx(1.7, 0.3, 1.3, 0, 0.15, 0, lin('#b7b8b4')), (() => { const g = new THREE.CylinderGeometry(0.62, 0.62, 1.5, 4, 1); g.rotateY(Math.PI / 4); g.scale(1, 0.25, 0.72); g.rotateZ(Math.PI / 2); g.translate(0, 0.42, 0); return col(g, GL); })()]);
     const ant = mergeGeometries([bx(0.06, 4.2, 0.06, 0, 2.1, 0, DK), bx(0.9, 0.04, 0.04, 0, 3.6, 0, DK), bx(0.6, 0.04, 0.04, 0, 3.1, 0, DK), cyl(0.12, 0.12, 0.25, 6, 0, DK)]);
-    const geos = [vent, stack, sky, ant];
-    const counts = [0, 0, 0, 0];
+    const merge = (list) => mergeGeometries(list);
+    // ductwork on sleepers, with flanges and an elbow dropping into the roof
+    const DU = lin('#b4b8ba'), FL = lin('#80858a'), duct = [bx(5.2, 0.55, 0.7, 0, 0.62, 0, DU), bx(0.55, 0.9, 0.7, 2.6, 0.45, 0, DU)];
+    for (let i = -2; i <= 2; i++) duct.push(bx(0.07, 0.64, 0.79, i * 1.15, 0.62, 0, FL), bx(0.16, 0.34, 0.9, i * 1.15 + 0.4, 0.17, 0, DK));
+    // stair / elevator head: brick walls, limestone coping, door, louvre and a lamp
+    const BR = lin('#9a6a50'), ST = lin('#c9bfa8');
+    const head = [bx(4.2, 2.8, 3.2, 0, 1.4, 0, BR), bx(4.45, 0.22, 3.45, 0, 2.9, 0, ST), bx(1.0, 2.1, 0.08, -0.9, 1.05, 1.62, DK), bx(1.16, 0.12, 0.14, -0.9, 2.18, 1.63, ST), bx(0.14, 0.14, 0.1, -0.2, 1.85, 1.65, lin('#f2e2b0'))];
+    for (let i = 0; i < 6; i++) head.push(bx(1.2, 0.07, 0.07, 0.95, 1.1 + i * 0.16, 1.62, FL));
+    // pipe run on blocks, with a walkway pad beside it
+    const PI_ = lin('#8d9296'), PAD = lin('#55575a'), pipes = [bx(6.6, 0.14, 0.14, 0, 0.34, -0.14, PI_), bx(6.6, 0.11, 0.11, 0, 0.32, 0.16, lin('#a8742f'))];
+    for (let i = -3; i <= 3; i++) pipes.push(bx(0.2, 0.26, 0.62, i * 1.05, 0.13, 0, DK));
+    for (let i = -3; i <= 3; i++) pipes.push(bx(0.92, 0.04, 0.7, i * 1.0, 0.025, 0.95, PAD));
+    // condenser bank behind a low rail
+    const COND = lin('#c4c6c3'), bank = [];
+    for (let i = 0; i < 4; i++) { const x = (i - 1.5) * 1.25; bank.push(bx(1.1, 0.9, 1.1, x, 0.6, 0, COND), bx(1.14, 0.08, 1.14, x, 0.19, 0, DK), cyl(0.4, 0.4, 0.07, 10, 1.05, DK).translate(x, 0, 0), cyl(0.09, 0.09, 0.09, 6, 1.1, FL).translate(x, 0, 0)); }
+    bank.push(bx(5.3, 0.06, 0.06, 0, 1.15, 0.85, FL), bx(5.3, 0.06, 0.06, 0, 1.15, -0.85, FL));
+    for (const x of [-2.62, 0, 2.62]) for (const z of [-0.85, 0.85]) bank.push(bx(0.06, 1.15, 0.06, x, 0.575, z, FL));
+    // cooling tower: basin, slatted casing and fan stack
+    const CT = lin('#aeb3b5'), tower = [bx(2.6, 0.3, 2.6, 0, 0.15, 0, DK), bx(2.4, 1.9, 2.4, 0, 1.25, 0, CT), cyl(0.95, 0.85, 0.7, 14, 2.2, CT), cyl(0.8, 0.8, 0.05, 14, 2.88, DK)];
+    for (let i = 0; i < 5; i++) for (const z of [-1.22, 1.22]) tower.push(bx(2.3, 0.08, 0.06, 0, 0.55 + i * 0.22, z, FL));
+    // roofProps types: 0 vent, 1 stack, 2 skylight, 3 antenna, 4 duct, 5 pipe run, 6 stair head, 7 cooling tower, 8 condenser bank
+    const lamp = merge([cyl(0.09, 0.06, 4.6, 8, 0, DK), cyl(0.2, 0.2, 0.35, 8, 0, lin('#b9b6ac')), bx(1.3, 0.07, 0.07, 0, 4.6, 0, DK), bx(0.45, 0.14, 0.3, -0.7, 4.56, 0, lin('#e8e2cc')), bx(0.45, 0.14, 0.3, 0.7, 4.56, 0, lin('#e8e2cc'))]);
+    const geos = [vent, stack, sky, ant, merge(duct), merge(pipes), merge(head), merge(tower), merge(bank), lamp];
+    const counts = geos.map(() => 0);
     for (let i = 0; i < roofProps.length; i += 6) counts[roofProps[i]]++;
     const sets = geos.map((g, k) => { g.computeBoundingSphere(); return new InstanceSet(g, null, mats.hvac, counts[k]); });
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), yA = new THREE.Vector3(0, 1, 0), wc = new THREE.Color(1, 1, 1);
@@ -1009,7 +1095,7 @@ export async function buildBuildings(ctx, tex, parent, lod) {
   let plx = Infinity, plz = Infinity;
   const propD = detail === 'high' ? 380 : 220;
   return {
-    meshes, footprints, materials: mats,
+    meshes, footprints, decks, materials: mats,
     update(dt, env) {
       const pp = env.player; if (!pp) return;
       const mv = (pp.x - plx) ** 2 + (pp.z - plz) ** 2;

@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import {
   drawCourt, COURT_W, COURT_D, Atlas, signCell, restroomCell, bigSignCell, logoCell, bannerCell, menuCell, muralCell,
-  drawMerch, drawRibbon, drawLedBoard, drawVideoboard, drawPropAtlas, drawShotClock, GOLD,
+  drawMerch, drawRibbon, drawLedBoard, drawVideoboard, drawPropAtlas, drawShotClock, headlineCell, panelCell, caseBackCell, GOLD,
 } from './mackey_tex.js';
 import { buildFans } from './mackey_fans.js';
 import { createGame } from './mackey_game.js';
@@ -117,8 +117,8 @@ export async function build(ctx, K) {
   mat('glass', { color: '#cfe3ea', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false });
   mat('terrazzo', { map: noiseTex('terr', '#bdb6a8', 0.12, 512, 2600), roughness: 0.28 });
   mat('brick', { map: brickTex, roughness: 0.88 });
-  mat('ceil', { color: '#45474b', roughness: 0.9 });
-  mat('led', { color: '#ffffff', emissive: new T.Color('#fff4dc'), emissiveIntensity: 2.2 });
+  mat('ceil', { color: '#45474b', roughness: 0.9, emissive: new T.Color('#111214') });
+  mat('led', { color: '#ffffff', emissive: new T.Color('#fff4dc'), emissiveIntensity: 1.3 });
   mat('dome', { color: '#6d7075', roughness: 0.85, side: T.DoubleSide, map: noiseTex('domeTex', '#9a9ca0', 0.1) });
   mat('rib', { color: '#c9cbcd', roughness: 0.6, metalness: 0.4 });
   mat('sportLight', { color: '#ffffff', emissive: new T.Color('#fffaf0'), emissiveIntensity: 4 });
@@ -143,23 +143,27 @@ export async function build(ctx, K) {
   mat('dark', { color: '#0b0b0c', roughness: 0.9 });
   mat('warm', { color: '#ffb35a', emissive: new T.Color('#ff9a3c'), emissiveIntensity: 1.2 });
   mat('wood', { color: '#8a6440', roughness: 0.6 });
+  mat('innerWall', { roughness: 0.82, emissive: new T.Color('#0a0a0a'), map: K.tex('innerWallTex', 256, 256, (g, w, h) => { g.fillStyle = '#2c2c2e'; g.fillRect(0, 0, w, h); for (let i = 0; i < 900; i++) { g.fillStyle = R() < 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.12)'; g.fillRect(R() * w, R() * h, 2 + R() * 3, 1 + R() * 2); } g.fillStyle = '#1b1b1c'; g.fillRect(0, 0, 3, h); g.fillRect(0, 0, w, 3); g.fillStyle = '#3d3d40'; g.fillRect(3, 0, 2, h); }) });
+  mat('duct', { color: '#8d9095', roughness: 0.42, metalness: 0.55, emissive: new T.Color('#1a1b1d') });
+  mat('red', { color: '#a5161c', roughness: 0.5, emissive: new T.Color('#1d0203') });
 
   // ---- atlases (signs, banners, menus, murals)
-  const SA = new Atlas(4, 10), BA = new Atlas(8, 4), MA = new Atlas(2, 4), WA = new Atlas(2, 2);
+  const SA = new Atlas(4, 12), BA = new Atlas(8, 4), MA = new Atlas(2, 4), WA = new Atlas(2, 2);
   const portalCell = [];
   for (let i = 0; i < 16; i++) portalCell.push(SA.cell(signCell(`SECTIONS ${101 + 2 * i}–${102 + 2 * i}`, `LOWER LEVEL SECTION ${i + 1}  ·  UPPER ${101 + 2 * i}–${102 + 2 * i}`, i % 2 ? 'gold' : 'black')));
+  // menu items follow published Mackey concession round-ups; names are plain and no prices are shown
   const STANDS = {
-    GRILL: { t: 'BOILER GRILL', menu: [['Cheeseburger', '$9'], ['Grilled Chicken', '$10'], ['Fries', '$6'], ['Bottled Soda', '$5']] },
-    PIZZA: { t: 'MACKEY PIZZA', menu: [['Cheese Slice', '$7'], ['Pepperoni Slice', '$8'], ['Breadsticks', '$6'], ['Fountain Drink', '$5']] },
-    POPCORN: { t: 'POPCORN & PRETZELS', menu: [['Popcorn', '$6'], ['Souvenir Popcorn', '$10'], ['Soft Pretzel', '$7'], ['Cheese Cup', '$3']] },
-    TACOS: { t: 'WALKING TACOS', menu: [['Walking Taco', '$9'], ['Nachos', '$7'], ['Loaded Nachos', '$11'], ['Water', '$5']] },
-    DOGS: { t: 'HOT DOGS & BRATS', menu: [['Hot Dog', '$6'], ['Bratwurst', '$8'], ['Chili Dog', '$8'], ['Chips', '$3']] },
-    BEER: { t: 'COLD BEER & BEVERAGES', menu: [['Domestic Draft', '$9'], ['Craft Can', '$11'], ['Seltzer', '$10'], ['Gatorade', '$5']] },
-    SWEET: { t: 'SWEET TREATS', menu: [['Ice Cream Helmet', '$8'], ['Cotton Candy', '$6'], ['Cookies', '$4'], ['Hot Chocolate', '$5']] },
-    CONC: { t: 'CONCESSIONS', menu: [['Hot Dog', '$6'], ['Popcorn', '$6'], ['Candy', '$4'], ['Fountain Drink', '$5']] },
+    GRILL: { t: 'GRILL', menu: [['Mackey Burger', ''], ['Pork Tenderloin', ''], ['Chicken Sausage', ''], ['Fountain Drink', '']] },
+    PIZZA: { t: 'PIZZA', menu: [['Cheese Pizza', ''], ['Pepperoni Pizza', ''], ['Breadsticks', ''], ['Fountain Drink', '']] },
+    POPCORN: { t: 'POPCORN & PRETZELS', menu: [['Popcorn', ''], ['Soft Pretzel', ''], ['Candy', ''], ['Bottled Water', '']] },
+    TACOS: { t: 'WALKING TACOS', menu: [['Walking Taco', ''], ['Nachos', ''], ['BBQ Nachos', ''], ['Bottled Water', '']] },
+    DOGS: { t: 'HOT DOGS', menu: [['Hot Dog', ''], ['Chili Cheese Dog', ''], ['BBQ on a Bun', ''], ['Fountain Drink', '']] },
+    BEER: { t: 'BEVERAGES', menu: [['Beer', ''], ['Wine', ''], ['Fountain Drink', ''], ['Bottled Water', '']] },
+    SWEET: { t: 'SWEETS', menu: [['Ice Cream', ''], ['Cookies', ''], ['Candy', ''], ['Hot Chocolate', '']] },
+    CONC: { t: 'CONCESSIONS', menu: [['Hot Dog', ''], ['Popcorn', ''], ['Nachos', ''], ['Commemorative Cup', '']] },
   };
   for (const k in STANDS) { STANDS[k].cell = SA.cell(signCell(STANDS[k].t, null, 'gold')); STANDS[k].menuCell = MA.cell(menuCell(STANDS[k].t, STANDS[k].menu)); }
-  const shopCell = SA.cell(signCell('PURDUE TEAM SHOP', 'OFFICIAL BOILERMAKER GEAR', 'black'));
+  const shopCell = SA.cell(signCell('PURDUE TEAM STORE', null, 'black'));
   const menCell = SA.cell(restroomCell('M')), womenCell = SA.cell(restroomCell('W'));
   const guestCell = SA.cell(signCell('GUEST SERVICES', 'LOST & FOUND  ·  ASSISTANCE', 'white'));
   const aidCell = SA.cell(signCell('FIRST AID', null, 'white'));
@@ -169,6 +173,32 @@ export async function build(ctx, K) {
   const paintCell = SA.cell(signCell('PAINT CREW', null, 'black'));
   const bigCell = SA.cell(bigSignCell(['MACKEY ARENA', 'HOME OF THE BOILERMAKERS', 'GENE KEADY COURT']));
   const logoUV = SA.cell(logoCell());
+  const ticketCell = SA.cell(signCell('ATHLETICS TICKET OFFICE', null, 'gold'));
+  const passCell = SA.cell(signCell('PASS LIST ENTRANCE', null, 'white'));
+  const progCell = SA.cell(signCell('PROGRAMS', null, 'black'));
+  const cashCell = SA.cell(signCell('CASHLESS VENUE', 'NO CASH ACCEPTED', 'white'));
+  const scanCell = SA.cell(signCell('SCAN TICKET', null, 'gold'));
+  // exhibit art (headlines only)
+  const HA = new Atlas(1, 8), PA = new Atlas(4, 2), CA = new Atlas(1, 4);
+  const HEAD = {
+    mbbAA: HA.cell(headlineCell("MEN'S BASKETBALL", 'ALL-AMERICANS')), champs99: HA.cell(headlineCell('1999 NATIONAL CHAMPIONS', "WOMEN'S BASKETBALL")),
+    keady: HA.cell(headlineCell('COACH GENE KEADY', 'KEADY COURT')), wooden: HA.cell(headlineCell('JOHN WOODEN', 'PURDUE ALL-AMERICAN')),
+    wbbAA: HA.cell(headlineCell("WOMEN'S BASKETBALL", 'ALL-AMERICANS')), legacy: HA.cell(headlineCell('MACKEY ARENA', 'OPENED 1967')),
+    poy: HA.cell(headlineCell('BIG TEN', 'PLAYERS OF THE YEAR')),
+  };
+  const PANEL = [
+    PA.cell(panelCell(['BOILER', 'UP'], 'player', false)), PA.cell(panelCell(['HAMMER', 'DOWN'], 'dunk', true)),
+    PA.cell(panelCell(['PURDUE', 'BASKETBALL'], 'jerseys', false)), PA.cell(panelCell(['BOILERMAKERS'], 'logo', false)),
+    PA.cell(panelCell(['BIG TEN', 'CHAMPIONS'], 'player', true)), PA.cell(panelCell(['FINAL', 'FOUR'], 'dunk', false)),
+    PA.cell(panelCell(['KEADY', 'COURT'], 'logo', true)), PA.cell(panelCell(['HAIL', 'PURDUE'], 'jerseys', true)),
+  ];
+  const caseBacks = [3, 11, 19, 27].map((s) => CA.cell(caseBackCell(s)));
+  const headTex = K.tex('headlines', 1024, 2048, (g, w, h) => HA.draw(g, w, h), { clamp: true });
+  const panelTex = K.tex('panels', 2048, 1536, (g, w, h) => PA.draw(g, w, h), { clamp: true });
+  const caseTex = K.tex('caseBacks', 1024, 1024, (g, w, h) => CA.draw(g, w, h), { clamp: true });
+  mat('headline', { map: headTex, emissiveMap: headTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 0.55, roughness: 0.6 });
+  mat('panelArt', { map: panelTex, emissiveMap: panelTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 0.32, roughness: 0.7, side: T.DoubleSide });
+  mat('caseBack', { map: caseTex, emissiveMap: caseTex, emissive: new T.Color('#ffffff'), emissiveIntensity: 0.6, roughness: 0.7 });
   const W_ = '#f4f1e8';
   const BANNERS = [
     { lines: [['BIG TEN', 0.08], ['CHAMPIONS', 0.065], ['1911  1912', 0.05, W_], ['1921  1922', 0.05, W_], ['1926  1928', 0.05, W_]] },
@@ -198,13 +228,13 @@ export async function build(ctx, K) {
   ];
   const bannerCells = BANNERS.map((b) => BA.cell(bannerCell(b)));
   const MURALS = [
-    { big: 'PAINT CREW', sub: 'THE LOUDEST STUDENT SECTION IN THE BIG TEN', c0: '#2a2205', c1: '#0c0c0c', seed: 3 },
+    { big: 'PAINT CREW', sub: 'PURDUE STUDENT SECTION', c0: '#2a2205', c1: '#0c0c0c', seed: 3 },
     { big: '2024 FINAL FOUR', sub: 'NATIONAL RUNNER-UP  ·  BIG TEN CHAMPIONS', sub2: 'A RECORD 26 BIG TEN TITLES', c0: '#3b2f12', c1: '#111', seed: 5, px: 0.8 },
     { big: 'GENE KEADY', sub: 'HEAD COACH 1980–2005  ·  512 WINS', sub2: 'THE COURT BEARS HIS NAME', c0: '#1e1e1e', c1: '#4a3b16', seed: 7 },
     { big: 'RICK MOUNT', sub: '1969 FINAL FOUR  ·  "THE ROCKET"', sub2: 'MACKEY ARENA OPENED DEC. 2, 1967', c0: '#333', c1: '#141414', seed: 9, fig: 'rgba(207,185,145,0.85)' },
   ];
   const muralCells = MURALS.map((m) => WA.cell(muralCell(m)));
-  const signTex = K.tex('signs', 2048, 1024, (g, w, h) => SA.draw(g, w, h), { clamp: true });
+  const signTex = K.tex('signs', 2048, 1216, (g, w, h) => SA.draw(g, w, h), { clamp: true });
   const bannerTex = K.tex('banners', 2048, 2048, (g, w, h) => BA.draw(g, w, h), { clamp: true });
   const menuTex = K.tex('menus', 1024, 1024, (g, w, h) => MA.draw(g, w, h), { clamp: true });
   const muralTex = K.tex('murals', 2048, 1024, (g, w, h) => WA.draw(g, w, h), { clamp: true });
@@ -424,9 +454,10 @@ export async function build(ctx, K) {
     for (const rr of [41.0, 44.2]) quad('led', P(rr, j, CY + 3.97), P(rr, j + 1, CY + 3.97), P(rr + 0.22, j + 1, CY + 3.97), P(rr + 0.22, j, CY + 3.97), DOWN);
     // inner wall (r 39) with the vomitory openings; gold stripe band
     const th = (j + 0.5) * DS, cs = Math.cos(th), sn = Math.sin(th), len = 2 * RIN * Math.sin(DS / 2) + 0.02, ry = Math.atan2(-cs, -sn);
-    if (isVomSeg(j)) K.box('black', RIN * cs, CY + 3.3, RIN * sn, len, 1.4, 0.2, { ry });
+    if (isVomSeg(j)) K.box('innerWall', RIN * cs, CY + 3.3, RIN * sn, len, 1.4, 0.2, { ry, tile: 2 });
     else {
-      K.box('black', RIN * cs, CY + 2, RIN * sn, len, 4, 0.2, { ry });
+      K.box('innerWall', RIN * cs, CY + 2, RIN * sn, len, 4, 0.2, { ry, tile: 2 });
+      K.box('gold', (RIN + 0.11) * cs, CY + 3.72, (RIN + 0.11) * sn, len, 0.05, 0.02, { ry, solid: false });
       K.box('gold', (RIN + 0.11) * cs, CY + 1.15, (RIN + 0.11) * sn, len, 0.12, 0.02, { ry, solid: false });
       K.box('gold', (RIN + 0.11) * cs, CY + 0.08, (RIN + 0.11) * sn, len, 0.16, 0.02, { ry, solid: false });
     }
@@ -443,6 +474,93 @@ export async function build(ctx, K) {
     K.solid(RW * cs, RW * sn, lw, 0.34, { ry, y0: 0, y1: DOME_Y + 2 });
     K.box('lime', (RWI - 0.02) * cs, CY + 4 - 0.1, (RWI - 0.02) * sn, lw, 0.2, 0.06, { ry, solid: false });
   }
+  // ---- detail helpers
+  const cylF = (F, m, u, w, y, rt, rb, h, o = {}) => { const [x, z] = F.pos(u, w); K.cyl(m, x, y, z, rt, rb, h, { solid: false, seg: 8, ...o }); };
+  const bin = (F, u, w, y = CY) => { cylF(F, 'black', u, w, y + 0.45, 0.24, 0.21, 0.9, { solid: true, seg: 10 }); cylF(F, 'gold', u, w, y + 0.93, 0.25, 0.25, 0.07, { seg: 10 }); };
+  const stanchion = (F, u, w, y = CY) => { cylF(F, 'stainless', u, w, y + 0.5, 0.028, 0.028, 1.0, { solid: true, seg: 6 }); cylF(F, 'black', u, w, y + 0.02, 0.17, 0.17, 0.04); };
+  const belt = (F, u, w0, w1, y = CY) => boxF(F, 'black', u, (w0 + w1) / 2, y + 0.92, 0.012, 0.06, w1 - w0, { solid: false });
+  function popcornMachine(F, u, w, y0) {
+    boxF(F, 'red', u, w, y0 + 0.1, 0.8, 0.2, 0.55, { solid: false }); boxF(F, 'red', u, w, y0 + 0.91, 0.84, 0.14, 0.58, { solid: false });
+    for (const sx of [-1, 1]) for (const dw of [-0.25, 0.25]) boxF(F, 'stainless', u + sx * 0.38, w + dw, y0 + 0.51, 0.035, 0.66, 0.035, { solid: false });
+    boxF(F, 'glass', u, w, y0 + 0.51, 0.76, 0.64, 0.52, { solid: false });
+    for (let i = 0; i < 26; i++) { const [x, z] = F.pos(u + (R() - 0.5) * 0.62, w + (R() - 0.5) * 0.36); K.add('gold', new T.IcosahedronGeometry(0.06, 0), mtx(x, y0 + 0.24 + R() * 0.13, z, R() * 3)); }
+  }
+  function standKit(F, key, wid) {
+    const y = CY;
+    boxF(F, 'gold', 0, 2.02, y + 3.07, wid, 0.07, 0.04, { solid: false });
+    boxF(F, 'led', 0, 1.9, y + 3.08, wid - 0.8, 0.02, 0.12, { solid: false });
+    planeF(F, 'signs', cashCell, -wid / 2 + 1.25, 1.97, y + 0.42, 1.5, 0.3);
+    for (const u of [-wid / 2 + 1.1, wid / 2 - 1.1]) { // napkins and condiment bottles
+      boxF(F, 'stainless', u, 1.72, y + 1.16, 0.18, 0.15, 0.12, { solid: false });
+      cylF(F, 'red', u + 0.22, 1.72, y + 1.2, 0.035, 0.035, 0.22, { seg: 6 }); cylF(F, 'gold', u + 0.31, 1.7, y + 1.2, 0.035, 0.035, 0.22, { seg: 6 });
+    }
+    // back counter: cups, drink tower with taps
+    boxF(F, 'stainless', 0, 0.45, y + 0.88, 2.2, 0.06, 0.5, { solid: false });
+    boxF(F, 'black', 0, 0.45, y + 0.43, 2.2, 0.84, 0.46, { solid: false });
+    boxF(F, 'stainless', 0, 0.38, y + 1.25, 0.9, 0.62, 0.3, { solid: false });
+    for (let i = 0; i < 5; i++) { boxF(F, 'black', -0.32 + i * 0.16, 0.56, y + 1.36, 0.05, 0.16, 0.06, { solid: false }); boxF(F, i % 2 ? 'red' : 'white', -0.32 + i * 0.16, 0.54, y + 1.52, 0.11, 0.09, 0.02, { solid: false }); }
+    for (let i = 0; i < 6; i++) cylF(F, 'white', 0.6 + (i % 3) * 0.14, 0.45 + (i > 2 ? 0.14 : 0), y + 1.05, 0.055, 0.04, 0.28, { seg: 7 });
+    if (key === 'POPCORN') popcornMachine(F, wid / 2 - 2.0, 1.62, y + 1.09);
+    else if (key === 'DOGS' || key === 'GRILL' || key === 'CONC') { // roller grill
+      const u = wid / 2 - 2.0;
+      boxF(F, 'stainless', u, 1.66, y + 1.16, 0.95, 0.14, 0.45, { solid: false });
+      for (let i = 0; i < 5; i++) { const [x, z] = F.pos(u, 1.5 + i * 0.08); K.add('stainless', new T.CylinderGeometry(0.02, 0.02, 0.85, 6), mtx(x, y + 1.25, z, F.ry, 0).multiply(new T.Matrix4().makeRotationZ(Math.PI / 2))); }
+      for (let i = 0; i < 8; i++) { const [x, z] = F.pos(u - 0.33 + (i % 4) * 0.22, 1.54 + Math.floor(i / 4) * 0.16); K.add('rim', new T.CylinderGeometry(0.022, 0.022, 0.17, 6), mtx(x, y + 1.29, z, F.ry, 0).multiply(new T.Matrix4().makeRotationZ(Math.PI / 2))); }
+      boxF(F, 'glass', u, 1.66, y + 1.48, 0.95, 0.04, 0.45, { solid: false, rx: 0.25 });
+    } else if (key === 'PIZZA' || key === 'TACOS' || key === 'SWEET') { // warmer / display shelf
+      const u = wid / 2 - 2.0;
+      boxF(F, 'glass', u, 1.64, y + 1.42, 1.1, 0.64, 0.45, { solid: false });
+      for (const h of [1.11, 1.42, 1.74]) boxF(F, 'stainless', u, 1.64, y + h, 1.14, 0.03, 0.48, { solid: false });
+      for (let i = 0; i < 6; i++) boxF(F, key === 'SWEET' ? 'white' : 'warm', u - 0.36 + (i % 3) * 0.36, 1.64, y + (i > 2 ? 1.48 : 1.17), 0.26, 0.08, 0.3, { solid: false });
+    }
+    // queue posts and belts along both lines, bins at the pilasters, extinguisher cabinet
+    for (const sx of [-1, 1]) {
+      const u = sx * 1.25;
+      stanchion(F, u, 2.45); stanchion(F, u, 3.55); belt(F, u, 2.45, 3.55);
+      // no bin where it would narrow the top of a lobby stair
+      { const [x, z] = F.pos(sx * (wid / 2 + 0.12), 2.3), a = (Math.atan2(z, x) / D2R + 360) % 360; if (!inLobby(a) && !inLobby(a + 3) && !inLobby(a - 3)) bin(F, sx * (wid / 2 + 0.12), 2.3); }
+    }
+    boxF(F, 'red', wid / 2 + 0.15, 2.03, CY + 1.35, 0.24, 0.6, 0.08, { solid: false });
+    boxF(F, 'white', wid / 2 + 0.15, 2.075, CY + 1.45, 0.14, 0.24, 0.01, { solid: false });
+  }
+  // flat T-shirt outline (about 0.55 x 0.7 m), hung facing along the frame normal
+  const tee = (m, x, y, z, ry, s = 1) => {
+    const sh = new T.Shape(); const P_ = [[-0.09, 0.34], [-0.27, 0.27], [-0.34, 0.1], [-0.23, 0.05], [-0.19, 0.11], [-0.2, -0.36], [0.2, -0.36], [0.19, 0.11], [0.23, 0.05], [0.34, 0.1], [0.27, 0.27], [0.09, 0.34], [0, 0.28]];
+    sh.moveTo(P_[0][0], P_[0][1]); for (const [a, b] of P_.slice(1)) sh.lineTo(a, b);
+    for (const back of [0, Math.PI]) { const g = new T.ShapeGeometry(sh); g.scale(s, s, 1); K.add(m, g, mtx(x, y, z, ry + back)); } // both faces
+  };
+  const SHIRTS = ['black', 'chair', 'white', 'concrete'];
+  function shirtRack(F, u, w, y, i) {
+    for (const du of [-0.98, 0.98]) boxF(F, 'stainless', u + du, w, y + 0.85, 0.04, 1.7, 0.04, { solid: false });
+    boxF(F, 'stainless', u, w, y + 1.7, 2.0, 0.04, 0.04, { solid: false });
+    boxF(F, 'black', u, w, y + 0.22, 2.0, 0.44, 0.5);
+    for (let k = 0; k < 9; k++) {
+      const du = -0.8 + k * 0.2, [x, z] = F.pos(u + du, w + (k % 2 ? 0.07 : -0.07));
+      tee(SHIRTS[(i + Math.floor(k / 2)) % 4], x, y + 1.3, z, F.ry + (k % 3 - 1) * 0.12, 0.98);
+      boxF(F, 'stainless', u + du, w + (k % 2 ? 0.035 : -0.035), y + 1.66, 0.012, 0.1, 0.012, { solid: false });
+    }
+    for (let k = 0; k < 6; k++) for (let n = 0; n < 2 + ((k + i) % 3); n++) boxF(F, SHIRTS[(k + i + n) % 4], u - 0.75 + k * 0.3, w, y + 0.47 + n * 0.045, 0.26, 0.04, 0.34, { solid: false });
+  }
+  function storeFittings(F, wid, y) {
+    const cap = (m, x, cy, z, ry) => { K.add(m, new T.SphereGeometry(0.12, 8, 4, 0, TAU, 0, Math.PI / 2), mtx(x, cy, z, ry)); K.add(m, new T.BoxGeometry(0.15, 0.015, 0.12), mtx(x + Math.sin(ry) * 0.14, cy + 0.005, z + Math.cos(ry) * 0.14, ry)); };
+    for (const sx of [-1, 1]) for (let s = 0; s < 3; s++) { // side wall shelves: caps and basketballs
+      const u = sx * (wid / 2 - 0.9), h = y + 0.75 + s * 0.62;
+      boxF(F, 'wood', u, 0.22, h, 1.6, 0.04, 0.4, { solid: false });
+      for (let k = 0; k < 4; k++) { const [x, z] = F.pos(u - 0.57 + k * 0.38, 0.22); if (s === 0) K.add('rim', new T.SphereGeometry(0.12, 10, 7), mtx(x, h + 0.14, z)); else cap(SHIRTS[(k + s) % 3], x, h + 0.03, z, F.ry); }
+    }
+    for (const sx of [-1, 1]) { // mannequins in gear
+      const [x, z] = F.pos(sx * (wid / 2 - 0.45), 0.55);
+      K.cyl('black', x, y + 0.02, z, 0.24, 0.24, 0.04, { solid: false, seg: 10 }); K.cyl('stainless', x, y + 0.45, z, 0.025, 0.025, 0.9, { solid: false, seg: 6 }); K.solidCircle(x, z, 0.28, y, y + 1.6);
+      K.cyl('black', x, y + 0.82, z, 0.15, 0.13, 0.34, { solid: false, seg: 8 });
+      K.cyl(sx < 0 ? 'chair' : 'black', x, y + 1.22, z, 0.2, 0.15, 0.5, { solid: false, seg: 8 });
+      K.cyl('white', x, y + 1.51, z, 0.045, 0.05, 0.08, { solid: false, seg: 6 });
+      K.add('white', new T.SphereGeometry(0.11, 8, 6), mtx(x, y + 1.66, z, 0));
+    }
+    planeF(F, 'signs', cashCell, wid / 2 - 1.2, 1.56, y + 0.6, 1.3, 0.28);
+    for (let k = 0; k < 16; k++) { const [x, z] = F.pos(-wid / 2 + 0.9 + k * (wid - 1.8) / 15, 0.1); tee(SHIRTS[(k + (k > 7)) % 4], x, y + 2.75, z, F.ry, 0.82); }
+    boxF(F, 'stainless', 0, 0.09, y + 3.07, wid - 1.2, 0.035, 0.035, { solid: false });
+  }
+
   // ---- concourse features on the outer wall
   const workerTop = ['#1c1c1c', '#c28e0e'];
   const qPeople = (F, n, w0 = 2.5) => { for (let i = 0; i < n; i++) { const [x, z] = F.pos((R() - 0.5) * 0.5 + (i % 2 ? 0.2 : -0.2) * (i > 2 ? 1 : 0), w0 + i * 0.62); K.person(x, CY, z, F.ry + Math.PI + (R() - 0.5) * 0.3, { pose: 'stand', phone: 0.35 }); } };
@@ -462,9 +580,13 @@ export async function build(ctx, K) {
     boxF(F, 'stainless', wid / 3.4, 0.6, y + 0.5, 1.4, 1.0, 0.6, { solid: false });
     for (let i = 0; i < 4; i++) { const u = -wid / 2 + 0.6 + i * (wid - 1.2) / 3; boxF(F, 'dark', u, 1.62, y + 1.2, 0.35, 0.22, 0.25, { solid: false }); }
     for (let i = 0; i < 3; i++) { const [x, z] = F.pos(-wid / 3 + i * wid / 3 + (R() - 0.5) * 0.4, 0.95); K.person(x, y, z, F.ry, { pose: 'stand', top: workerTop[i % 2] }); }
+    standKit(F, key, wid, deg);
     for (let q = 0; q < 2; q++) qPeople(fr(deg + (q ? 2.2 : -2.2), RWI, 1), 2 + Math.floor(R() * 3));
   };
   const restrooms = (deg) => {
+    { const F = fr(deg, RWI, 1); // drinking fountain between the two entrances
+      boxF(F, 'stainless', 0, 0.2, CY + 0.95, 0.5, 0.16, 0.36); boxF(F, 'stainless', 0, 0.08, CY + 0.55, 0.3, 0.7, 0.14, { solid: false });
+      boxF(F, 'stainless', 0.12, 0.3, CY + 1.08, 0.04, 0.1, 0.04, { solid: false }); boxF(F, 'white', 0, 0.02, CY + 1.55, 0.6, 0.5, 0.02, { solid: false }); }
     for (const [dd, cell] of [[-2.4, menCell], [2.4, womenCell]]) {
       const F = fr(deg + dd, RWI, 1);
       for (const sx of [-1, 1]) boxF(F, 'tile', sx * 1.35, 0.7, CY + 1.6, 0.2, 3.2, 1.4);
@@ -481,18 +603,26 @@ export async function build(ctx, K) {
     boxF(F, 'black', 0, 1.6, y + 3.6, wid, 0.8, 3.2, { solid: false });
     planeF(F, 'signs', shopCell, 0, 3.21, y + 3.6, wid - 1.5, 0.66);
     boxF(F, 'wood', 0, 0.6, y + 0.02, wid, 0.04, 1.2, { solid: false });
-    for (let i = 0; i < 3; i++) { // freestanding racks with gear on both faces
-      const u = -3.2 + i * 3.2;
-      boxF(F, 'black', u, 2.0, y + 0.8, 2.0, 1.6, 0.4);
-      planeF(F, 'merch', [0, 0, 0.5, 0.66], u, 2.21, y + 0.85, 1.9, 1.3);
-      const [bx, bz] = F.pos(u, 1.79); cellPlane('merch', [0.5, 0, 1, 0.66], 1.9, 1.3, bx, y + 0.85, bz, F.ry + Math.PI);
-    }
+    for (let i = 0; i < 3; i++) shirtRack(F, -3.2 + i * 3.2, 2.0, y, i);
+    storeFittings(F, wid, y);
     boxF(F, 'counter', wid / 2 - 1.2, 1.2, y + 0.52, 1.6, 1.04, 0.7);
     { const [x, z] = F.pos(wid / 2 - 1.2, 0.65); K.person(x, y, z, F.ry, { pose: 'stand', top: '#c28e0e' }); }
     for (let i = 0; i < 7; i++) { const [x, z] = F.pos(-4.6 + i * 1.5 + (R() - 0.5) * 0.4, i % 2 ? 1.2 : 2.75); K.person(x, y, z, F.ry + Math.PI + (R() - 0.5) * 2, { pose: 'stand', phone: 0.1 }); }
   };
-  const kiosk = (deg, cell) => {
+  const kiosk = (deg, cell, kind) => {
     const F = fr(deg, RWI, 1);
+    if (kind === 'GUEST') { // guest services, first aid and lost & found share one desk (south end)
+      planeF(F, 'signs', aidCell, 0, 0.02, CY + 2.25, 2.0, 0.4);
+      for (const [dx, dy, w, h] of [[0, 0, 0.14, 0.42], [0, 0, 0.42, 0.14]]) boxF(F, 'red', -1.45 + dx, 0.05, CY + 2.25 + dy, w, h, 0.03, { solid: false });
+      boxF(F, 'white', -1.45, 0.02, CY + 2.25, 0.6, 0.6, 0.02, { solid: false });
+      boxF(F, 'red', 1.35, 0.14, CY + 1.45, 0.45, 0.55, 0.22, { solid: false }); // AED cabinet
+      for (const [u, w] of [[-0.7, 1.75], [0.35, 1.85], [0.9, 2.3]]) { const [px, pz] = F.pos(u, w); K.person(px, CY, pz, F.ry + Math.PI + (R() - 0.5) * 0.5, { pose: 'stand' }); }
+    } else if (kind === 'POPCART') {
+      popcornMachine(F, -0.95, 1.05, CY + 1.14);
+      for (const [u, w] of [[0.1, 1.85], [0.3, 2.5]]) { const [px, pz] = F.pos(u, w); K.person(px, CY, pz, F.ry + Math.PI + (R() - 0.5) * 0.3, { pose: 'stand', phone: 0.4 }); }
+    } else {
+      for (let i = 0; i < 4; i++) for (let k = 0; k < 2 + (i % 3); k++) boxF(F, k % 2 ? 'gold' : 'white', -1.0 + i * 0.42, 1.0, CY + 1.165 + k * 0.022, 0.24, 0.02, 0.32, { solid: false });
+    }
     boxF(F, 'counter', 0, 1.0, CY + 0.55, 3.0, 1.1, 0.7);
     boxF(F, 'stainless', 0, 1.0, CY + 1.12, 3.1, 0.05, 0.8, { solid: false });
     boxF(F, 'black', 0, 0.3, CY + 2.9, 3.6, 0.6, 0.4, { solid: false });
@@ -500,14 +630,15 @@ export async function build(ctx, K) {
     const [x, z] = F.pos(0, 0.45); K.person(x, CY, z, F.ry, { pose: 'stand', top: '#c28e0e' });
   };
   const OUTER = [
-    [68.5, 'GRILL'], [78, 'RR'], [90, 'SHOP'], [102, 'POPCORN'], [111.5, 'RR'],
-    [158.5, 'PIZZA'], [168, 'RR'], [177.5, 'BEER'], [187, 'TACOS'], [196, 'RR'], [203, 'AID'],
+    [68.5, 'GRILL'], [78, 'RR'], [90, 'SHOP'], [102, 'GUEST'], [111.5, 'RR'],
+    [158.5, 'PIZZA'], [168, 'RR'], [177.5, 'BEER'], [187, 'TACOS'], [196, 'RR'], [203, 'POPCART'],
     [248.5, 'DOGS'], [258, 'RR'], [270, 'SHOP'], [281.5, 'GRILL'], [291, 'RR'], [300.5, 'SWEET'], [310, 'RR'], [319.5, 'BEER'],
-    [329, 'PIZZA'], [338.5, 'RR'], [348, 'POPCORN'], [357.5, 'CONC'], [367, 'RR'], [375.5, 'TACOS'], [383, 'GUEST'],
+    [329, 'PIZZA'], [338.5, 'RR'], [348, 'POPCORN'], [357.5, 'CONC'], [367, 'RR'], [375.5, 'TACOS'], [383, 'PROG'],
   ];
   for (const [deg, kind] of OUTER) {
     if (kind === 'RR') restrooms(deg); else if (kind === 'SHOP') teamShop(deg);
-    else if (kind === 'AID') kiosk(deg, aidCell); else if (kind === 'GUEST') kiosk(deg, guestCell); else stand(deg, kind);
+    else if (kind === 'PROG') kiosk(deg, progCell, 'PROG'); else if (kind === 'GUEST') kiosk(deg, guestCell, 'GUEST');
+    else if (kind === 'POPCART') kiosk(deg, STANDS.POPCORN.cell, 'POPCART'); else stand(deg, kind);
   }
   // ---- concourse features on the inner wall: murals, trophy cases, drink rails, portal signs; hanging TVs
   for (let i = 0; i < 16; i++) {
@@ -517,12 +648,9 @@ export async function build(ctx, K) {
     { const F = fr(pdeg, RIN + 0.6, -1); for (const u of [-2.3, 2.3]) { const [x, z] = F.pos(u, 0.1); K.person(x, CY, z, F.ry + (u > 0 ? -0.6 : 0.6), { pose: 'stand', top: '#c9a227' }); } }
     const gdeg = pdeg + 11.25, F = fr(gdeg, RIN + 0.1, -1), kind = i % 4;
     if (kind === 0 || kind === 2) { planeF(F, 'murals', muralCells[(i / 2) % 4 | 0], 0, 0.03, CY + 2.15, 6.4, 3.2); }
-    if (kind === 1) { // trophy case
-      boxF(F, 'black', 0, 0.35, CY + 0.45, 4.2, 0.9, 0.6);
-      boxF(F, 'glass', 0, 0.35, CY + 1.6, 4.2, 1.4, 0.6, { solid: false });
-      boxF(F, 'black', 0, 0.35, CY + 2.35, 4.2, 0.1, 0.62, { solid: false });
-      for (let t = 0; t < 5; t++) { const [x, z] = F.pos(-1.6 + t * 0.8, 0.35); K.cyl('goldShiny', x, CY + 1.05 + 0.2, z, 0.06 + (t % 2) * 0.03, 0.12, 0.4 + (t % 3) * 0.15, { solid: false, seg: 10 }); K.cyl('goldShiny', x, CY + 1.55 + (t % 3) * 0.08, z, 0.14, 0.05, 0.22, { solid: false, seg: 10 }); }
-      planeF(F, 'signs', bigCell, 0, 0.02, CY + 3.05, 4.0, 0.8);
+    if (kind === 1) { // display case
+      const n = (i - 1) / 4;
+      displayCase(F, CY, [HEAD.mbbAA, HEAD.champs99, HEAD.keady, HEAD.wooden][n], n);
       for (let p = 0; p < 2; p++) { const [x, z] = F.pos(-1 + p * 2 + (R() - 0.5) * 0.6, 1.4 + R() * 0.4); K.person(x, CY, z, F.ry + Math.PI + (R() - 0.5) * 0.5, { pose: 'stand' }); }
     }
     if (kind === 3) { // drink rail with people
@@ -533,6 +661,54 @@ export async function build(ctx, K) {
     // TV hanging in the middle of the concourse
     { const Ft = fr(gdeg + 5.5, 42.8, 1); boxF(Ft, 'black', 0, 0, CY + 3.1, 1.5, 0.88, 0.1, { solid: false }); boxF(Ft, 'rail', 0, 0, CY + 3.75, 0.05, 0.5, 0.05, { solid: false });
       planeF(Ft, 'vb', [0, 0, 1, 1], 0, 0.051, CY + 3.1, 1.4, 0.79); const Fb = fr(gdeg + 5.5, 42.8, -1); planeF(Fb, 'vb', [0, 0, 1, 1], 0, 0.051, CY + 3.1, 1.4, 0.79); }
+  }
+
+  // ---- inner wall exhibit panels, drink cups, floor inlays, exposed ceiling
+  const HEADS = [HEAD.legacy, HEAD.poy, HEAD.wbbAA];
+  for (let i = 0; i < 16; i++) {
+    const gdeg = angOf(i * 12 + 1.5) + 11.25;
+    for (const [sd, n] of [[-1, (i * 2) % 8], [1, (i * 2 + 3) % 8]]) {
+      const F = fr(gdeg + sd * 6.55, RIN + 0.1, -1);
+      planeF(F, 'panelArt', PANEL[n], 0, 0.035, CY + 2.3, 1.34, 2.0);
+      boxF(F, 'stainless', 0, 0.012, CY + 2.3, 1.42, 2.08, 0.02, { solid: false });
+      boxF(F, 'led', 0, 0.14, CY + 3.4, 0.9, 0.03, 0.08, { solid: false });
+      const P2 = fr(gdeg + sd * 7.85, RIN + 0.1, -1); // slim pilaster with a gold reveal
+      boxF(P2, 'black', 0, 0.06, CY + 2.0, 0.26, 4.0, 0.12, { solid: false });
+      boxF(P2, 'gold', 0, 0.125, CY + 2.0, 0.05, 4.0, 0.012, { solid: false });
+    }
+    const F = fr(gdeg, RIN + 0.1, -1);
+    if (i % 4 === 0 || i % 4 === 2) { planeF(F, 'headline', HEADS[(i / 2) % 3 | 0], 0, 0.035, CY + 0.62, 3.2, 0.62); }
+    if (i % 4 === 3) for (let c = 0; c < 6; c++) cylF(F, c % 3 ? 'white' : 'gold', -2.3 + c * 0.9 + R() * 0.3, 0.2, CY + 1.18, 0.045, 0.035, 0.14, { seg: 7 });
+  }
+  for (let j = 0; j < NS; j++) { // terrazzo border bands (inner and outer edge)
+    const lob = segLobby(j), y = CY + 0.006;
+    const band = (m, a, b, yy) => quad(m, P(a, j, yy), P(a, j + 1, yy), P(b, j + 1, yy), P(b, j, yy), UP);
+    band('black', RIN + 0.1, RIN + 0.38, y); band('gold', RIN + 0.38, RIN + 0.47, y);
+    const ro = lob ? 41.5 : RWI - 0.06;
+    band('black', ro - 0.28, ro, y); band('gold', ro - 0.37, ro - 0.28, y);
+  }
+  for (let i = 0; i < 16; i++) { // gold strips framing each portal mouth
+    const a0 = angOf(i * 12), a1 = angOf(i * 12 + 3);
+    for (const a of [a0, a1]) { const F = fr(a, RIN + 2.2, -1); boxF(F, 'gold', 0, 0, CY + 0.005, 0.07, 0.008, 3.6, { solid: false }); }
+    if (i % 2 === 0) { const t = (angOf(i * 12 + 1.5) + 11.25) * D2R; const [x, z] = [42.6 * Math.cos(t), 42.6 * Math.sin(t)]; if (!inLobby(t / D2R)) cellPlane('signs', logoUV, 2.1, 2.1, x, CY + 0.012, z, Math.atan2(Math.cos(t), Math.sin(t)), -Math.PI / 2); }
+  }
+  for (let s = 0; s < 64; s++) { // exposed black ceiling: radial steel, spiral ducts, sprinkler main
+    const a = (s + 0.5) * 5.625, F = fr(a, 42.7, 1);
+    boxF(F, 'riser', 0, 0, CY + 3.9, 0.2, 0.2, 7.0, { solid: false });
+    for (const [rr, rad, yy] of [[42.75, 0.3, 3.56], [45.45, 0.2, 3.62]]) {
+      const len = 2 * rr * Math.sin(2.8125 * D2R) + 0.03, G = fr(a, rr, 1), [x, z] = G.pos(0, 0);
+      const g = new T.CylinderGeometry(rad, rad, len, 10, 1, true); g.rotateZ(Math.PI / 2); K.add('duct', g, mtx(x, CY + yy, z, G.ry));
+      if (s % 2 === 0) { const c = new T.CylinderGeometry(rad + 0.025, rad + 0.025, 0.07, 10, 1, true); c.rotateZ(Math.PI / 2); K.add('riser', c, mtx(x, CY + yy, z, G.ry)); }
+      if (s % 4 === 1) boxF(G, 'black', 0, 0, CY + yy - rad - 0.02, 0.6, 0.06, 0.24, { solid: false });
+    }
+    { const G = fr(a, 39.9, 1), len = 2 * 39.9 * Math.sin(2.8125 * D2R) + 0.02; boxF(G, 'red', 0, 0, CY + 3.82, len, 0.07, 0.07, { solid: false }); }
+  }
+  // portal tunnels: gold wayfinding band and an exit sign over the concourse mouth
+  for (let i = 0; i < 16; i++) {
+    for (const [jj, sd] of [[i * 12, 1], [i * 12 + 3, -1]]) {
+      const th = jj * DS, r0 = rU(2), rm = (r0 + RIN) / 2, o = sd * 0.11;
+      K.box('gold', rm * Math.cos(th) - o * Math.sin(th), CY + 1.15, rm * Math.sin(th) + o * Math.cos(th), RIN - r0, 0.12, 0.02, { ry: -th, solid: false });
+    }
   }
 
   // ================================================================================================ lobbies
@@ -565,7 +741,14 @@ export async function build(ctx, K) {
       K.box('glass', 42.05 * cs, CY + 0.53, 42.05 * sn, 0.75, 1.06, 0.03, { ry: -th });
     }
     // columns under the bridge
-    for (let a = -15; a <= 15; a += 6) { const t = (c + a) * D2R; K.cyl('lime', 41.6 * Math.cos(t), (CY - 0.3) / 2, 41.6 * Math.sin(t), 0.28, 0.28, CY - 0.3, { seg: 14 }); }
+    for (const a of [-15, -9, 9, 15]) {
+      const t = (c + a) * D2R, x = 41.6 * Math.cos(t), z = 41.6 * Math.sin(t);
+      K.cyl('lime', x, (CY - 0.3) / 2, z, 0.28, 0.28, CY - 0.3, { seg: 14 });
+      K.cyl('black', x, 0.2, z, 0.31, 0.33, 0.4, { solid: false, seg: 14 });
+      K.cyl('gold', x, 0.43, z, 0.295, 0.295, 0.06, { solid: false, seg: 14 });
+      K.cyl('black', x, CY - 0.55, z, 0.33, 0.3, 0.5, { solid: false, seg: 14 });
+      K.cyl('gold', x, CY - 0.83, z, 0.3, 0.3, 0.06, { solid: false, seg: 14 });
+    }
     // grand stairs up to the concourse (both sides)
     for (const sd of [-1, 1]) {
       const ta = (c + sd * 5.625) * D2R, tb = (c + sd * LOB_HALF) * D2R, rr = 44.25;
@@ -594,7 +777,8 @@ export async function build(ctx, K) {
     for (let m = -3; m <= 3; m++) {
       if (m === 0) continue;
       boxF(Fs, 'black', m * 0.95, 0, 0.5, 0.28, 1.0, 0.32);
-      boxF(Fs, 'led', m * 0.95, 0.0, 1.06, 0.22, 0.04, 0.16, { solid: false, rx: -0.4 });
+      boxF(Fs, 'stainless', m * 0.95, 0.0, 1.05, 0.26, 0.06, 0.2, { solid: false, rx: -0.4 });
+      { const [x, z] = Fs.pos(m * 0.95, 0.005); cellPlane('signs', scanCell, 0.23, 0.15, x, 1.088, z, Fs.ry + Math.PI, -Math.PI / 2 + 0.4); }
     }
     for (const m of [-2.5, 0.5, 2.0]) { const [x, z] = Fs.pos(m * 0.95 + 0.45, -0.5); K.person(x, 0, z, Fs.ry + Math.PI, { pose: 'stand', top: '#c9a227' }); }
     // big lobby wall graphic under the bridge
@@ -606,7 +790,114 @@ export async function build(ctx, K) {
       K.walker([a, b], { y: 0, pingpong: true, speed: 0.8 + R() * 0.5 });
     }
     for (let g = 0; g < 2; g++) { const F3 = fr(c + (g ? 3 : -3), 41.0, 1); for (let p = 0; p < 3; p++) { const [x, z] = F3.pos(Math.cos(p * 2.1) * 0.6, Math.sin(p * 2.1) * 0.6); const [cx, cz] = F3.pos(0, 0); K.person(x, 0, z, facing(x, z, cx, cz), { pose: 'stand' }); } }
+    lobbyDressing(c, li);
   });
+
+  // memorabilia case against the inner wall (frame F faces outward, w = depth from the wall)
+  function displayCase(F, y, head, n) {
+    boxF(F, 'black', 0, 0.35, y + 0.4, 4.2, 0.8, 0.6);
+    boxF(F, 'gold', 0, 0.66, y + 0.74, 4.2, 0.05, 0.02, { solid: false });
+    boxF(F, 'wood', 0, 0.35, y + 0.82, 4.12, 0.04, 0.56, { solid: false });
+    planeF(F, 'caseBack', caseBacks[n % 4], 0, 0.045, y + 1.58, 4.1, 1.34);
+    for (const u of [-2.08, -0.7, 0.7, 2.08]) boxF(F, 'stainless', u, 0.64, y + 1.55, 0.035, 1.44, 0.035, { solid: false });
+    boxF(F, 'glass', 0, 0.65, y + 1.55, 4.14, 1.42, 0.02, { solid: false });
+    boxF(F, 'black', 0, 0.35, y + 2.33, 4.2, 0.12, 0.64, { solid: false });
+    boxF(F, 'led', 0, 0.42, y + 2.26, 3.9, 0.02, 0.1, { solid: false });
+    planeF(F, 'headline', head, 0, 0.035, y + 2.86, 3.4, 0.85);
+    const trophy = (u, s) => {
+      boxF(F, 'black', u, 0.34, y + 0.89, 0.2 * s, 0.1, 0.2 * s, { solid: false });
+      cylF(F, 'goldShiny', u, 0.34, y + 0.94 + 0.1 * s, 0.025 * s, 0.05 * s, 0.2 * s);
+      cylF(F, 'goldShiny', u, 0.34, y + 0.94 + 0.3 * s, 0.12 * s, 0.045 * s, 0.2 * s, { seg: 10 });
+    };
+    const ball = (u) => { const [x, z] = F.pos(u, 0.34); cylF(F, 'black', u, 0.34, y + 0.87, 0.07, 0.09, 0.06); K.add('rim', new T.SphereGeometry(0.12, 10, 7), mtx(x, y + 1.01, z)); };
+    if (n === 1) { // the 1999 title
+      trophy(0, 2.0); trophy(-0.75, 1.1); trophy(0.75, 1.1); ball(-1.5); ball(1.5);
+    } else if (n === 2) { // corner of Coach Keady's desk
+      boxF(F, 'wood', -1.2, 0.36, y + 1.2, 0.9, 0.07, 0.42, { solid: false });
+      boxF(F, 'wood', -1.55, 0.36, y + 1.0, 0.1, 0.34, 0.36, { solid: false });
+      boxF(F, 'wood', -0.9, 0.36, y + 1.0, 0.1, 0.34, 0.36, { solid: false });
+      trophy(-1.0, 0.8); ball(0.0); trophy(0.75, 1.2); trophy(1.45, 0.9);
+    } else if (n === 3) { // John Wooden's letter sweater
+      const [x, z] = F.pos(0, 0.3); tee('black', x, y + 1.42, z, F.ry, 1.15);
+      for (const [du, dy, w, h] of [[-0.06, 0, 0.045, 0.24], [0.0, 0.1, 0.12, 0.045], [0.05, 0.05, 0.045, 0.13], [0.0, 0.0, 0.12, 0.045]]) boxF(F, 'gold', du, 0.315, y + 1.45 + dy, w, h, 0.012, { solid: false });
+      trophy(-1.4, 1.0); ball(-0.75); ball(0.75); trophy(1.4, 1.0);
+    } else {
+      for (let t = 0; t < 5; t++) trophy(-1.6 + t * 0.8, 0.85 + ((t * 7) % 3) * 0.25);
+      ball(-1.2); ball(1.2);
+    }
+  }
+
+  function lobbyDressing(c, li) {
+    const inW = RIN + 0.1;
+    // memorabilia case left of the mural, under the bridge
+    displayCase(fr(c - 12.6, inW + 0.02, -1), 0, [HEAD.legacy, HEAD.poy, HEAD.wbbAA][li], [0, 1, 0][li]);
+    for (const du of [-13.8, -11.4]) { const [x, z] = fr(c + du, 40.6, 1).pos(0, 0), [tx, tz] = fr(c + du, 39.5, 1).pos(0, 0); K.person(x, 0, z, facing(x, z, tx, tz), { pose: 'stand', phone: 0.2 }); }
+    const Fr_ = fr(c + 12.6, inW, -1);
+    if (li === 1) { // ticket office (east side, off Northwestern Ave.) and the pass list entrance beside it
+      for (const u of [-2.12, 2.12]) { boxF(Fr_, 'black', u, 0.62, 1.65, 0.12, 3.3, 1.24); boxF(Fr_, 'gold', u, 1.245, 1.65, 0.05, 3.3, 0.012, { solid: false }); }
+      boxF(Fr_, 'black', 0, 1.0, 0.52, 4.1, 1.04, 0.45);
+      boxF(Fr_, 'stainless', 0, 1.06, 1.07, 4.1, 0.05, 0.6, { solid: false });
+      boxF(Fr_, 'gold', 0, 1.24, 0.82, 4.1, 0.08, 0.02, { solid: false });
+      boxF(Fr_, 'black', 0, 1.0, 2.95, 4.5, 0.75, 0.5, { solid: false });
+      planeF(Fr_, 'signs', ticketCell, 0, 1.26, 2.95, 4.2, 0.62);
+      for (let i = 0; i < 4; i++) boxF(Fr_, 'stainless', -1.95 + i * 1.3, 1.12, 1.85, 0.06, 1.5, 0.06, { solid: false });
+      for (let i = 0; i < 3; i++) {
+        const u = -1.3 + i * 1.3;
+        boxF(Fr_, 'glass', u, 1.12, 1.95, 1.22, 1.2, 0.02, { solid: false });
+        boxF(Fr_, 'dark', u - 0.34, 0.98, 1.24, 0.34, 0.26, 0.05, { solid: false });
+        const [x, z] = Fr_.pos(u, 0.45); K.person(x, 0, z, Fr_.ry, { pose: 'stand', top: '#1c1c1c' });
+      }
+      planeF(Fr_, 'signs', passCell, 0, 0.04, 3.85, 3.0, 0.45);
+      for (const u of [-1.3, 0, 1.3]) for (let k = 0; k < (u === 0 ? 3 : 2); k++) { const [x, z] = Fr_.pos(u + (R() - 0.5) * 0.2, 1.75 + k * 0.62); if (Math.hypot(x, z) < 42.0) K.person(x, 0, z, Fr_.ry + Math.PI + (R() - 0.5) * 0.3, { pose: 'stand', phone: 0.4 }); }
+      for (const u of [-0.65, 0.65]) { stanchion(Fr_, u, 1.55, 0); stanchion(Fr_, u, 2.55, 0); belt(Fr_, u, 1.55, 2.55, 0); }
+    } else { // program sellers and exhibit panels
+      planeF(Fr_, 'panelArt', PANEL[li === 0 ? 0 : 2], -1.55, 0.04, 2.45, 1.4, 2.1);
+      planeF(Fr_, 'panelArt', PANEL[li === 0 ? 1 : 7], 1.55, 0.04, 2.45, 1.4, 2.1);
+      planeF(Fr_, 'signs', progCell, 0, 0.04, 2.9, 1.5, 0.3);
+      boxF(Fr_, 'black', 0, 1.2, 0.46, 1.9, 0.92, 0.6);
+      boxF(Fr_, 'gold', 0, 1.51, 0.62, 1.9, 0.14, 0.01, { solid: false });
+      for (let i = 0; i < 5; i++) for (let k = 0; k < 2 + ((i * 3) % 4); k++) boxF(Fr_, k % 2 ? 'gold' : 'white', -0.72 + i * 0.36, 1.2, 0.935 + k * 0.022, 0.24, 0.02, 0.32, { solid: false });
+      { const [x, z] = Fr_.pos(0, 0.55); K.person(x, 0, z, Fr_.ry, { pose: 'stand', top: '#c28e0e' }); }
+      for (const [u, w] of [[-0.45, 2.0], [0.55, 2.15]]) { const [x, z] = Fr_.pos(u, w); K.person(x, 0, z, Fr_.ry + Math.PI + (R() - 0.5) * 0.4, { pose: 'stand' }); }
+    }
+    for (const sd of [-1, 1]) { // the short side walls
+      const th = (c + sd * LOB_HALF) * D2R, nx = sd * Math.sin(th), nz = -sd * Math.cos(th);
+      const x = 40.7 * Math.cos(th) + nx * 0.17, z = 40.7 * Math.sin(th) + nz * 0.17, ry = Math.atan2(nx, nz);
+      cellPlane('panelArt', PANEL[(li * 2 + (sd > 0 ? 1 : 0) + 3) % 8], 1.6, 2.4, x, 2.35, z, ry);
+    }
+    // banners on the brick above both grand stairs
+    for (const sd of [-1, 1]) [7.6, 11.7, 15.8].forEach((a, k) => {
+      const yb = (a - 5.625) / 13.125 * CY + 3.15, F = fr(c + sd * a, RWI - 0.02, 1);
+      planeF(F, 'panelArt', PANEL[(k * 3 + li + (sd > 0 ? 4 : 0)) % 8], 0, 0.02, yb, 1.15, 1.72);
+      boxF(F, 'stainless', 0, 0.04, yb + 0.9, 1.3, 0.04, 0.04, { solid: false });
+    });
+    // tall banners hanging in the open volume above the bridge
+    for (const [a, n] of [[-13.5, 4], [-9.5, 0], [9.5, 1], [13.5, 5]]) {
+      const F = fr(c + a, 43.2, 1);
+      planeF(F, 'panelArt', PANEL[(n + li * 2) % 8], 0, 0, CY + 2.45, 1.2, 1.8);
+      boxF(F, 'stainless', 0, 0, CY + 3.37, 1.3, 0.035, 0.035, { solid: false });
+      for (const u of [-0.55, 0.55]) boxF(F, 'rail', u, 0, CY + 3.69, 0.012, 0.62, 0.012, { solid: false });
+    }
+    // LED ribbon on the bridge fascia
+    const j0 = Math.round((c - LOB_HALF) / (DS / D2R)), j1 = Math.round((c + LOB_HALF) / (DS / D2R));
+    for (let j = j0; j < j1; j++) {
+      const th = (j + 0.5) * DS, u0 = ((j1 - 1 - j) % 6) / 6;
+      cellPlane('ledBoard', [u0, 0, u0 + 1 / 6, 1], 2 * 41.62 * Math.sin(DS / 2) + 0.004, 0.27, 41.63 * Math.cos(th), CY - 0.16, 41.63 * Math.sin(th), Math.atan2(Math.cos(th), Math.sin(th)));
+    }
+    // downlights under the bridge
+    for (let a = -16; a <= 16; a += 4) for (const rr of [39.9, 41.0]) { const t = (c + a) * D2R; K.cyl('led', rr * Math.cos(t), CY - 0.315, rr * Math.sin(t), 0.11, 0.11, 0.015, { solid: false, seg: 8 }); }
+    // terrazzo inlay: black and gold bands, lines to the doors
+    for (let j = j0; j < j1; j++) {
+      const jj = ((j % NS) + NS) % NS;
+      const band = (m, a, b) => quad(m, P(a, jj, 0.008), P(a, jj + 1, 0.008), P(b, jj + 1, 0.008), P(b, jj, 0.008), UP);
+      band('gold', 39.85, 39.95); band('black', 42.0, 42.18); band('gold', 42.18, 42.26);
+    }
+    for (let j = j0; j < j1; j++) { // dado on the back wall: dark base course and a gold line
+      const th = (j + 0.5) * DS, len = 2 * inW * Math.sin(DS / 2) + 0.02;
+      for (const [m, y, h] of [['black', 0.13, 0.26], ['black', 1.0, 0.14], ['gold', 1.09, 0.035]]) K.box(m, (inW + 0.02) * Math.cos(th), y, (inW + 0.02) * Math.sin(th), len, h, 0.02, { ry: Math.atan2(Math.cos(th), Math.sin(th)), solid: false });
+    }
+    for (const a of [-5.4, 5.4]) { const F = fr(c + a, 44.4, 1); boxF(F, 'black', 0, 0, 0.006, 0.16, 0.008, 3.8, { solid: false }); }
+  }
 
   // ================================================================================================ drum, ribbon, dome
   // slit-window groups (14) matching the exterior pilaster bays
@@ -745,7 +1036,8 @@ export async function build(ctx, K) {
   }
   for (let i = 0; i < 16; i++) { // through the portals to the cross aisle and a few rows in
     const a = angOf(i * 12 + 1.5) + (R() - 0.5) * 2, t = a * D2R;
-    const p = [[42.0 * Math.cos(t), 42.0 * Math.sin(t)], [31.0 * Math.cos(t), 31.0 * Math.sin(t)], [31.0 * Math.cos(t + 0.06), 31.0 * Math.sin(t + 0.06)]];
+    const r0 = inLobby(a) || inLobby(a + 2) || inLobby(a - 2) ? 41.2 : 42.0; // stay on the bridge: the lobbies are open beyond its rail
+    const p = [[r0 * Math.cos(t), r0 * Math.sin(t)], [31.0 * Math.cos(t), 31.0 * Math.sin(t)], [31.0 * Math.cos(t + 0.06), 31.0 * Math.sin(t + 0.06)]];
     K.walker(p, { y: CY, pingpong: true, speed: 0.9 + R() * 0.4 });
   }
   for (let i = 0; i < 10; i++) { const a0 = R() * 340; K.walker(ring(31.0, a0, a0 + 12 + R() * 15, 3), { y: CY, pingpong: true, speed: 0.9 + R() * 0.4 }); }

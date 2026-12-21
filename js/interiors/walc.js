@@ -8,12 +8,18 @@
 //      the double-height Mullins Reading Room (wood trusses, slatted ceiling, tall windows toward the Bell Tower),
 //      classrooms 2124 + 2051.
 //  F3: the "Bridge" across the atrium, group study rooms 3060 / 3068 / 3076, lounge seating.
+// Finishes and features follow Purdue / architect photos of the building: wood-look plank floors, striped carpet,
+// blackened-steel wall panels, fritted glass stair guards, the circular info desk of brick from the power plant's
+// smokestack with its grating panels, the salvaged machinery and gauge/hatch displays, the sepia aerial mural under
+// the Wilmeth lettering, the third-floor power-plant mural, the Wilmeth brothers' portraits, the Mullins Reading
+// Room (pitched slat ceiling, dark steel trusses, "Washington Crossing the Delaware" copy) and Centennial Station.
+// Exact dimensions, placements and the drawn artwork are approximations.
 // Local frame: rot = 0, origin at world (71, -12)  =>  local x = east, local z = south.
 import * as THREE from 'three';
 import { walcMaterials } from './walc_tex.js';
 
 const ORIGIN = [71, -12];
-const F2 = 4.6, F3 = 8.6, TOP = 12.4, C1 = 4.25, C2 = 8.25, C3 = 12.3, FL = 0.015;
+const F2 = 4.6, F3 = 8.6, TOP = 12.07, C1 = 4.25, C2 = 8.25, C3 = 12.03, FL = 0.015; // the exterior's flat roof sits at 12.1: stay under it
 const VX0 = -4.5, VX1 = 4.5, VZ0 = -13, VZ1 = 11; // atrium void (F2 and F3)
 const SX0 = -4.5, SX1 = -1.5, SXC = -3;           // monumental stair lane
 const RA = F2 / 28, RB = (F3 - F2) / 24, RUN = 0.3;
@@ -58,12 +64,12 @@ const rect = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 
 export async function build(ctx, K) {
-  const { plateUV, bannerUV, slideUV } = walcMaterials(K);
+  const { plateUV, bannerUV, slideUV, boardUV } = walcMaterials(K);
   const R = rng(2017);
   const pick = (a) => a[Math.floor(R() * a.length)];
 
   // ---------------------------------------------------------------- people budget
-  let NP = 0; const MAXP = 495;
+  let NP = 0; const MAXP = 640;
   const P = (x, y, z, ry, o = {}) => { if (NP >= MAXP) return false; NP++; K.person(x, y, z, ry, o); return true; };
   const W = (path, o = {}) => { if (NP >= MAXP) return null; NP++; K.walker(path, o); return K.walkers[K.walkers.length - 1]; };
   const sitP = (x, y, z, ry, o = {}) => P(x, y + 0.46, z, ry, { pose: 'sit', ...o });
@@ -96,8 +102,9 @@ export async function build(ctx, K) {
   }
 
   // ---------------------------------------------------------------- furniture
-  function chair(x, y, z, ry, m = 'chairBlk') {
+  function chair(x, y, z, ry, m = 'chairBlk', pad = null) {
     const s = Math.sin(ry), c = Math.cos(ry);
+    if (pad) K.box(pad, x - s * 0.178, y + 0.74, z - c * 0.178, 0.36, 0.34, 0.025, { ry, solid: false });
     K.box(m, x, y + 0.44, z, 0.46, 0.06, 0.44, { ry, solid: false });
     K.box(m, x - s * 0.21, y + 0.73, z - c * 0.21, 0.44, 0.44, 0.05, { ry, solid: false });
     K.box('steel', x, y + 0.22, z, 0.05, 0.42, 0.05, deco);
@@ -117,7 +124,7 @@ export async function build(ctx, K) {
   }
   // seated student: chair + person (+ laptop on the table surface in front)
   function student(x, y, z, ry, occ, o = {}) {
-    if (!o.noChair) chair(x, y, z, ry, o.m);
+    if (!o.noChair) chair(x, y, z, ry, o.m, o.pad);
     if (R() < occ) {
       if (sitP(x, y, z, ry, o.p) && o.desk !== false && R() < (o.lap ?? 0.8)) {
         const d = o.desk ?? 0.5;
@@ -160,7 +167,7 @@ export async function build(ctx, K) {
         const cx = x + px * c + pz * s, cz = z - px * s + pz * c;
         const cry = ry + (side > 0 ? PI : 0);
         if (o.stools) { stool(cx, y, cz, o.m); if (R() < occ) P(cx, y + 0.78, cz, cry, { pose: 'sit' }); continue; }
-        student(cx, y, cz, cry, occ, { m: o.m, desk: d / 2 + 0.36 - 0.2, lap: o.lap });
+        student(cx, y, cz, cry, occ, { m: o.m, pad: o.pad, desk: d / 2 + 0.36 - 0.2, lap: o.lap });
       }
     }
   }
@@ -266,19 +273,86 @@ export async function build(ctx, K) {
   // glass guard rail with steel cap; collision prism from y0c to top
   function rail(x0, z0, x1, z1, y, y0c = null) {
     const L = Math.hypot(x1 - x0, z1 - z0), ry = Math.atan2(-(z1 - z0), x1 - x0), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    K.box('glass', cx, y + 0.55, cz, L, 0.95, 0.025, { ry, solid: false });
+    K.box('frit', cx, y + 0.55, cz, L, 0.95, 0.025, { ry, solid: false, tile: 1.2 });
     K.box('steelLt', cx, y + 1.07, cz, L, 0.05, 0.07, { ry, solid: false });
+    for (let k = 0, n = Math.ceil(L / 1.6); k <= n; k++) K.box('steel', x0 + (x1 - x0) * k / n, y + 0.54, z0 + (z1 - z0) * k / n, 0.04, 1.06, 0.06, { ry, solid: false });
     K.box('steel', cx, y + 0.05, cz, L, 0.1, 0.06, { ry, solid: false });
     K.solid(cx, cz, L, 0.12, { ry, y0: y0c ?? y, y1: y + 1.1 });
   }
   function troffers(x0, z0, x1, z1, y, sp = 2.4) {
-    for (let x = x0 + sp / 2; x < x1 - 0.3; x += sp) for (let z = z0 + sp / 2; z < z1 - 0.3; z += sp) K.plane('lamp', x, y - 0.01, z, 0.6, 1.2, { rx: PI / 2 });
+    let row = 0;
+    for (let z = z0 + sp / 2; z < z1 - 0.3; z += sp, row++) for (let x = x0 + sp / 2; x < x1 - 0.3; x += sp) K.plane('lamp', x, y - 0.01, z + (row % 2) * 0.2, 1.3, 0.13, { rx: PI / 2 });
   }
   function strips(x0, z0, x1, z1, y, sp = 3, alongX = true) {
-    if (alongX) for (let z = z0 + sp / 2; z < z1; z += sp) K.box('lamp', (x0 + x1) / 2, y - 0.03, z, x1 - x0 - 0.6, 0.04, 0.1, deco);
-    else for (let x = x0 + sp / 2; x < x1; x += sp) K.box('lamp', x, y - 0.03, (z0 + z1) / 2, 0.1, 0.04, z1 - z0 - 0.6, deco);
+    const a0 = alongX ? x0 : z0, a1 = alongX ? x1 : z1, b0 = alongX ? z0 : x0, b1 = alongX ? z1 : x1;
+    let row = 0;
+    for (let b = b0 + sp / 2; b < b1; b += sp, row++) {
+      for (let a = a0 + 0.4 + (row % 2) * 1.3; a < a1 - 0.5; a += 2.9) {
+        const len = Math.min(1.8, a1 - 0.3 - a); if (len < 0.5) continue;
+        if (alongX) K.box('lamp', a + len / 2, y - 0.025, b, len, 0.03, 0.12, deco);
+        else K.box('lamp', b, y - 0.025, a + len / 2, 0.12, 0.03, len, deco);
+      }
+    }
   }
   const col = (x, z, y0, y1, r = 0.32) => K.cyl('concrete', x, (y0 + y1) / 2, z, r, r, y1 - y0, { seg: 18 });
+  const colSq = (x, z, y0, y1, w = 0.6) => K.box('concrete', x, (y0 + y1) / 2, z, w, y1 - y0, w, { tile: 2.4 });
+  const card = (k, x, y, z, w, h, ry) => quad('boards', x, y, z, w, h, ry, boardUV[k]);
+  // hand wheel standing on a wall (ry = direction the wall faces)
+  function wheel(x, y, z, r, m, ry = 0) {
+    K.add(m, new THREE.TorusGeometry(r, r * 0.13, 6, 18), new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, 1, 1)));
+    for (let k = 0; k < 3; k++) K.add(m, new THREE.BoxGeometry(r * 2, r * 0.14, r * 0.14), new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, (k * PI) / 3, 'YXZ')), new THREE.Vector3(1, 1, 1)));
+  }
+  function photo(x, y, z, ry, w, kind = 0) {
+    const s = Math.sin(ry), c = Math.cos(ry), h = w * (kind ? 0.75 : 0.45);
+    K.box('walnut', x + s * 0.012, y, z + c * 0.012, w + 0.1, h + 0.1, 0.025, { ry, solid: false });
+    quad(kind ? 'crew' : 'aerial', x + s * 0.028, y, z + c * 0.028, w, h, ry);
+  }
+  // power-plant boiler hatch and valve wheels on a blackened-steel inset; (x,z) on the wall face, ry = facing
+  function hatch(x, y, z, ry) {
+    const s = Math.sin(ry), c = Math.cos(ry), P = (l, o) => [x + c * l + s * o, z - s * l + c * o];
+    const B = (m, l, yy, o, w, h, d) => { const [a, b] = P(l, o); K.box(m, a, y + yy, b, w, h, d, { ry, solid: false, tile: 1.2 }); };
+    B('blackSteel', 0, 1.35, 0.02, 1.5, 2.7, 0.04);
+    B('steelLt', 0, 1.3, 0.06, 0.94, 0.6, 0.05); B('steel', 0, 1.3, 0.09, 0.82, 0.48, 0.02); B('steelLt', 0, 1.3, 0.12, 0.6, 0.05, 0.05);
+    for (const l of [-0.42, 0.42]) B('steel', l, 1.3, 0.11, 0.07, 0.5, 0.05);
+    for (const [l, yy, m] of [[-0.34, 2.1, 'steel'], [0.34, 2.1, 'redAcc'], [-0.34, 0.55, 'redAcc'], [0.34, 0.55, 'steel']]) { const [a, b] = P(l, 0.09); wheel(a, y + yy, b, 0.2, m, ry); }
+  }
+  // desks with frosted privacy panels and mesh task chairs, as in the Library of Engineering and Science
+  function carrel(x, y, z, occ, w = 2.2, d = 1.25) {
+    bx('cherry', x - w / 2, x + w / 2, y + 0.7, y + 0.75, z - d / 2, z + d / 2, { solid: false, tile: 1.2 });
+    for (const e of [-1, 1]) bx('cherry', x + e * (w / 2 - 0.09) - 0.05, x + e * (w / 2 - 0.09) + 0.05, y, y + 0.7, z - d / 2 + 0.08, z + d / 2 - 0.08, { solid: false, tile: 1.2 });
+    bx('frost', x - w / 2 + 0.04, x + w / 2 - 0.04, y + 0.75, y + 1.22, z - 0.012, z + 0.012, deco);
+    bx('frost', x - 0.012, x + 0.012, y + 0.75, y + 1.15, z - d / 2 + 0.1, z + d / 2 - 0.1, deco);
+    K.solid(x, z, w, d, { y0: y, y1: y + 0.75 });
+    for (const sd of [-1, 1]) for (const e of [-1, 1]) student(x + e * w / 4, y, z + sd * (d / 2 + 0.3), sd > 0 ? PI : 0, occ, { desk: d / 2 + 0.3 - 0.25 });
+  }
+  // high-backed striped booth with a table; the two benches face each other along local x
+  function booth(x, y, z, ry, occ) {
+    const s = Math.sin(ry), c = Math.cos(ry), P = (lx) => [x + lx * c, z - lx * s];
+    for (const e of [-1, 1]) {
+      { const [a, b] = P(e * 0.74); K.box('boothFab', a, y + 0.26, b, 0.52, 0.4, 1.25, { ry, solid: false, tile: 0.9 }); K.box('steel', a, y + 0.04, b, 0.4, 0.06, 1.1, { ry, solid: false }); }
+      { const [a, b] = P(e * 1.04); K.box('boothFab', a, y + 0.86, b, 0.16, 0.85, 1.27, { ry, solid: false, tile: 0.9 }); }
+      K.solid(...P(e * 0.8), 0.66, 1.3, { ry, y0: y, y1: y + 1.3 });
+      if (R() < occ) { const [a, b] = P(e * 0.7), f = Math.atan2(-e * c, e * s); if (sitP(a, y, b, f, { pack: 0.5 }) && R() < 0.7) { const [p, q] = P(e * 0.18); laptop(p, y + 0.76, q, f); } }
+    }
+    K.box('laminate', x, y + 0.73, z, 0.6, 0.045, 1.1, { ry, solid: false });
+    K.box('steel', x, y + 0.36, z, 0.08, 0.7, 0.08, deco);
+    K.solid(x, z, 0.6, 1.1, { ry, y0: y, y1: y + 0.76 });
+  }
+  // swivel lounge chair: dark shell on a chrome star base
+  function swivel(x, y, z, ry, occ) {
+    const s = Math.sin(ry), c = Math.cos(ry);
+    K.cyl('chairBlk', x, y + 0.45, z, 0.3, 0.26, 0.1, { seg: 12, solid: false });
+    K.add('chairBlk', new THREE.CylinderGeometry(0.34, 0.3, 0.36, 12, 1, true, PI - 1.25, 2.5), new THREE.Matrix4().compose(new THREE.Vector3(x, y + 0.66, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, 1, 1)));
+    K.cyl('steelLt', x, y + 0.22, z, 0.035, 0.035, 0.38, { seg: 8, solid: false });
+    for (let k = 0; k < 2; k++) K.box('steelLt', x, y + 0.035, z, 0.66, 0.035, 0.06, { ry: ry + PI / 4 + (k * PI) / 2, solid: false });
+    K.solidCircle(x, z, 0.3, y, y + 0.8);
+    if (R() < occ) P(x + s * 0.02, y + 0.5, z + c * 0.02, ry, { pose: 'sit', phone: 0.5 });
+  }
+  function pod(x, y, z, a0, occ) {
+    K.cyl('laminate', x, y + 0.68, z, 0.42, 0.42, 0.035, { seg: 20, solid: false }); K.cyl('steelLt', x, y + 0.34, z, 0.04, 0.04, 0.66, { seg: 8, solid: false }); K.cyl('steelLt', x, y + 0.02, z, 0.28, 0.3, 0.03, { seg: 12, solid: false });
+    K.solidCircle(x, z, 0.42, y, y + 0.72);
+    for (let i = 0; i < 3; i++) { const a = a0 + (i * 2 * PI) / 3; swivel(x + Math.sin(a) * 0.9, y, z + Math.cos(a) * 0.9, a + PI, occ); }
+  }
 
   // ================================================================= FLOORS & CEILINGS
   const bump = [[-7.2, 38.5], [-10.9, 42.7], [-20.8, 43.1], [-24.3, 38.9], [-27.6, 38.2], [-27.6, 38.5]];
@@ -290,6 +364,8 @@ export async function build(ctx, K) {
   K.floor('carpet', rect(-15, -25.4, 16, -17.2), FL + 0.005, { tile: 2.4 });      // info / computer area
   for (const p of [rect(7.1, -10.6, 24.3, 12.9), rect(-28.9, -43.1, -10.6, -25.6), rect(-10.4, -43.1, 12.9, -25.6), rect(16.1, -43.1, 28.2, -25.6)])
     K.floor('carpetCls', p, FL + 0.005, { tile: 2 });
+
+  for (const p of [rect(0.7, -10.6, 4.4, -2.3), rect(0.6, 4.2, 4.3, 8.3), rect(-4.3, 5.9, -1.6, 9.2)]) K.floor('rug', p, FL + 0.006, { tile: 3 });
 
   // F1 ceiling (minus the atrium void)
   for (const p of [rect(-29, -43.2, 28.3, VZ0), rect(-25.5, VZ0, VX0, VZ1), rect(VX1, VZ0, 28.3, VZ1), rect(-28.6, VZ1, 28, 38.5)]) K.ceiling('ceil', p, C1, { tile: 1.2 });
@@ -337,6 +413,8 @@ export async function build(ctx, K) {
   K.ceiling('sky', rect(VX0, VZ0, VX1, VZ1), TOP, {});
   for (let z = VZ0; z <= VZ1 + 0.01; z += 2) bx('steel', VX0, VX1, TOP - 0.25, TOP - 0.02, z - 0.06, z + 0.06, deco);
   for (const x of [VX0, 0, VX1]) bx('steel', x - 0.08, x + 0.08, TOP - 0.45, TOP - 0.02, VZ0, VZ1, deco);
+  for (let z = VZ0; z < VZ1 - 0.1; z += 4) for (const [x0, x1] of [[VX0, 0], [0, VX1]]) for (const e of [-1, 1])
+    K.box('steelLt', (x0 + x1) / 2, TOP - 0.34, z + 2, Math.hypot(x1 - x0, 4), 0.025, 0.025, { ry: e * Math.atan2(4, x1 - x0), solid: false });
   bx('paint', VX0 - 0.1, VX1 + 0.1, C3, TOP, VZ0 - 0.1, VZ0, deco);
   bx('paint', VX0 - 0.1, VX1 + 0.1, C3, TOP, VZ1, VZ1 + 0.1, deco);
   bx('paint', VX0 - 0.1, VX0, C3, TOP, VZ0, VZ1, deco);
@@ -389,7 +467,7 @@ export async function build(ctx, K) {
   ext(-20.8, 43.1, -24.3, 38.9, F2, H2, { w: 2.2, pier: 0.6, sill: 0.6, head: 3.4 });
   ext(-24.3, 38.9, -27.6, 38.2, F2, H2, null);
   ext(-27.6, 38.2, -28.6, 17.4, F2, H2, WIN2);
-  ext(-25, 17.4, -25, -15.7, F2, TOP - F2, { w: 2.2, pier: 1.6, sill: 0.9, head: 7.3 }, { m: 'paintWarm' }); // reading room: tall windows to the Bell Tower
+  ext(-25, 17.4, -25, -15.7, F2, TOP - F2, { w: 2.2, pier: 1.6, sill: 0.9, head: 7.3 }, { m: 'cream' }); // reading room: tall windows to the Bell Tower
   ext(-25, -15.7, -26.3, -15.7, F2, H2, null);
   ext(-26.3, -15.7, -26.3, -21.9, F2, H2, null);
   ext(-26.3, -21.9, -29, -21.9, F2, H2, null);
@@ -408,22 +486,22 @@ export async function build(ctx, K) {
     // side cladding of the solid lower flight, sloped soffits + stringers + glass rails on the rest
     const slope = (z0, z1, y0, y1, fn) => { const L = Math.hypot(z1 - z0, y1 - y0), rx = -Math.atan2(y1 - y0, z1 - z0); fn((z0 + z1) / 2, (y0 + y1) / 2, L, rx); };
     for (const [z0, z1, y0, y1] of [[A2, A2e, F2 / 2, F2], [B1, B1e, F2, F2 + 2], [B2, B2e, F2 + 2, F3]]) {
-      slope(z0, z1, y0, y1, (zc, yc, L, rx) => K.box('paint', SXC, yc - 0.32, zc, 3, 0.08, L, { rx, solid: false }));
+      slope(z0, z1, y0, y1, (zc, yc, L, rx) => K.box('steel', SXC, yc - 0.32, zc, 3, 0.08, L, { rx, solid: false }));
     }
     for (const [z0, z1, y0, y1] of [[A1, A1e, 0, F2 / 2], [A2, A2e, F2 / 2, F2], [B1, B1e, F2, F2 + 2], [B2, B2e, F2 + 2, F3]]) {
       for (const x of [SX0 + 0.03, SX1 - 0.03]) {
         slope(z0, z1, y0, y1, (zc, yc, L, rx) => {
-          K.box('paint', x, yc - 0.12, zc, 0.08, 0.42, L, { rx, solid: false });
-          K.box('glass', x, yc + 0.6, zc, 0.025, 0.95, L, { rx, solid: false });
+          K.box('steel', x, yc - 0.12, zc, 0.08, 0.42, L, { rx, solid: false });
+          K.box('frit', x, yc + 0.6, zc, 0.025, 0.95, L, { rx, solid: false, tile: 1.2 });
           K.box('steelLt', x, yc + 1.08, zc, 0.06, 0.05, L, { rx, solid: false });
         });
       }
     }
     // landings' glass rails
     for (const x of [SX0 + 0.03, SX1 - 0.03]) {
-      bx('glass', x - 0.012, x + 0.012, F2 / 2 + 0.1, F2 / 2 + 1.05, A1e, A2, deco);
+      bx('frit', x - 0.012, x + 0.012, F2 / 2 + 0.1, F2 / 2 + 1.05, A1e, A2, { solid: false, tile: 1.2 });
       bx('steelLt', x - 0.03, x + 0.03, F2 / 2 + 1.05, F2 / 2 + 1.1, A1e, A2, deco);
-      bx('glass', x - 0.012, x + 0.012, F2 + 2.1, F2 + 3.05, B1e, B2, deco);
+      bx('frit', x - 0.012, x + 0.012, F2 + 2.1, F2 + 3.05, B1e, B2, { solid: false, tile: 1.2 });
       bx('steelLt', x - 0.03, x + 0.03, F2 + 3.05, F2 + 3.1, B1e, B2, deco);
     }
     bx('steel', SX0, SX1, F2 / 2 - 0.3, F2 / 2 - 0.1, A1e, A2, deco);
@@ -445,7 +523,7 @@ export async function build(ctx, K) {
     rail(VX0, BRZ0, VX1, BRZ0, F3); rail(VX0, BRZ1, VX1, BRZ1, F3);
     // concrete columns
     for (const [x, z] of [[-5.0, -13.5], [5.0, -13.5], [5.0, -1.0], [5.0, 11.5], [-5.0, 11.5]]) col(x, z, 0, TOP);
-    for (const z of [-7, 2, 11]) col(-13.7, z, 0, C1);
+    for (const z of [-7, 2, 11]) colSq(-13.7, z, 0, C1);
     for (const [x, z] of [[-10.5, -17.5], [7, -17.5]]) col(x, z, 0, C1);
   }
 
@@ -486,7 +564,7 @@ export async function build(ctx, K) {
   banner(3, -14, 3.3, 17.23, 0.55, PI);
   // elevator + restroom core
   for (const xe of [-1.3, 1.6]) {
-    bx('steelLt', xe - 0.6, xe + 0.6, 0, 2.2, 21.84, 21.87, deco);
+    bx('stainDoor', xe - 0.6, xe + 0.6, 0, 2.2, 21.84, 21.87, deco);
     bx('steel', xe - 0.75, xe + 0.75, 2.2, 2.4, 21.82, 21.87, deco);
     bx('steel', xe - 0.005, xe + 0.005, 0, 2.2, 21.82, 21.84, deco);
   }
@@ -495,6 +573,14 @@ export async function build(ctx, K) {
   closedDoor(4.6, 22, 0, PI, 1.0, 'MEN', { t: 0.25 });
   closedDoor(6.8, 22, 0, PI, 0.9, null, { t: 0.25 });
   plate('ALL GENDER', 6.9, 2.45, 21.85, PI, 0.12);
+  // elevator lobbies (levels 1 and 2): blackened-steel panels, directory, wood-slat ceiling with downlights
+  for (const [y0, cy] of [[0, C1], [F2, C2]]) {
+    bx('blackSteel', -2.75, 3.4, y0, cy, 21.872, 21.9, { solid: false, tile: 1.5 });
+    card('directory', 0.15, y0 + 1.45, 21.855, 0.6, 0.8, PI);
+    K.ceiling('slats', rect(-7, 17.6, 7.6, 21.9), cy - 0.14, { tile: 1.6 });
+    for (let x = -6; x <= 6.5; x += 2.4) for (const z of [18.8, 20.8]) K.cyl('lamp', x, cy - 0.155, z, 0.09, 0.09, 0.02, { seg: 10, solid: false });
+    for (const xe of [-1.3, 1.6]) { bx('steelLt', xe + 0.74, xe + 0.86, y0 + 0.9, y0 + 1.3, 21.84, 21.87, deco); }
+  }
   // drinking fountain / bottle filler
   bx('steelLt', -3.6, -2.8, 0.7, 1.1, 21.6, 21.87); bx('steelLt', -3.5, -2.9, 1.1, 1.9, 21.75, 21.87, deco);
 
@@ -502,7 +588,8 @@ export async function build(ctx, K) {
   {
     const tables = [[-16.5, -9.8], [-10.5, -11.5], [-17, -5.6], [-10.2, -4.5], [-17.2, -1], [-10.5, 2.3], [-17, 4.5], [-10.4, 7.5], [-17, 9.8], [-10.4, 11.6]];
     tables.forEach(([x, z], i) => {
-      if (i % 3 === 0) roundTable(x, 0, z, 0.95, 6, 0.72, { seg: 6, m: 'chairTeal', a0: 0 });
+      if (i === 1 || i === 5 || i === 7) carrel(x, 0, z, 0.7);
+      else if (i % 3 === 0) roundTable(x, 0, z, 0.95, 6, 0.72, { seg: 6, m: 'chairTeal', a0: 0 });
       else rectTable(x, 0, z, 2.4, 1.2, (i % 2 ? 0.25 : -0.2), 3, 0.65, { m: i % 2 ? 'chairGold' : 'chairBlk' });
     });
     // high-top counter along the glass with stools
@@ -511,27 +598,73 @@ export async function build(ctx, K) {
       bx('steel', -20.0, -19.8, 0, 1.0, z0 + 0.1, z0 + 0.2); bx('steel', -20.0, -19.8, 0, 1.0, z1 - 0.2, z1 - 0.1);
       for (let z = z0 + 0.4; z < z1 - 0.2; z += 0.75) { stool(-19.1, 0, z); if (R() < 0.6 && P(-19.1, 0.79, z, -PI / 2, { pose: 'sit' })) laptop(-19.8, 1.05, z, -PI / 2); }
     }
+    booth(-8.45, 0, 2.6, 0, 0.75); booth(-8.45, 0, 10.0, 0, 0.75);
+    pod(-13.6, 0, -1.9, 0.5, 0.6); pod(-13.7, 0, 7.9, 1.6, 0.6);
     mobileBoard(-13.6, 0, -9.3, 0.2); mobileBoard(-13.8, 0, 5, -0.3); mobileBoard(-8.4, 0, -8.1, PI / 2);
     for (const [x, z] of [[-8.3, 15.8], [-19.6, 16.3]]) plant(x, 0, z, 1.1);
     lounge(-12.5, 0, 15.6, PI, 'fabricGold'); lounge(-14, 0, 15.6, PI, 'fabric'); lounge(-15.5, 0, 15.6, PI, 'fabricGold');
   }
 
+  // ---- west entrance: blackened-steel display wall (gauge board in a case, boiler hatch and wheels, plant crew)
+  {
+    const zf = -15.59;
+    bx('blackSteel', -20.4, -15.05, 0, C1, zf - 0.02, zf, { solid: false, tile: 1.5 });
+    quad('gauges', -18.55, 1.85, zf + 0.04, 1.35, 1.8, 0);
+    bx('steel', -19.32, -19.25, 0.9, 2.8, zf, zf + 0.26, deco); bx('steel', -17.85, -17.78, 0.9, 2.8, zf, zf + 0.26, deco);
+    bx('steel', -19.32, -17.78, 0.82, 0.92, zf, zf + 0.28, deco); bx('steel', -19.32, -17.78, 2.78, 2.86, zf, zf + 0.28, deco);
+    bx('glass', -19.25, -17.85, 0.92, 2.78, zf + 0.24, zf + 0.25, deco);
+    bx('lamp', -19.1, -18.0, 2.75, 2.77, zf + 0.06, zf + 0.18, deco);
+    K.solid(-18.55, zf + 0.14, 1.56, 0.3, { y0: 0, y1: 2.9 });
+    card('placard', -19.85, 1.6, zf + 0.012, 0.48, 0.6, 0); card('placard', -17.4, 1.6, zf + 0.012, 0.42, 0.52, 0);
+    hatch(-16.45, 0, zf - 0.01, 0);
+    quad('crew', -15.4, 1.85, zf + 0.012, 0.6, 0.45, 0);
+    banner(7, -17.7, 3.35, zf + 0.02, 0.32, 0);
+    for (const x of [-19.4, -17.6, -15.8]) K.cyl('lamp', x, C1 - 0.02, -15.0, 0.08, 0.08, 0.02, { seg: 10, solid: false });
+    // bulkhead with slot diffusers over the column line, beams across the study floor, and the hanging wayfinding sign
+    bx('paint', -14.05, -13.35, C1 - 0.42, C1 + 0.01, -15.5, 17.2, deco);
+    for (let z = -14; z < 16.5; z += 2.6) for (const x of [-14.06, -13.34]) bx('steel', x - 0.006, x + 0.006, C1 - 0.3, C1 - 0.22, z, z + 1.5, deco);
+    for (const z of [-7, 2, 11]) bx('paint', -20.4, -7.2, C1 - 0.3, C1 + 0.01, z - 0.24, z + 0.24, deco);
+    for (const [x, z] of [[-17, -13.5], [-11, -3], [-17, 6], [-10, 13.5]]) bx('steelLt', x - 0.6, x + 0.6, C1 - 0.03, C1 - 0.005, z - 0.09, z + 0.09, deco);
+    bx('steel', -14.05, -13.99, 2.93, 3.67, -13.9, -10.9, deco);
+    card('way', -14.11, 3.3, -12.4, 2.9, 0.725, -PI / 2); card('way', -13.98, 3.3, -12.4, 2.9, 0.725, PI / 2);
+    for (const z of [-13.6, -11.2]) K.cyl('steel', -14.02, 3.8, z, 0.01, 0.01, 0.3, { seg: 4, solid: false });
+    // directory and screen on the information area side
+    card('directory', -14.88, 1.75, -19.4, 0.9, 1.2, PI / 2); screen(-14.87, 2.0, -23.0, 1.8, PI / 2, 3);
+  }
+
   // ---- atrium (F1): name wall on 1018's brick front, historic power-plant display, seating under stair B
   {
-    banner(0, 6.83, 3.45, 1.15, 0.42, -PI / 2);
-    for (let k = 0; k < 4; k++) {
-      const z = -6.2 + k * 2.4;
-      bx('walnut', 6.8, 6.84, 1.2, 2.6, z - 1.0, z + 1.0, deco);
-      quad('photos', 6.83 - 0.035, 1.9, z, 1.3, 1.3, -PI / 2, [k / 4, 0, (k + 1) / 4, 1]);
+    // sepia campus aerial and plant crew under the building's name, on 1018's brick front
+    card('wilmeth', 6.82, 3.66, 0.2, 8.2, 1.03, -PI / 2);
+    quad('aerial', 6.82, 2.0, -1.0, 6.0, 2.25, -PI / 2);
+    quad('crew', 6.82, 2.0, 4.0, 3.0, 2.25, -PI / 2);
+    card('directory', 6.82, 1.6, 6.5, 0.9, 1.2, -PI / 2);
+    for (const z of [-1.0, 4.0]) bx('lamp', 6.55, 6.75, 3.12, 3.15, z - 1.2, z + 1.2, deco);
+    hatch(6.84, 0, -6.3, -PI / 2); hatch(6.84, 0, 8.6, -PI / 2);
+    hatch(11.0, 0, 13.11, 0); hatch(14.0, 0, -10.81, PI);
+    // salvaged machinery from the 1924 plant on a platform with a stainless guard rail
+    {
+      bx('concrete', -4.35, -1.75, 0, 0.22, 2.6, 5.5, { solid: false });
+      bx('grate', -4.42, -4.36, 0.22, 2.45, 2.6, 5.5, { solid: false, tile: 0.8 });
+      for (const z of [2.6, 4.05, 5.5]) bx('steel', -4.46, -4.32, 0, 2.55, z - 0.06, z + 0.06, deco);
+      K.cyl('turbine', -3.25, 0.82, 3.9, 0.42, 0.42, 1.5, { rx: PI / 2, seg: 18, solid: false });
+      for (const z of [3.15, 3.55, 4.25, 4.65]) K.cyl('steelLt', -3.25, 0.82, z, 0.5, 0.5, 0.09, { rx: PI / 2, seg: 18, solid: false });
+      K.cyl('steel', -3.25, 0.82, 4.95, 0.22, 0.22, 0.55, { rx: PI / 2, seg: 12, solid: false });
+      K.cyl('turbine', -3.25, 0.82, 2.95, 0.3, 0.42, 0.4, { rx: PI / 2, seg: 18, solid: false });
+      for (const z of [3.3, 4.5]) bx('steel', -3.6, -2.9, 0.22, 0.5, z - 0.12, z + 0.12, deco);
+      for (const [z, h, m] of [[3.35, 1.95, 'redAcc'], [4.0, 1.6, 'brass'], [4.6, 2.2, 'steelLt']]) {
+        K.cyl(m, -3.25, (1.1 + h) / 2, z, 0.055, 0.055, h - 1.1, { seg: 8, solid: false });
+        K.cyl(m, -2.95, h, z, 0.055, 0.055, 0.6, { rz: PI / 2, seg: 8, solid: false });
+        wheel(-2.62, h, z, 0.15, 'redAcc', PI / 2);
+      }
+      for (const [y, z] of [[1.55, 3.7], [1.4, 4.35]]) { K.cyl('brass', -2.85, y, z, 0.12, 0.12, 0.07, { rz: PI / 2, seg: 16, solid: false }); K.cyl('cup', -2.81, y, z, 0.095, 0.095, 0.01, { rz: PI / 2, seg: 16, solid: false }); }
+      for (const z of [2.66, 3.6, 4.5, 5.44]) K.cyl('steelLt', -1.8, 0.72, z, 0.025, 0.025, 1.0, { seg: 8, solid: false });
+      for (const x of [-4.2, -3.0]) for (const z of [2.66, 5.44]) K.cyl('steelLt', x, 0.72, z, 0.025, 0.025, 1.0, { seg: 8, solid: false });
+      bx('steelLt', -1.84, -1.76, 1.2, 1.26, 2.62, 5.48, deco); for (const z of [2.66, 5.44]) bx('steelLt', -4.3, -1.8, 1.2, 1.26, z - 0.04, z + 0.04, deco);
+      K.solid(-3.05, 4.05, 2.7, 2.95, { y0: 0, y1: 1.3 });
+      card('placard', -1.74, 0.9, 4.05, 0.34, 0.42, PI / 2);
+      banner(7, -1.74, 0.13, 4.05, 0.13, PI / 2);
     }
-    // historic artifact: 1924 power plant valve wheel + gauge on a plinth (under stair B)
-    bx('concrete', -4.1, -1.9, 0, 0.55, 3.0, 5.2);
-    const wheel = new THREE.TorusGeometry(0.62, 0.06, 8, 28);
-    K.add('redAcc', wheel, new THREE.Matrix4().compose(new THREE.Vector3(-3, 1.45, 4.1), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, PI / 2, 0)), new THREE.Vector3(1, 1, 1)));
-    for (let k = 0; k < 3; k++) K.box('redAcc', -3, 1.45, 4.1, 0.05, 1.22, 0.06, { rx: (k * PI) / 3, solid: false });
-    K.cyl('steel', -3, 0.95, 4.1, 0.09, 0.12, 0.8, { seg: 10, solid: false });
-    K.cyl('steelLt', -3, 1.45, 4.1, 0.1, 0.1, 0.2, { rx: PI / 2, seg: 10, solid: false });
-    banner(7, -1.88, 0.3, 4.1, 0.16, PI / 2);
     for (const z of [6.5, 8.5]) { bx('oak', -4.2, -1.8, 0.42, 0.47, z - 0.3, z + 0.3); bx('steel', -4.1, -1.9, 0, 0.42, z - 0.25, z + 0.25, deco); }
     P(-2.4, 0.47, 6.5, PI / 2, { pose: 'sit', phone: 0.8 }); P(-3.5, 0.47, 8.5, -PI / 2, { pose: 'sit' });
     // movable cafe tables in the atrium floor under the void
@@ -540,15 +673,23 @@ export async function build(ctx, K) {
     roundTable(2.4, 0, 6.2, 0.55, 3, 0.7, { m: 'chairTeal' });
     plant(4.1, 0, -10.5, 1.2); plant(4.1, 0, 9.6, 1.2);
     // info desk + computer area (north band)
-    const desk = new THREE.CylinderGeometry(1.7, 1.7, 1.05, 24, 1, true, -PI / 2, PI);
-    K.add('walnut', desk, new THREE.Matrix4().makeTranslation(-0.5, 0.525, -21.2));
-    K.add('laminate', new THREE.CylinderGeometry(1.8, 1.8, 0.05, 24, 1, false, -PI / 2, PI), new THREE.Matrix4().makeTranslation(-0.5, 1.07, -21.2));
-    K.solidCircle(-0.5, -21.2, 1.75, 0, 1.1);
+    {
+      const at = (m, geo, x, y, z, o) => K.add(m, geo, new THREE.Matrix4().makeTranslation(x, y, z), o);
+      const A0 = -PI * 0.72, AL = PI * 1.44;
+      at('brick', new THREE.CylinderGeometry(2.0, 2.0, 1.02, 40, 1, true, A0, AL), -0.5, 0.51, -21.2, { tile: 1.2 });
+      at('counter', new THREE.CylinderGeometry(2.14, 2.14, 0.09, 40, 1, true, A0, AL), -0.5, 1.065, -21.2);
+      at('counter', new THREE.RingGeometry(1.55, 2.14, 40, 1, A0 - PI / 2, AL).rotateX(-PI / 2), -0.5, 1.11, -21.2);
+      at('grate', new THREE.CylinderGeometry(2.025, 2.025, 0.6, 24, 1, true, -0.62, 1.24), -0.5, 0.47, -21.2, { tile: 0.7 });
+      at('steel', new THREE.RingGeometry(2.14, 2.28, 40, 1, A0 - PI / 2, AL).rotateX(-PI / 2), -0.5, FL + 0.006, -21.2);
+      for (const a of [-2.2, -1.45, -0.68, 0.68, 1.45, 2.2]) K.box('steel', -0.5 + Math.sin(a) * 2.04, 0.53, -21.2 + Math.cos(a) * 2.04, 0.12, 1.05, 0.06, { ry: a, solid: false });
+      K.solidCircle(-0.5, -21.2, 2.1, 0, 1.1);
+    }
     P(-1.0, 0, -21.6, 0, { phone: 0 }); P(0.3, 0, -21.4, -0.3, { phone: 0 });
-    for (const x of [-1.2, 0.2]) { bx('screenOff', x - 0.25, x + 0.25, 1.1, 1.45, -20.5, -20.47, deco); }
+    for (const x of [-1.2, 0.2]) { bx('screenOff', x - 0.25, x + 0.25, 1.14, 1.5, -19.7, -19.67, deco); bx('steel', x - 0.03, x + 0.03, 1.11, 1.16, -19.72, -19.66, deco); }
     P(-0.8, 0, -18.9, PI); P(0.1, 0, -18.6, PI + 0.4);
     banner(6, -0.5, 3.3, -25.36, 0.45, 0);
     banner(1, -0.5, 2.6, -25.36, 0.36, 0);
+    card('tom', -5.3, 1.8, -25.36, 0.72, 0.9, 0); card('harvey', -4.4, 1.8, -25.36, 0.72, 0.9, 0);
     // computer workstations
     for (let r = 0; r < 2; r++) {
       const z = -23.4 + r * 3.1;
@@ -590,6 +731,14 @@ export async function build(ctx, K) {
   function curvedRoom(fx, fz, dir, radii, span, occ, bounds, y = 0) {
     for (const Rr of radii) {
       const sp = Math.min(span, 1.25);
+      // curved half-wall with a cap behind each tier, open at the centre aisle and the ends
+      const Rw = Rr + 1.06, ns = Math.max(4, Math.round((Rw * 2 * sp) / 0.9));
+      if (Rr < radii[radii.length - 1]) for (let k = 0; k < ns; k++) {
+        const a = dir - sp + ((k + 0.5) * 2 * sp) / ns, wx = fx + Math.sin(a) * Rw, wz = fz + Math.cos(a) * Rw, len = (Rw * 2 * sp) / ns + 0.02;
+        if (Math.abs(a - dir) * Rw < 0.95 || wx < bounds[0] - 0.3 || wx > bounds[1] + 0.3 || wz < bounds[2] - 0.3 || wz > bounds[3] + 0.3) continue;
+        K.box('cream', wx, y + 0.39, wz, len, 0.78, 0.09, { ry: a, solid: false }); K.box('counter', wx, y + 0.8, wz, len, 0.05, 0.14, { ry: a, solid: false });
+        K.solid(wx, wz, len, 0.12, { ry: a, y0: y, y1: y + 0.82 });
+      }
       const n = Math.max(2, Math.floor((Rr * 2 * sp) / 1.85));
       for (let k = 0; k < n; k++) {
         const a = dir - sp + ((k + 0.5) * 2 * sp) / n;
@@ -607,16 +756,20 @@ export async function build(ctx, K) {
     }
   }
   curvedRoom(7.6, 1.15, PI / 2, [4.2, 6.6, 9.0, 11.4, 13.8], 1.15, 0.3, [8.3, 23.6, -10.0, 12.3]);
-  bx('teal', 7.16, 7.2, 0, C1, -10.5, 12.8, deco);
-  screen(7.24, 2.6, -3.4, 3.4, PI / 2, 0); screen(7.24, 2.6, 5.7, 3.4, PI / 2, 0);
-  wboard(7.24, 1.6, 1.15, 2.6, PI / 2);
+  bx('cream', 7.16, 7.19, 0, C1, -8.4, 10.8, deco);
+  for (const z of [-3.5, 1.15, 5.8]) { screen(7.25, 2.95, z, 3.6, PI / 2, z === 1.15 ? 1 : 0); wboard(7.25, 1.05, z, 3.9, PI / 2); }
+  // the teal back wall with its pinboard panels and colour tabs
+  bx('teal', 24.22, 24.25, 0, 2.72, -10.55, 12.85, deco);
+  for (let k = 0; k < 5; k++) { const z = -8.4 + k * 4.5; bx('cream', 24.19, 24.22, 0.75, 2.25, z - 1.4, z + 1.4, deco); bx(k % 2 ? 'orange' : 'green', 24.17, 24.19, k % 3 ? 1.6 : 0.75, k % 3 ? 2.25 : 1.4, z + 1.16, z + 1.4, deco); }
+  for (const x of [12.2, 17, 21.6]) bx('concrete', x - 0.2, x + 0.2, C1 - 0.24, C1 + 0.01, -10.55, 12.85, { solid: false, tile: 2.4 });
+  for (const z of [-3.5, 1.15, 5.8]) { bx('steel', 10.77, 10.83, 3.62, C1, z - 0.03, z + 0.03, deco); bx('laminate', 10.55, 11.05, 3.42, 3.62, z - 0.2, z + 0.2, deco); bx('screenOff', 10.53, 10.55, 3.47, 3.57, z - 0.06, z + 0.06, deco); }
   bx('walnut', 8.5, 9.1, 0, 1.05, 0.6, 1.4); bx('laptop', 8.6, 9.0, 1.05, 1.07, 0.8, 1.1, deco);
   P(9.6, 0, 2.4, -PI / 2 + 0.3, { phone: 0 });
   troffers(7.2, -10.6, 24.3, 12.9, C1);
   for (const z of [-9.5, 11.8]) for (const x of [12, 18]) screen(x, 2.7, z === -9.5 ? -10.58 : 12.88, 1.4, z === -9.5 ? 0 : PI, 0);
 
   // ---- classroom 1132 (BoilerUp, curved rows facing the south wall)
-  curvedRoom(1.25, -26.4, PI, [4.0, 6.4, 8.8, 11.2, 13.6], 1.2, 0.06, [-9.8, 12.4, -42.5, -27.6]);
+  curvedRoom(1.25, -26.4, PI, [4.0, 6.4, 8.8, 11.2, 13.6], 1.2, 0.15, [-9.8, 12.4, -42.5, -27.6]);
   bx('teal', -10.3, 12.8, 0, C1, -25.75, -25.7, deco);
   screen(-4.5, 2.6, -25.78, 3.2, PI, 2); screen(7.0, 2.6, -25.78, 3.2, PI, 2);
   troffers(-10.4, -43.1, 12.9, -25.6, C1);
@@ -628,8 +781,8 @@ export async function build(ctx, K) {
   P(-19.8, 0, -33.2, PI, { phone: 0 });
   troffers(-28.9, -43.1, -10.6, -25.6, C1);
 
-  // ---- classroom 1121 (SCALE-UP high-tech, 8 flat panels) – between classes, a few students
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) roundTable(19.4 + i * 5.6, 0, -40 + j * 5.0, 0.95, 9, 0.05);
+  // ---- classroom 1121 (SCALE-UP high-tech, 8 flat panels) – some groups working
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) roundTable(19.4 + i * 5.6, 0, -40 + j * 5.0, 0.95, 9, 0.18);
   for (let k = 0; k < 4; k++) { screen(16.15, 2.0, -40.5 + k * 4.5, 1.3, PI / 2, 1); screen(28.05, 2.0, -40.5 + k * 4.5, 1.3, -PI / 2, 1); }
   troffers(16.1, -43.1, 28.2, -25.6, C1);
   // corridor 1132|1121
@@ -654,6 +807,10 @@ export async function build(ctx, K) {
     quad('menu', 18, 2.95, 38.32, 7.5, 2.8, PI);
     banner(2, 18, 3.95, 33.93, 0.5, PI);
     bx('steel', 14, 22, 3.65, 4.25, 33.95, 34.05, { solid: false });
+    bx('blackSteel', 9, 27.6, 0.96, C1, 38.33, 38.35, { solid: false, tile: 1.5 });
+    for (const x of [13.6, 18, 22.4]) { K.cyl('steel', x, 3.6, 34.7, 0.008, 0.008, 1.3, { seg: 4, solid: false }); K.cyl('steel', x, 2.9, 34.7, 0.06, 0.2, 0.18, { seg: 14, solid: false }); K.cyl('lampWarm', x, 2.805, 34.7, 0.17, 0.17, 0.015, { seg: 14, solid: false }); }
+    for (let x = 11.6; x < 17.4; x += 0.42) K.cyl('cup', x, 1.11, 34.55, 0.045, 0.035, 0.12, { seg: 8, solid: false });
+    for (let k = 0; k < 14; k++) bx(k % 3 ? 'cherry' : 'chairGold', 22.2 + k * 0.28, 22.42 + k * 0.28, 1.05, 1.19, 34.45, 34.65, deco);
     // staff
     P(14, 0, 35.9, PI, { phone: 0, top: '#1c1c1c' }); P(16, 0, 35.9, PI, { phone: 0, top: '#1c1c1c' }); P(13.3, 0, 37.0, PI, { phone: 0, top: '#1c1c1c' }); P(22.8, 0, 37.0, 0.2, { phone: 0, top: '#1c1c1c' });
     // queue
@@ -678,6 +835,24 @@ export async function build(ctx, K) {
   strips(7, -17, 28.3, -10.7, C1, 2.5);
   strips(-7, 13, 24.4, 17.4, C1, 2.2);
   strips(-7, 17.4, 8, 22, C1, 2.2);
+
+  // ---- writing walls and reproduced photographs around the level-1 rooms
+  for (const z of [-40.3, -34.6, -28.8]) { wboard(-10.39, 1.55, z, 4.2, PI / 2); wboard(12.89, 1.55, z, 4.2, -PI / 2); }
+  for (const x of [-24.5, -19.6]) wboard(x, 1.55, -25.61, 4.0, PI);
+  for (const z of [-40.6, -33]) wboard(-28.84, 1.55, z, 3.2, PI / 2);
+  photo(-10.62, 2.2, -36.6, -PI / 2, 2.6); photo(-10.62, 2.2, -30, -PI / 2, 1.8, 1);
+  for (const x of [19, 25]) wboard(x, 1.55, -25.61, 3.8, PI);
+  photo(-4.4, 2.9, -25.63, PI, 2.4); photo(7.0, 3.6, -43.02, 0, 1.6, 1);
+  // corridor outside 1018: striped high-back seating under a frieze of plant photographs
+  for (const [x, len] of [[10.2, 2.6], [18.1, 2.4], [21.4, 2.4]]) {
+    K.box('boothFab', x, 0.23, -11.2, len, 0.42, 0.72, { tile: 0.9 }); K.box('boothFab', x, 0.9, -10.9, len, 0.96, 0.14, { solid: false, tile: 0.9 });
+    for (const o of [-0.6, 0.6]) if (R() < 0.75) P(x + o, 0.45, -11.22, PI, { pose: 'sit', phone: 0.5 });
+  }
+  for (let k = 0; k < 6; k++) photo(8.9 + k * 2.75, 2.75, -10.81, PI, k % 2 ? 1.6 : 2.4, k % 2);
+  wboard(15.9, 1.4, -10.82, 1.7, PI); screen(23.4, 1.8, -10.82, 1.3, PI, 3);
+  for (const x of [18, 25.5]) photo(x, 2.1, -17.14, 0, 1.9, x > 20 ? 1 : 0);
+  // cafe side wall
+  for (const [z, k] of [[25, 0], [29.5, 1], [33.6, 0]]) photo(8.13, 2.3, z, PI / 2, k ? 1.7 : 2.8, k);
 
   // ================================================================= FLOOR 2 – LIBRARY OF ENGINEERING AND SCIENCE
   // ---- partitions
@@ -747,17 +922,21 @@ export async function build(ctx, K) {
     for (let i = 0; i < 12; i++) {
       const z = -11.6 + i * 1.95;
       bx('books', rangeX0, rangeX1, F2, F2 + 2.3, z - 0.3, z + 0.3, { tile: 1.15 });
-      bx('steelLt', rangeX0 - 0.05, rangeX0, F2, F2 + 2.35, z - 0.32, z + 0.32, deco);
-      bx('steelLt', rangeX1, rangeX1 + 0.05, F2, F2 + 2.35, z - 0.32, z + 0.32, deco);
-      bx('steelLt', rangeX0, rangeX1, F2 + 2.3, F2 + 2.34, z - 0.32, z + 0.32, deco);
+      for (const x of [rangeX0 - 0.06, rangeX1]) {
+        bx('cherry', x, x + 0.06, F2, F2 + 2.42, z - 0.34, z + 0.34, { solid: false, tile: 1.2 });
+        bx('steelLt', x - 0.004, x + 0.064, F2 + 1.86, F2 + 2.0, z - 0.344, z + 0.344, deco);
+      }
+      bx('steel', rangeX0, rangeX1, F2 + 2.3, F2 + 2.34, z - 0.32, z + 0.32, deco);
+      for (let x = rangeX0 + 1.2; x < rangeX1 - 0.3; x += 1.2) bx('steel', x - 0.015, x + 0.015, F2, F2 + 2.3, z - 0.31, z + 0.31, deco);
       bx('steel', rangeX0, rangeX1, F2, F2 + 0.08, z - 0.31, z + 0.31, deco);
       if (i < 11 && R() < 0.5) { const x = rangeX0 + 1 + R() * 5; P(x, F2, z + 0.97, R() < 0.5 ? 0 : PI, { phone: 0.1 }); }
     }
     strips(rangeX0, -12.5, rangeX1, 10.5, C2, 1.95);
     // window study tables (perpendicular to the east windows) with task lamps
     for (let k = 0; k < 6; k++) rectTable(21.0, F2, -8.6 + k * 3.8, 2.6, 1.1, 0, 3, 0.5, { lamp: true, m: 'chairBlk' });
-    // tables between the void rail and the stacks
-    for (let k = 0; k < 5; k++) rectTable(7.6, F2, -10.2 + k * 4.6, 1.6, 0.9, 0, 1, 0.75, { m: 'chairGold' });
+    // study desks with frosted panels between the void rail and the stacks
+    for (let k = 0; k < 5; k++) carrel(7.55, F2, -9.9 + k * 4.55, 0.6, 1.7, 1.15);
+    for (const z of [-9.5, -3.6, 2.3, 8.2]) colSq(18.35, z, F2, C2);
     // NE study zone above stair 1 hall
     for (let k = 0; k < 3; k++) rectTable(19.5 + k * 3.1, F2, -14, 2.4, 1.1, PI / 2, 2, 0.7, { lamp: true });
     for (let k = 0; k < 2; k++) roundTable(8.5 + k * 3.2, F2, -14.2, 0.6, 4, 0.7, { m: 'chairTeal' });
@@ -767,7 +946,7 @@ export async function build(ctx, K) {
   // ---- south lounge (between the void and the elevator lobby)
   {
     for (const [x, z, ry, l] of [[-2.8, 13.1, 0, 2.2], [1.3, 13.1, 0, 2.2], [6.6, 15.9, PI, 2.2], [10.8, 15.9, PI, 2.2]]) {
-      sofa(x, F2, z, ry, l, R() < 0.5 ? 'fabricGold' : 'fabric');
+      sofa(x, F2, z, ry, l, R() < 0.5 ? 'fabricGold' : 'boothFab');
       for (const o of [-0.55, 0.55]) if (R() < 0.7) P(x + Math.cos(ry) * o, F2 + 0.44, z - Math.sin(ry) * o, ry, { pose: 'sit', phone: 0.5 });
     }
     for (let k = 0; k < 3; k++) roundTable(15 + k * 3.2, F2, 14.4, 0.6, 4, 0.7, { m: 'chairTeal' });
@@ -775,7 +954,7 @@ export async function build(ctx, K) {
     strips(-7.5, 17.4, 8, 22, C2, 2.2);
     // elevators + restrooms at F2
     K.wall('paint', -7.5, 22, 8, 22, { y0: F2, h: H2, t: 0.25 });
-    for (const xe of [-1.3, 1.6]) { bx('steelLt', xe - 0.6, xe + 0.6, F2, F2 + 2.2, 21.84, 21.87, deco); bx('steel', xe - 0.75, xe + 0.75, F2 + 2.2, F2 + 2.4, 21.82, 21.87, deco); bx('steel', xe - 0.005, xe + 0.005, F2, F2 + 2.2, 21.82, 21.84, deco); }
+    for (const xe of [-1.3, 1.6]) { bx('stainDoor', xe - 0.6, xe + 0.6, F2, F2 + 2.2, 21.84, 21.87, deco); bx('steel', xe - 0.75, xe + 0.75, F2 + 2.2, F2 + 2.4, 21.82, 21.87, deco); bx('steel', xe - 0.005, xe + 0.005, F2, F2 + 2.2, 21.82, 21.84, deco); }
     plate('ELEVATOR', 0.15, F2 + 1.6, 21.85, PI, 0.15);
     closedDoor(-5.2, 22, F2, PI, 1.0, 'WOMEN', { t: 0.25 });
     closedDoor(4.6, 22, F2, PI, 1.0, 'MEN', { t: 0.25 });
@@ -790,6 +969,9 @@ export async function build(ctx, K) {
   for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) roundTable(6.7 + i * 4.1, F2, -40.6 + j * 4.9, 0.95, 9, 0.3);
   for (let k = 0; k < 3; k++) { screen(4.65, F2 + 2.0, -40 + k * 5, 1.3, PI / 2, 2); screen(12.85, F2 + 2.0, -40 + k * 5, 1.3, -PI / 2, 2); }
   bx('teal', 4.6, 12.9, F2, C2, -43.0, -42.98, deco);
+  for (const z of [-37.5, -32.5, -28]) { wboard(4.61, F2 + 1.5, z, 3.2, PI / 2); wboard(12.89, F2 + 1.5, z, 3.2, -PI / 2); }
+  for (const x of [-22.5, -15.5]) wboard(x, F2 + 1.6, 17.57, 4.4, 0);
+  photo(-10.3, F2 + 2.2, 17.56, 0, 2.6); for (const z of [28, 36]) photo(-7.63, F2 + 2.2, z, -PI / 2, 2.4);
   P(8.8, F2, -27.2, PI, { phone: 0 });
   troffers(4.6, -43.1, 12.9, -25.6, C2);
   // 2051
@@ -809,47 +991,85 @@ export async function build(ctx, K) {
     glassWall(-7.5, -13.2, -7.5, 14.9, yb, H2, { frame: 'walnut', doors: [{ a: 11.6, b: 13.4 }, { a: 24.0, b: 25.8 }], span: 1.6 });
     glassWall(-7.5, 14.9, -10, 17.4, yb, H2, { frame: 'walnut' });
     glassWall(-7.5, -15.7, -7.5, 17.4, F3, H3, { frame: 'steel', span: 2.0 });
-    bx('walnut', -7.62, -7.38, F3 - 0.1, F3 + 0.95, -15.7, 17.4, { solid: false });
+    // the steel truss of the level-3 bridge gallery along the east side
+    bx('steelTruss', -7.62, -7.34, F3 - 0.2, F3 + 0.3, -15.7, 17.4, { solid: false });
+    bx('steelTruss', -7.55, -7.36, TOP - 0.45, TOP - 0.2, -15.6, 17.3, { solid: false });
+    bx('steelLt', -7.45, -7.4, F3 + 1.05, F3 + 1.1, -15.6, 17.3, deco);
+    for (let k = 0; k < 10; k++) {
+      const z0 = -15.55 + k * 3.29, z1 = z0 + 3.29, ya = F3 + 0.3, yb2 = TOP - 0.45;
+      bx('steelTruss', -7.46, -7.34, ya, yb2, z0 - 0.08, z0 + 0.08, deco);
+      K.box('steelTruss', -7.39, (ya + yb2) / 2, (z0 + z1) / 2, 0.09, 0.14, Math.hypot(z1 - z0, yb2 - ya), { rx: (k % 2 ? 1 : -1) * Math.atan2(yb2 - ya, z1 - z0), solid: false });
+    }
     K.solid(-7.5, 0.85, 0.2, 33.1, { y0: F3, y1: TOP });
     banner(4, -7.42, yb + 2.85, -6.0, 0.32, PI / 2);
     plate('QUIET', -7.43, yb + 1.6, -0.4, PI / 2, 0.15);
     // north / south walls full height with walnut wainscot
-    K.wall('paintWarm', -25, -15.7, -10, -15.7, { y0: yb, h: TOP - yb, t: 0.25 });
-    K.wall('paintWarm', -10, -15.7, -7.5, -15.7, { y0: F3, h: H3, t: 0.25 });
-    K.wall('paintWarm', -25, 17.4, -7.5, 17.4, { y0: F3, h: H3, t: 0.3 });
-    bx('walnut', -24.85, -10, yb, yb + 1.25, -15.56, -15.52, deco);
-    bx('walnut', -24.85, -10, yb, yb + 1.25, 17.22, 17.26, deco);
-    bx('walnut', -24.86, -24.82, yb, yb + 1.0, -15.6, 17.3, deco);
-    // painting at the far (north) end
-    bx('walnut', -19.3, -13.7, yb + 2.4, yb + 6.4, -15.56, -15.48, deco);
-    quad('painting', -16.5, yb + 4.4, -15.47, 5.2, 3.6, 0);
-    // slatted wood ceiling + exposed wood trusses spanning east-west
-    K.ceiling('slats', rect(-25, -15.7, -7.5, 17.4), 12.05, { tile: 1.6 });
+    K.wall('cream', -25, -15.7, -10, -15.7, { y0: yb, h: TOP - yb, t: 0.25 });
+    K.wall('cream', -10, -15.7, -7.5, -15.7, { y0: F3, h: H3, t: 0.25 });
+    K.wall('cream', -25, 17.4, -7.5, 17.4, { y0: F3, h: H3, t: 0.3 });
+    bx('walnut', -24.85, -10, yb, yb + 1.45, -15.57, -15.52, deco);
+    bx('walnut', -24.85, -10, yb, yb + 1.45, 17.22, 17.27, deco);
+    bx('walnut', -24.86, -24.8, yb, yb + 1.0, -15.6, 17.3, deco);
+    for (let x = -24.4; x <= -10.2; x += 1.18) { bx('cherry', x - 0.04, x + 0.04, yb, yb + 1.42, -15.52, -15.5, deco); bx('cherry', x - 0.04, x + 0.04, yb, yb + 1.42, 17.2, 17.22, deco); }
+    bx('cherry', -24.85, -10, yb + 1.42, yb + 1.52, -15.58, -15.49, deco);
+    // the big history painting on the north wall
+    bx('walnut', -19.75, -12.75, yb + 1.95, yb + 6.15, -15.56, -15.5, deco);
+    bx('brass', -19.62, -12.88, yb + 2.08, yb + 6.02, -15.5, -15.49, deco);
+    quad('painting', -16.25, yb + 4.05, -15.48, 6.6, 3.8, 0);
+    // timber pilasters between the tall windows, with lantern sconces
+    for (const z of [16.45, 12.25, 8.45, 4.65, 0.85, -2.95, -6.75, -10.55, -14.75]) {
+      bx('walnut', -24.86, -24.62, yb, 10.6, z - 0.34, z + 0.34, deco);
+      bx('cherry', -24.86, -24.52, yb, yb + 2.35, z - 0.42, z + 0.42, deco);
+      bx('cherry', -24.86, -24.55, yb + 2.35, yb + 2.45, z - 0.46, z + 0.46, deco);
+      bx('cherry', -24.86, -24.56, 10.3, 10.6, z - 0.42, z + 0.42, deco);
+      bx('steel', -24.62, -24.5, yb + 2.9, yb + 4.0, z - 0.16, z + 0.16, deco);
+      quad('sconce', -24.49, yb + 3.45, z, 0.28, 0.98, PI / 2);
+      K.solid(-24.69, z, 0.36, 0.86, { y0: yb, y1: yb + 2.4 });
+    }
+    // pitched wood-slat ceiling over dark steel trusses
+    const EAVE = 10.55, RIDGE = 12.05, MID = -16.25, roofY = (x) => RIDGE - (RIDGE - EAVE) * Math.abs(x - MID) / 8.75;
+    for (const [xa, xb] of [[-25, MID], [MID, -7.5]]) {
+      const g = new THREE.BufferGeometry(), a = [xa, roofY(xa), -15.7], b = [xb, roofY(xb), -15.7], c = [xb, roofY(xb), 17.4], d = [xa, roofY(xa), 17.4];
+      g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3));
+      const u0 = 0, u1 = 33.1 / 0.8, v = 5.5;
+      g.setAttribute('uv', new THREE.Float32BufferAttribute([u0, 0, u0, v, u1, v, u0, 0, u1, v, u1, 0], 2));
+      g.computeVertexNormals(); K.add('slats', g);
+    }
+    bx('cherry', MID - 0.12, MID + 0.12, RIDGE - 0.12, RIDGE, -15.6, 17.3, deco);
+    const beam = (x0, y0, x1, y1, z, t = 0.14) => K.box('steelTruss', (x0 + x1) / 2, (y0 + y1) / 2, z, Math.hypot(x1 - x0, y1 - y0), t, t, { rz: Math.atan2(y1 - y0, x1 - x0), solid: false });
     for (let k = 0; k < 8; k++) {
       const z = -13.6 + k * 4.25;
-      bx('walnut', -24.9, -7.6, 10.35, 10.6, z - 0.14, z + 0.14, deco);
-      bx('walnut', -24.9, -7.6, 11.8, 12.05, z - 0.14, z + 0.14, deco);
-      for (let v = 0; v <= 6; v++) { const x = -24.8 + v * (17.1 / 6); bx('walnut', x - 0.1, x + 0.1, 10.6, 11.8, z - 0.1, z + 0.1, deco); }
-      for (let v = 0; v < 6; v++) {
-        const xa = -24.8 + v * (17.1 / 6), xb = xa + 17.1 / 6, len = Math.hypot(xb - xa, 1.2);
-        K.box('walnut', (xa + xb) / 2, 11.2, z, len, 0.12, 0.12, { rz: (v < 3 ? 1 : -1) * Math.atan2(1.2, xb - xa), solid: false });
+      beam(-24.9, 10.45, -7.6, 10.45, z, 0.2);
+      beam(-24.9, roofY(-24.9) - 0.14, MID, RIDGE - 0.16, z, 0.18); beam(MID, RIDGE - 0.16, -7.6, roofY(-7.6) - 0.14, z, 0.18);
+      beam(MID, 10.45, MID, RIDGE - 0.16, z, 0.16);
+      for (const s of [-1, 1]) {
+        const x1 = MID + s * 4.35, x2 = MID + s * 6.6;
+        beam(x1, 10.45, x1, roofY(x1) - 0.14, z, 0.11); beam(x2, 10.45, x2, roofY(x2) - 0.14, z, 0.09);
+        beam(x1, 10.45, MID, RIDGE - 0.3, z, 0.09); beam(x2, roofY(x2) - 0.14, x1, 10.45, z, 0.09);
       }
-      // pendant lights hanging from the trusses
-      for (const x of [-20.2, -12.6]) {
-        K.cyl('steel', x, 9.45, z + 2.1, 0.01, 0.01, 1.9, { seg: 4, solid: false });
-        K.cyl('walnut', x, 8.35, z + 2.1, 0.42, 0.48, 0.3, { seg: 18, solid: false, open: true });
-        K.cyl('lampWarm', x, 8.21, z + 2.1, 0.44, 0.44, 0.02, { seg: 18, solid: false });
+      // black cylinder pendants
+      if (z + 2.1 < 17) for (const x of [-21.6, -18.1, -14.4, -10.9]) {
+        K.cyl('steel', x, (roofY(x) + 9.75) / 2, z + 2.1, 0.008, 0.008, roofY(x) - 9.75, { seg: 4, solid: false });
+        K.cyl('screenOff', x, 9.52, z + 2.1, 0.11, 0.11, 0.46, { seg: 14, solid: false });
+        K.cyl('lampWarm', x, 9.285, z + 2.1, 0.09, 0.09, 0.012, { seg: 14, solid: false });
       }
     }
-    // long reading tables with brass task lamps (two rows) + soft chairs at the windows
+    // long reading tables with frosted dividers and shaded lamps, timber chairs with upholstered backs
     for (let k = 0; k < 7; k++) {
       const z = -11.7 + k * 4.25;
-      rectTable(-20.2, yb, z, 3.6, 1.2, 0, 4, 0.4, { lamp: true, m: 'walnut', lap: 0.5 });
-      rectTable(-12.6, yb, z, 3.6, 1.2, 0, 4, 0.4, { lamp: true, m: 'walnut', lap: 0.5 });
+      for (const x of [-20.2, -12.6]) {
+        rectTable(x, yb, z, 3.6, 1.2, 0, 4, 0.4, { m: 'walnut', pad: 'fabric', lap: 0.5, top: 'cherry' });
+        bx('frost', x - 1.7, x + 1.7, yb + 0.78, yb + 1.12, z - 0.012, z + 0.012, deco);
+        for (const e of [-1.74, 0, 1.74]) bx('steelLt', x + e - 0.015, x + e + 0.015, yb + 0.74, yb + 1.16, z - 0.02, z + 0.02, deco);
+        for (const e of [-1.45, 1.45]) { K.cyl('brass', x + e, yb + 0.9, z + 0.16, 0.014, 0.014, 0.32, { seg: 6, solid: false }); K.cyl('brass', x + e, yb + 0.755, z + 0.16, 0.08, 0.09, 0.025, { seg: 10, solid: false }); K.cyl('lampWarm', x + e, yb + 1.1, z + 0.16, 0.1, 0.14, 0.15, { seg: 12, solid: false }); }
+        for (const e of [-1.62, 1.62]) bx('cherry', x + e - 0.06, x + e + 0.06, yb, yb + 0.72, z - 0.52, z + 0.52, deco);
+      }
     }
     for (let k = 0; k < 8; k++) { const z = -13 + k * 4.0; lounge(-23.9, yb, z, -PI / 2 + 0.25, k % 2 ? 'fabricRed' : 'fabricGold', 0.55); }
     plant(-24.2, yb, 16.4, 1.1); plant(-8.3, yb, 16.2, 1.0);
   }
+  // level-2 pods between the service desk and the group study rooms
+  pod(3.6, F2, -19.6, 0.9, 0.6); pod(-4.1, F2, -19.3, 2.2, 0.6); booth(-6.3, F2, -23.9, 0, 0.7);
   // F2 corridor (x -7.5..-4.5) + north strip lights, rails exist
   strips(-7.5, -15.7, VX0, 17.4, C2, 3, false);
   strips(VX0, -15.7, 16, VZ0, C2, 2.7);
@@ -871,6 +1091,10 @@ export async function build(ctx, K) {
       bx('frost', x + 1.0, x + 2.4, y + 0.1, y + 2.4, -15.58, -15.55, deco);
     }
     for (const [x, lab] of [[2, '3054'], [14, '3087']]) closedDoor(x, 17.4, y, PI, 1.0, lab, { t: 0.25 });
+    // the third-floor mural of the site's years as the power plant
+    bx('walnut', 4.55, 11.45, y + 0.52, y + 2.98, 17.24, 17.27, deco);
+    card('mural3', 8.0, y + 1.75, 17.23, 6.7, 2.35, PI);
+    for (const x of [6, 8, 10]) K.cyl('lamp', x, C3 - 0.02, 16.7, 0.08, 0.08, 0.02, { seg: 10, solid: false });
     // group study rooms 3060 / 3068 / 3076 (8-seat long tables)
     const rooms = [[-12.3, -6.3, '3060'], [-6.3, -0.3, '3068'], [-0.3, 5.7, '3076']];
     for (const [z0, z1, lab] of rooms) {
@@ -878,7 +1102,7 @@ export async function build(ctx, K) {
       K.wall('paint', 17, z1, 24.4, z1, { y0: y, h: H3, t: 0.12 });
       plate(lab, 16.94, y + 1.9, z0 + 1.9, -PI / 2);
       rectTable(20.9, y, (z0 + z1) / 2, 3.4, 1.2, PI / 2, 4, 0.62, { m: 'chairBlk' });
-      screen(20.7, y + 1.5, z0 + 0.1, 1.6, 0, 2);
+      screen(19.6, y + 1.5, z0 + 0.1, 1.6, 0, 2); wboard(22.4, y + 1.5, z0 + 0.1, 2.2, 0);
       troffers(17, z0, 24.4, z1, C3, 2.4);
     }
     K.wall('paint', 17, -12.3, 24.4, -12.3, { y0: y, h: H3, t: 0.12 });

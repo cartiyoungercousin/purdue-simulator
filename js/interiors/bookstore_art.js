@@ -170,8 +170,15 @@ export function buildMerchAtlas() {
     }
   });
   // trade books / Purdue history (wall shelving), face-out covers
-  A.add('coverHist', 128, 180, (g, w, h) => { g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.textAlign = 'center'; fit(g, 'PURDUE', w / 2, 40, w - 16, 26, SERIF); fit(g, 'A Pictorial History', w / 2, 62, w - 16, 12, SERIF, 'normal', 'italic'); g.fillStyle = '#ccc'; g.fillRect(14, 80, w - 28, 70); g.fillStyle = '#333'; g.fillRect(56, 92, 16, 58); g.fillRect(50, 88, 28, 8); });
-  A.add('coverBells', 128, 180, (g, w, h) => { g.fillStyle = '#e8dfc8'; g.fillRect(0, 0, w, h); g.fillStyle = '#7a1f2b'; g.textAlign = 'center'; fit(g, 'BOILERMAKER', w / 2, 40, w - 16, 18, SERIF); fit(g, 'FOOTBALL', w / 2, 62, w - 16, 18, SERIF); motionP(g, w / 2, 120, 56); });
+  // Angie Klink's "Purdue Pete Finds His Hammer" is sold at the University Book Store (Purdue Exponent); plain cover art
+  A.add('coverHist', 128, 180, (g, w, h) => { g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.textAlign = 'center'; fit(g, 'PURDUE PETE', w / 2, 30, w - 12, 20, HEAVY, '900'); fit(g, 'Finds His Hammer', w / 2, 50, w - 12, 14, SERIF, 'bold', 'italic'); drawPete(g, w / 2, 122, 0.55); g.fillStyle = '#eee'; fit(g, 'ANGIE KLINK', w / 2, 170, w - 20, 11, SANS); });
+  // quilted bag fabrics (the store carries Vera Bradley)
+  [['#1f3a63', '#e8c9d6', '#7fb2c9'], ['#6b2a4f', '#f0d9a0', '#c96f8e'], ['#274e3d', '#f3e7c9', '#d9822b']].forEach(([bg, a, b], k) => A.add('quilt' + k, 128, 128, (g, w, h) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 46; i++) { const x = r() * w, y = r() * h, s = 5 + r() * 9; g.fillStyle = i % 2 ? a : b; for (let p = 0; p < 5; p++) { const t = p * 1.2566; g.beginPath(); g.ellipse(x + Math.cos(t) * s * 0.6, y + Math.sin(t) * s * 0.6, s * 0.45, s * 0.28, t, 0, 7); g.fill(); } g.fillStyle = '#fff'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1.5; for (let i = -h; i < w; i += 26) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.moveTo(i + h, 0); g.lineTo(i, h); g.stroke(); }
+  }));
+  A.add('coverBells', 128, 180, (g, w, h) => { g.fillStyle = '#e8dfc8'; g.fillRect(0, 0, w, h); g.fillStyle = '#7a1f2b'; g.textAlign = 'center'; fit(g, 'PURDUE', w / 2, 46, w - 16, 26, SERIF); motionP(g, w / 2, 112, 66); });
   // ---- frames, flags, pennants, supplies
   A.add('diploma', 256, 200, (g, w, h) => {
     g.fillStyle = '#1b1b1b'; g.fillRect(0, 0, w, h); g.fillStyle = '#3a2b1c'; g.fillRect(6, 6, w - 12, h - 12);
@@ -193,7 +200,7 @@ export function buildMerchAtlas() {
   });
   A.add('notebook', 128, 160, (g, w, h) => { g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = '#bbb'; for (let y = 8; y < h; y += 10) g.fillRect(4, y, 8, 4); motionP(g, w * 0.58, h * 0.42, 60); g.fillStyle = GOLD; g.textAlign = 'center'; fit(g, 'PURDUE', w * 0.58, h * 0.75, w * 0.7, 18, HEAVY, '900'); });
   A.add('notebookG', 128, 160, (g, w, h) => { g.fillStyle = GOLD; g.fillRect(0, 0, w, h); g.fillStyle = '#ddd'; for (let y = 8; y < h; y += 10) g.fillRect(4, y, 8, 4); g.fillStyle = BLACK; g.textAlign = 'center'; fit(g, 'ENGINEERING', w * 0.58, h * 0.3, w * 0.75, 14, SANS); fit(g, 'COMPUTATION', w * 0.58, h * 0.4, w * 0.75, 12, SANS); g.strokeStyle = 'rgba(0,0,0,0.3)'; for (let x = 24; x < w; x += 8) { g.beginPath(); g.moveTo(x, h * 0.5); g.lineTo(x, h * 0.9); g.stroke(); } });
-  A.add('calc', 96, 192, (g, w, h) => { g.fillStyle = '#1d2533'; g.fillRect(0, 0, w, h); g.fillStyle = '#9fb59a'; g.fillRect(12, 18, w - 24, 56); g.fillStyle = '#333'; for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) { g.fillStyle = j === 4 && i < 2 ? '#2e5fa8' : '#3c4353'; g.fillRect(10 + j * 16, 90 + i * 15, 12, 10); } g.fillStyle = '#ddd'; g.font = 'bold 10px Arial'; g.fillText('TI-84 Plus CE', 14, 12); });
+  A.add('calc', 96, 192, (g, w, h) => { g.fillStyle = '#1d2533'; g.fillRect(0, 0, w, h); g.fillStyle = '#9fb59a'; g.fillRect(12, 18, w - 24, 56); g.fillStyle = '#333'; for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) { g.fillStyle = j === 4 && i < 2 ? '#2e5fa8' : '#3c4353'; g.fillRect(10 + j * 16, 90 + i * 15, 12, 10); } });
   A.add('printP', 128, 128, (g, w, h) => { g.clearRect(0, 0, w, h); motionP(g, w / 2, h * 0.45, 70, GOLD, '#fff'); });
   A.add('printPurdue', 256, 96, (g, w, h) => { g.clearRect(0, 0, w, h); collegiate(g, 'PURDUE', w / 2, h * 0.5, w * 0.9, 60, GOLD, '#fff'); });
   A.add('printBU', 256, 96, (g, w, h) => { g.clearRect(0, 0, w, h); wordmark(g, 'BOILER UP', w / 2, h * 0.5, w * 0.9, 44, BLACK); });
@@ -237,19 +244,6 @@ function drawPete(g, cx, cy, s, full = false) { // stylised Purdue Pete: hard ha
   g.restore();
 }
 
-function skyline(g, x0, base, w, col) { // campus silhouettes: Bell Tower, Engineering Fountain, Ross-Ade, Hovde dome
-  g.fillStyle = col;
-  const sx = x0;
-  g.fillRect(sx, base - 150, 34, 150); g.beginPath(); g.moveTo(sx - 4, base - 150); g.lineTo(sx + 17, base - 190); g.lineTo(sx + 38, base - 150); g.fill();
-  g.fillRect(sx + 6, base - 172, 22, 10);
-  g.fillRect(sx + 60, base - 60, 220, 60); for (let i = 0; i < 6; i++) g.fillRect(sx + 70 + i * 36, base - 90, 18, 30);
-  g.beginPath(); g.moveTo(sx + 320, base); g.lineTo(sx + 340, base - 70); g.lineTo(sx + 600, base - 70); g.lineTo(sx + 620, base); g.fill();
-  for (let i = 0; i < 4; i++) g.fillRect(sx + 360 + i * 70, base - 110, 6, 40);
-  g.beginPath(); g.arc(sx + 700, base - 50, 50, Math.PI, 0); g.fill(); g.fillRect(sx + 640, base - 50, 120, 50);
-  g.fillRect(sx + 800, base - 120, 120, 120); g.beginPath(); g.moveTo(sx + 790, base - 120); g.lineTo(sx + 860, base - 160); g.lineTo(sx + 930, base - 120); g.fill();
-  void w;
-}
-
 export const COURSES = [
   ['MA 16100', 'Calculus I'], ['MA 16200', 'Calculus II'], ['MA 26100', 'Multivariate Calculus'], ['MA 26500', 'Linear Algebra'], ['MA 26600', 'Ordinary Diff. Equations'],
   ['CHM 11500', 'General Chemistry'], ['CHM 11600', 'General Chemistry II'], ['CHM 25500', 'Organic Chemistry'], ['PHYS 17200', 'Modern Mechanics'], ['PHYS 27200', 'Electric & Magnetic Interactions'],
@@ -262,63 +256,64 @@ export const DEPTS = ['MATHEMATICS', 'CHEMISTRY', 'PHYSICS', 'ENGINEERING', 'COM
 
 export function buildSignAtlas() {
   const A = new Atlas(2048, 2048);
-  A.add('mural', 2048, 256, (g, w, h) => {
-    g.fillStyle = '#141414'; g.fillRect(0, 0, w, h);
-    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(207,185,145,0.0)'); gr.addColorStop(1, 'rgba(207,185,145,0.22)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    skyline(g, 40, h - 8, w, 'rgba(207,185,145,0.35)'); skyline(g, 1080, h - 8, w, 'rgba(207,185,145,0.35)');
-    g.fillStyle = GOLD; g.textAlign = 'center'; g.textBaseline = 'middle'; spaced(g, 'BOILER UP!', w * 0.5, h * 0.42, w * 0.42, 150, HEAVY, 10, '900');
-    g.fillStyle = '#fff'; spaced(g, 'HAMMER DOWN  ·  WEST LAFAYETTE, INDIANA  ·  EST. 1869', w * 0.5, h * 0.82, w * 0.5, 24, SANS, 6);
-    motionP(g, 130, h * 0.45, 150); motionP(g, w - 120, h * 0.45, 150);
+  // department wayfinding (the store's own website categories)
+  A.add('deptBand', 2048, 128, (g, w, h) => {
+    g.fillStyle = '#141414'; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, 8, w, 5); g.fillRect(0, h - 13, w, 5);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; spaced(g, 'MEN  ·  WOMEN  ·  KIDS  ·  GIFTS  ·  HOLIDAY  ·  GRADUATION  ·  TEXTBOOKS', w / 2, h * 0.52, w * 0.82, 52, HEAVY, 4, '900');
+    motionP(g, 90, h * 0.5, 84); motionP(g, w - 90, h * 0.5, 84);
   });
   A.add('fascia', 2048, 96, (g, w, h) => {
-    g.fillStyle = '#f4f2ee'; g.fillRect(0, 0, w, h); g.fillStyle = BLACK; g.textAlign = 'center'; g.textBaseline = 'middle';
-    spaced(g, 'TEXTBOOKS & COURSE MATERIALS   ·   SCHOOL SUPPLIES   ·   GRADUATION   ·   UPPER LEVEL', w / 2, h * 0.52, w * 0.92, 46, HEAVY, 8, '900');
-    g.fillStyle = GOLD; g.fillRect(0, h - 8, w, 8);
+    g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.textAlign = 'center'; g.textBaseline = 'middle';
+    spaced(g, 'TEXTBOOKS   ·   SCHOOL SUPPLIES   ·   GRADUATION   ·   UPPER LEVEL', w / 2, h * 0.5, w * 0.9, 54, HEAVY, 8, '900');
+    g.fillRect(0, h - 8, w, 8); g.fillRect(0, 0, w, 4);
   });
-  A.add('heritage', 1024, 512, (g, w, h) => {
-    g.fillStyle = '#16120e'; g.fillRect(0, 0, w, h); g.strokeStyle = GOLD; g.lineWidth = 6; g.strokeRect(18, 18, w - 36, h - 36); g.lineWidth = 2; g.strokeRect(30, 30, w - 60, h - 60);
-    drawPete(g, 210, 270, 1.35);
-    g.fillStyle = GOLD; g.textAlign = 'left'; g.textBaseline = 'middle';
-    fit(g, 'HOME OF PURDUE PETE', 380, 150, 600, 56, SERIF);
-    g.fillStyle = '#efe6d2'; g.font = `28px ${SERIF}`;
-    ['Pete began life here in the 1940s as the', "University Book Store's own logo, drawn to", 'give the store\'s Purdue goods a look all', 'their own. He took the field in 1956.'].forEach((t, i) => g.fillText(t, 384, 230 + i * 44));
-    g.fillStyle = GOLD; g.font = `italic 24px ${SERIF}`; g.fillText('University Book Store  ·  State & Grant', 384, 430);
+  A.add('purdueBig', 1024, 256, (g, w, h) => cutout(g, w, h, 'PURDUE', GOLD, 210, SERIF));
+  A.add('peteFrame', 384, 480, (g, w, h) => { g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(14, 14, w - 28, h - 28); g.fillStyle = '#f3efe4'; g.fillRect(34, 34, w - 68, h - 68); drawPete(g, w / 2, h * 0.58, 1.9); });
+  A.add('vPurdue', 96, 512, (g, w, h) => { g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, 0, w, 8); g.fillRect(0, h - 8, w, 8); g.textAlign = 'center'; g.textBaseline = 'middle'; g.save(); g.translate(w / 2, h / 2); g.rotate(-Math.PI / 2); spaced(g, 'PURDUE', 0, 0, h * 0.86, 62, HEAVY, 8, '900'); g.restore(); });
+  A.add('directory', 384, 512, (g, w, h) => {
+    g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, 0, w, 10); g.textAlign = 'center'; g.textBaseline = 'middle';
+    fit(g, 'UNIVERSITY BOOK STORE', w / 2, 46, w - 30, 28, SERIF);
+    g.fillRect(30, 80, w - 60, 3); fit(g, 'UPPER LEVEL', w / 2, 116, w - 40, 26, HEAVY, '900');
+    g.fillStyle = '#f4f0e6'; ['Textbooks', 'School Supplies', 'Graduation', 'Postal Station · UPS'].forEach((t, i) => fit(g, t, w / 2, 156 + i * 34, w - 40, 22, SANS));
+    g.fillStyle = GOLD; g.fillRect(30, 296, w - 60, 3); fit(g, 'GROUND FLOOR', w / 2, 330, w - 40, 26, HEAVY, '900');
+    g.fillStyle = '#f4f0e6'; ['Men · Women · Kids', 'Hats · Jerseys', 'Gifts · Holiday', "Harry's · Triple XXX"].forEach((t, i) => fit(g, t, w / 2, 370 + i * 34, w - 40, 22, SANS));
   });
   A.add('logo', 1024, 256, (g, w, h) => {
     g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(40, 30, w - 80, 4); g.fillRect(40, h - 34, w - 80, 4);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#efe6d2'; spaced(g, 'UNIVERSITY BOOK STORE', w / 2, h * 0.44, w * 0.88, 88, SERIF, 8, 'bold');
-    g.fillStyle = GOLD; spaced(g, 'WEST LAFAYETTE  ·  SINCE 1940', w / 2, h * 0.76, w * 0.6, 26, SANS, 8);
+    g.fillStyle = GOLD; spaced(g, 'WEST LAFAYETTE  ·  SINCE 1939', w / 2, h * 0.76, w * 0.6, 26, SANS, 8);
   });
   A.add('since', 1024, 256, (g, w, h) => {
-    g.clearRect(0, 0, w, h); g.fillStyle = GOLD; g.textAlign = 'center'; g.textBaseline = 'middle'; spaced(g, 'SERVING PURDUE', w / 2, h * 0.34, w * 0.9, 96, SERIF, 8, 'bold');
-    g.fillStyle = BLACK; spaced(g, 'SINCE 1940', w / 2, h * 0.76, w * 0.6, 80, SERIF, 14, 'bold');
+    g.clearRect(0, 0, w, h); g.fillStyle = GOLD; g.textAlign = 'center'; g.textBaseline = 'middle'; spaced(g, 'SUPPLYING PURDUE', w / 2, h * 0.34, w * 0.9, 96, SERIF, 8, 'bold');
+    g.fillStyle = '#efe6d2'; spaced(g, 'SINCE 1939', w / 2, h * 0.76, w * 0.6, 80, SERIF, 14, 'bold');
   });
   A.add('pete', 512, 1024, (g, w, h) => { g.clearRect(0, 0, w, h); drawPete(g, w / 2, 330, 1.25, true); });
   A.add('motionP', 512, 512, (g, w, h) => { g.clearRect(0, 0, w, h); motionP(g, w / 2 + 20, h / 2, 400); });
-  A.add('boilerUp', 1024, 256, (g, w, h) => cutout(g, w, h, 'BOILER UP!', BLACK, 170));
+  A.add('boilerUp', 1024, 256, (g, w, h) => cutout(g, w, h, 'BOILER UP!', GOLD, 170));
   A.add('bannerP', 256, 640, (g, w, h) => { g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, 0, w, 16); g.fillRect(0, h - 16, w, 16); motionP(g, w / 2, h * 0.36, 190); g.textAlign = 'center'; g.fillStyle = GOLD; spaced(g, 'PURDUE', w / 2, h * 0.72, w * 0.86, 56, HEAVY, 4, '900'); g.fillStyle = '#fff'; spaced(g, 'BOILERMAKERS', w / 2, h * 0.82, w * 0.86, 22, SANS, 3); });
   A.add('bannerG', 256, 640, (g, w, h) => { g.fillStyle = GOLD; g.fillRect(0, 0, w, h); g.fillStyle = BLACK; g.fillRect(0, 0, w, 16); g.fillRect(0, h - 16, w, 16); g.textAlign = 'center'; g.textBaseline = 'middle'; g.save(); g.translate(w / 2, h / 2); g.rotate(-Math.PI / 2); spaced(g, 'BOILER UP', 0, 0, h * 0.84, 120, HEAVY, 6, '900'); g.restore(); });
   const HDR = {
     mens: ["MEN'S"], womens: ["WOMEN'S"], kids: ['KIDS'], gifts: ['GIFTS & SOUVENIRS'], hats: ['HATS'], sweats: ['SWEATSHIRTS', 'HOODIES · CREWS · QUARTER-ZIPS'],
-    tees: ['TEES'], grad: ['GRADUATION', 'DIPLOMA FRAMES · ALUMNI · GIFTS'], supplies: ['SCHOOL SUPPLIES'], textbooks: ['TEXTBOOKS', 'NEW · USED · RENTAL · DIGITAL'],
+    tees: ['TEES'], grad: ['GRADUATION', 'DIPLOMA FRAMES · ALUMNI · GIFTS'], supplies: ['SCHOOL SUPPLIES'], textbooks: ['TEXTBOOKS', 'BUY  ·  SELL  ·  RENT'],
+    holiday: ['HOLIDAY GIFTS'], postal: ['POSTAL STATION', 'U.S. POSTAL SERVICE  ·  UPS ACCESS POINT'], athletics: ['TEXTBOOKS', 'OFFICIAL TEXTBOOK SOURCE FOR PURDUE ATHLETICS'],
     pickup: ['COURSE MATERIALS', 'ORDER PICKUP  ·  RENTAL RETURNS  ·  BUYBACK'], fitting: ['FITTING ROOMS'], champion: ['CHAMPION'], newarr: ['NEW ARRIVALS'], gameday: ['GAME DAY'],
-    tech: ['CALCULATORS & TECH'], mugs: ['MUGS & GLASSWARE'], auto: ['AUTO · GOLF · HOME'], books: ['PURDUE BOOKS', 'HISTORY · ATHLETICS · ALUMNI AUTHORS'], jerseys: ['JERSEYS'],
+    tech: ['CALCULATORS & TECH'], mugs: ['MUGS & GLASSWARE'], auto: ['AUTO · GOLF · HOME'], books: ['PURDUE BOOKS'], jerseys: ['JERSEYS'],
     vera: ['VERA BRADLEY', null, { bg: '#f3e6ee', fg: '#6b2a4f', barC: '#b25d8a', font: SERIF }],
   };
   for (const [k, [t, sub, o]] of Object.entries(HDR)) A.add('h_' + k, 512, 128, (g, w, h) => header(g, w, h, t, { sub, ...(o || {}) }));
-  A.add('h_harrys', 512, 128, (g, w, h) => { g.fillStyle = '#2b3a55'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3e7c9'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, "Harry's Chocolate Shop", w / 2, h * 0.42, w * 0.9, 50, SERIF, 'bold', 'italic'); g.font = `bold 18px ${SANS}`; g.fillText('OFFICIAL GEAR  ·  EST. 1919  ·  STATE ST', w / 2, h * 0.78); });
-  A.add('h_xxx', 512, 128, (g, w, h) => { g.fillStyle = '#101010'; g.fillRect(0, 0, w, h); g.fillStyle = '#f15a24'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, 'TRIPLE XXX', w / 2, h * 0.42, w * 0.86, 70, HEAVY, '900'); g.fillStyle = '#fff'; g.font = `bold 18px ${SANS}`; g.fillText("FAMILY RESTAURANT  ·  INDIANA'S FIRST DRIVE-IN", w / 2, h * 0.8); });
+  A.add('h_harrys', 512, 128, (g, w, h) => { g.fillStyle = '#2b3a55'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3e7c9'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, "Harry's Chocolate Shop", w / 2, h * 0.42, w * 0.9, 50, SERIF, 'bold', 'italic'); g.font = `bold 18px ${SANS}`; g.fillText('EST. 1919', w / 2, h * 0.78); });
+  A.add('h_xxx', 512, 128, (g, w, h) => { g.fillStyle = '#101010'; g.fillRect(0, 0, w, h); g.fillStyle = '#f15a24'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, 'TRIPLE XXX', w / 2, h * 0.42, w * 0.86, 70, HEAVY, '900'); g.fillStyle = '#fff'; g.font = `bold 18px ${SANS}`; g.fillText('FAMILY RESTAURANT', w / 2, h * 0.8); });
   A.add('checkout', 512, 128, (g, w, h) => header(g, w, h, 'CHECKOUT', { size: 70 }));
   A.add('upper', 1024, 128, (g, w, h) => header(g, w, h, 'UPPER LEVEL  ↑', { sub: 'TEXTBOOKS  ·  COURSE MATERIALS  ·  SCHOOL SUPPLIES  ·  GRADUATION', size: 54 }));
   A.add('delivery', 1024, 160, (g, w, h) => header(g, w, h, 'FREE DELIVERY', { sub: 'TO PURDUE RESIDENCE HALLS  ·  ORDER AT PURDUEU.COM', bg: GOLD, fg: BLACK, subC: BLACK, barC: BLACK, size: 64 }));
-  A.add('rent', 512, 256, (g, w, h) => { g.fillStyle = GOLD; g.fillRect(0, 0, w, h); g.fillStyle = BLACK; g.textAlign = 'center'; g.textBaseline = 'middle'; spaced(g, 'RENT · BUY · SELL', w / 2, h * 0.3, w * 0.9, 54, HEAVY, 2, '900'); g.font = `bold 26px ${SANS}`; g.fillText('SAVE UP TO 60% WITH USED', w / 2, h * 0.58); g.fillText('& RENTAL TEXTBOOKS', w / 2, h * 0.74); });
+  A.add('rent', 512, 256, (g, w, h) => { g.fillStyle = GOLD; g.fillRect(0, 0, w, h); g.fillStyle = BLACK; g.textAlign = 'center'; g.textBaseline = 'middle'; spaced(g, 'RENT · BUY · SELL', w / 2, h * 0.3, w * 0.9, 54, HEAVY, 2, '900'); g.font = `bold 34px ${SANS}`; g.fillText('TEXTBOOKS', w / 2, h * 0.58); g.fillText('YEAR-ROUND', w / 2, h * 0.76); });
   A.add('nextCashier', 256, 96, (g, w, h) => header(g, w, h, 'NEXT CASHIER', { size: 30, sp: 1 }));
   A.add('waitHere', 256, 96, (g, w, h) => header(g, w, h, 'PLEASE WAIT HERE', { size: 24, sp: 1, bg: GOLD, fg: BLACK, barC: BLACK }));
   A.add('exit', 192, 80, (g, w, h) => { g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h); g.fillStyle = '#ff2a2a'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `bold 58px ${SANS}`; g.fillText('EXIT', w / 2, h / 2 + 3); });
   A.add('employees', 256, 64, (g, w, h) => { g.fillStyle = '#e8e6e1'; g.fillRect(0, 0, w, h); g.fillStyle = '#333'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, 'EMPLOYEES ONLY', w / 2, h / 2, w - 16, 28, SANS); });
   A.add('elevator', 256, 64, (g, w, h) => { g.fillStyle = '#2b2b2b'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, 'ELEVATOR', w / 2, h / 2, w - 16, 30, SANS); });
-  A.add('sale', 256, 160, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = BLACK; g.fillRect(0, 0, w, 44); g.fillStyle = GOLD; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 30px ${HEAVY}`; g.fillText('BUY 2 TEES', w / 2, 23); g.fillStyle = BLACK; g.font = `900 52px ${HEAVY}`; g.fillText('SAVE $5', w / 2, 92); g.font = `bold 16px ${SANS}`; g.fillText('ALL PURDUE TEES', w / 2, 138); });
-  A.add('newTent', 256, 160, (g, w, h) => { g.fillStyle = GOLD; g.fillRect(0, 0, w, h); g.fillStyle = BLACK; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 40px ${HEAVY}`; g.fillText('JUST IN', w / 2, 60); g.font = `bold 18px ${SANS}`; g.fillText('FALL 2026 COLLECTION', w / 2, 112); });
+  A.add('sale', 256, 160, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = BLACK; g.fillRect(0, 0, w, 44); g.fillStyle = GOLD; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 30px ${HEAVY}`; g.fillText('PURDUE', w / 2, 23); g.fillStyle = BLACK; g.font = `900 66px ${HEAVY}`; g.fillText('SALE', w / 2, 102); });
+  A.add('newTent', 256, 160, (g, w, h) => { g.fillStyle = GOLD; g.fillRect(0, 0, w, h); g.fillStyle = BLACK; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 40px ${HEAVY}`; g.fillText('NEW', w / 2, 56); g.fillText('ARRIVALS', w / 2, 106); });
   A.add('elevPanel', 64, 128, (g, w, h) => { g.fillStyle = '#9aa0a6'; g.fillRect(0, 0, w, h); g.fillStyle = '#222'; g.beginPath(); g.arc(w / 2, 46, 10, 0, 7); g.arc(w / 2, 80, 10, 0, 7); g.fill(); g.fillStyle = '#7cf'; g.font = 'bold 18px Arial'; g.textAlign = 'center'; g.fillText('1', w / 2, 20); });
   A.add('screen', 128, 96, (g, w, h) => { g.fillStyle = '#0c1a2b'; g.fillRect(0, 0, w, h); g.fillStyle = '#e8ecf2'; g.fillRect(6, 6, w - 12, 18); g.fillStyle = '#1e90ff'; g.fillRect(6, 30, 56, 26); g.fillRect(66, 30, 56, 26); g.fillStyle = '#2ecc71'; g.fillRect(6, 62, w - 12, 26); g.fillStyle = '#000'; g.font = 'bold 11px Arial'; g.fillText('TOTAL  $48.97', 10, 19); });
   A.add('mirror', 64, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#dfe6ea'); gr.addColorStop(0.45, '#9aa6ad'); gr.addColorStop(0.55, '#c9d3d8'); gr.addColorStop(1, '#8a969c'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
@@ -331,9 +326,9 @@ export function buildSignAtlas() {
     g.fillStyle = [BLACK, GOLD, '#1d1d1d', '#f1ede4'][i]; g.fillRect(0, 0, w, h); const ink = i === 1 || i === 3 ? BLACK : GOLD;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     if (i === 0) { motionP(g, w / 2, h * 0.36, 170); g.fillStyle = '#fff'; spaced(g, 'GAME DAY READY', w / 2, h * 0.78, w * 0.86, 30, HEAVY, 2, '900'); }
-    if (i === 1) { g.fillStyle = ink; spaced(g, 'HAIL', w / 2, h * 0.3, w * 0.8, 90, SERIF, 4, 'bold'); spaced(g, 'PURDUE', w / 2, h * 0.5, w * 0.86, 64, SERIF, 4, 'bold'); g.font = `bold 18px ${SANS}`; g.fillText('CLASS OF 2027 GEAR', w / 2, h * 0.8); }
+    if (i === 1) { g.fillStyle = ink; spaced(g, 'HAIL', w / 2, h * 0.3, w * 0.8, 90, SERIF, 4, 'bold'); spaced(g, 'PURDUE', w / 2, h * 0.5, w * 0.86, 64, SERIF, 4, 'bold'); motionP(g, w / 2, h * 0.76, 90); }
     if (i === 2) { drawPete(g, w / 2, h * 0.42, 0.9); g.fillStyle = GOLD; spaced(g, 'BOILER UP', w / 2, h * 0.82, w * 0.86, 40, HEAVY, 2, '900'); }
-    if (i === 3) { g.fillStyle = BLACK; spaced(g, 'GRADUATING?', w / 2, h * 0.2, w * 0.86, 34, HEAVY, 1, '900'); g.font = `bold 20px ${SANS}`; g.fillText('Official Purdue', w / 2, h * 0.36); g.fillText('diploma frames', w / 2, h * 0.43); g.fillStyle = '#3a2b1c'; g.fillRect(48, h * 0.52, w - 96, 120); g.fillStyle = '#faf6ec'; g.fillRect(64, h * 0.52 + 16, w - 128, 88); }
+    if (i === 3) { g.fillStyle = BLACK; spaced(g, 'GRADUATING?', w / 2, h * 0.2, w * 0.86, 34, HEAVY, 1, '900'); g.font = `bold 24px ${SANS}`; g.fillText('DIPLOMA FRAMES', w / 2, h * 0.4); g.fillStyle = '#3a2b1c'; g.fillRect(48, h * 0.52, w - 96, 120); g.fillStyle = '#faf6ec'; g.fillRect(64, h * 0.52 + 16, w - 128, 88); }
   });
   return A;
 }

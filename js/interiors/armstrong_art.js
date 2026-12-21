@@ -63,20 +63,6 @@ function rocket(g, x, y, w, h) {
   const fl = g.createLinearGradient(0, y, 0, y + h * 0.3); fl.addColorStop(0, 'rgba(255,240,190,0.95)'); fl.addColorStop(0.4, 'rgba(255,150,60,0.8)'); fl.addColorStop(1, 'rgba(255,90,30,0)');
   g.fillStyle = fl; g.beginPath(); g.moveTo(x - w * 0.4, y); g.lineTo(x + w * 0.4, y); g.lineTo(x, y + h * 0.32); g.fill();
 }
-function face(g, x, y, s, r, o = {}) {
-  const skins = ['#f1d0b4', '#e2b593', '#c58c66', '#8d5a3b', '#f5dcc6', '#d8a47f'];
-  const hairs = ['#2a1d14', '#4b3322', '#8a6b45', '#1a1a1a', '#6b4e2e', '#b9a07a', '#9a9a9a'];
-  const suits = ['#e8772e', '#ecebe6', '#2a3f7a', '#ecebe6', '#2a3f7a'];
-  const suit = o.suit || suits[Math.floor(r() * suits.length)];
-  g.fillStyle = suit; g.beginPath(); g.moveTo(x - s * 1.3, y + s * 2.2); g.quadraticCurveTo(x - s * 1.25, y + s * 0.95, x, y + s * 0.95); g.quadraticCurveTo(x + s * 1.25, y + s * 0.95, x + s * 1.3, y + s * 2.2); g.fill();
-  if (suit !== '#2a3f7a') { g.fillStyle = '#c33'; g.fillRect(x + s * 0.45, y + s * 1.25, s * 0.3, s * 0.18); g.fillStyle = '#23408e'; g.fillRect(x - s * 0.75, y + s * 1.25, s * 0.3, s * 0.3); }
-  g.fillStyle = skins[Math.floor(r() * skins.length)]; g.beginPath(); g.ellipse(x, y, s * 0.62, s * 0.78, 0, 0, Math.PI * 2); g.fill();
-  g.fillRect(x - s * 0.22, y + s * 0.6, s * 0.44, s * 0.4);
-  g.fillStyle = hairs[Math.floor(r() * hairs.length)]; g.beginPath(); g.ellipse(x, y - s * 0.42, s * 0.66, s * (0.38 + r() * 0.12), 0, Math.PI, Math.PI * 2); g.fill();
-  if (r() < 0.35) { g.beginPath(); g.ellipse(x - s * 0.55, y - s * 0.05, s * 0.12, s * 0.45, 0, 0, Math.PI * 2); g.ellipse(x + s * 0.55, y - s * 0.05, s * 0.12, s * 0.45, 0, 0, Math.PI * 2); g.fill(); }
-  g.fillStyle = 'rgba(40,30,25,0.8)'; g.fillRect(x - s * 0.3, y - s * 0.08, s * 0.14, s * 0.07); g.fillRect(x + s * 0.16, y - s * 0.08, s * 0.14, s * 0.07);
-  g.fillStyle = 'rgba(120,60,50,0.7)'; g.fillRect(x - s * 0.18, y + s * 0.38, s * 0.36, s * 0.05);
-}
 function seatedRoom(g, w, h, r, o = {}) {
   // a lit classroom / studio seen through a door lite: back wall, screen, tables, students' backs
   g.fillStyle = o.wall || '#e9e5dc'; g.fillRect(0, 0, w, h);
@@ -97,90 +83,105 @@ function seatedRoom(g, w, h, r, o = {}) {
   }
 }
 
+// Artwork sticks to things that exist in Armstrong Hall (Purdue news releases / College of Engineering pages and
+// photos): the Kurz Atrium lettering and LED video wall, the national-medals portraits, the patents wall, the curved
+// first-floor exhibit and the Apollo 17 lunar sample. Portraits are plain silhouettes, not likenesses.
 export function makeArt() {
   const A = mkAtlas(2048, 2048), R = {};
   const r = rng(1955);
 
-  // ---------- A: "Cradle of Astronauts" wall, 24 Purdue alumni astronauts
-  R.astronauts = A.at(0, 0, 1024, 1024, (g, w, h) => {
-    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#101318'); bg.addColorStop(1, '#1c2129'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    stars(g, w, 150, 160, r);
-    g.fillStyle = GOLD; g.fillRect(0, 150, w, 6);
-    text(g, 'PURDUE UNIVERSITY', w / 2, 48, 34, GOLD, { spacing: 8 });
-    text(g, 'CRADLE OF ASTRONAUTS', w / 2, 100, 58, '#ffffff', { spacing: 4, maxW: 960 });
-    text(g, 'Purdue engineers who have flown in space', w / 2, 136, 22, '#c9ccd2', { weight: 'normal' });
-    const names = ['Neil A. Armstrong', 'Virgil I. "Gus" Grissom', 'Roger B. Chaffee', 'Eugene A. Cernan', 'Jerry L. Ross', 'John E. Blaha',
-      'Roy D. Bridges Jr.', 'Richard O. Covey', 'Guy S. Gardner', 'Loren J. Shriver', 'Charles D. Walker', 'Mark N. Brown',
-      'Gary E. Payton', 'Donald E. Williams', 'Michael J. McCulley', 'Gregory J. Harbaugh', 'Janice E. Voss', 'Mary Ellen Weber',
-      'David A. Wolf', 'Mark L. Polansky', 'Andrew J. Feustel', 'Scott D. Tingle', "Loral O'Hara", 'Beth Moses'];
-    const cols = 6, cw = w / cols, ch = (h - 180) / 4;
+  // ---------- curved first-floor exhibit: health / energy / environment / space, Chaffee panel at the centre
+  R.exhibit = A.at(0, 0, 1024, 384, (g, w, h) => {
+    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#0b0f18'); bg.addColorStop(1, '#1b2231'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = GOLD; g.fillRect(0, 62, w, 4);
+    text(g, 'BECAUSE DREAMS NEED DOING', w / 2, 33, 34, '#ffffff', { spacing: 6, maxW: w - 40 });
+    const sec = [['HEALTH', '#c8506a', 0], ['ENERGY', '#e3a23c', 1], ['ENVIRONMENT', '#4fa36b', 3], ['SPACE', '#4f8fd6', 4]];
+    const cw = w / 5;
+    for (const [name, col, i] of sec) {
+      const x = i * cw;
+      g.fillStyle = col; g.fillRect(x + 14, 82, cw - 28, 6);
+      text(g, name, x + cw / 2, 108, 24, '#ffffff', { maxW: cw - 24, spacing: 2 });
+      const sg = g.createLinearGradient(x, 130, x + cw, 270); sg.addColorStop(0, col); sg.addColorStop(1, '#10151f');
+      g.fillStyle = sg; rrect(g, x + 18, 132, cw - 36, 132, 10); g.fill();
+      g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 5; g.beginPath();
+      const cx = x + cw / 2, cy = 198;
+      if (i === 0) { g.moveTo(cx - 60, cy); g.lineTo(cx - 24, cy); g.lineTo(cx - 12, cy - 36); g.lineTo(cx + 8, cy + 32); g.lineTo(cx + 22, cy); g.lineTo(cx + 62, cy); }
+      else if (i === 1) { g.moveTo(cx + 10, cy - 46); g.lineTo(cx - 22, cy + 4); g.lineTo(cx + 2, cy + 4); g.lineTo(cx - 10, cy + 48); g.lineTo(cx + 26, cy - 10); g.lineTo(cx + 2, cy - 10); g.closePath(); }
+      else if (i === 3) { g.moveTo(cx, cy + 46); g.quadraticCurveTo(cx - 62, cy - 6, cx, cy - 46); g.quadraticCurveTo(cx + 62, cy - 6, cx, cy + 46); g.moveTo(cx, cy + 46); g.lineTo(cx, cy - 24); }
+      else { g.arc(cx, cy, 28, 0, Math.PI * 2); g.moveTo(cx + 58, cy - 16); g.ellipse(cx, cy, 62, 18, -0.28, 0, Math.PI * 2); }
+      g.stroke();
+      for (let k = 0; k < 3; k++) { g.fillStyle = 'rgba(220,228,240,0.5)'; g.fillRect(x + 22, 280 + k * 14, (cw - 44) * (0.55 + r() * 0.45), 5); }
+      g.fillStyle = '#e8edf5'; rrect(g, x + 30, 326, cw - 60, 34, 6); g.fill(); g.fillStyle = col; g.fillRect(x + 40, 338, (cw - 80) * 0.6, 9);
+    }
+    const x0 = 2 * cw;
+    g.fillStyle = '#05070d'; g.fillRect(x0 + 6, 74, cw - 12, h - 82);
+    g.save(); g.translate(x0, 74); stars(g, cw, h - 82, 120, r); g.restore();
+    capsuleIcon(g, x0 + cw / 2, 158, 52);
+    text(g, 'ROGER B. CHAFFEE', x0 + cw / 2, 244, 24, '#ffffff', { maxW: cw - 20 });
+    text(g, 'Purdue BSAE 1957', x0 + cw / 2, 272, 17, GOLD, { weight: 'normal', maxW: cw - 20 });
+    text(g, '1935 – 1967', x0 + cw / 2, 298, 16, '#c9ccd2', { weight: 'normal' });
+    g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 2; for (let k = 1; k < 5; k++) { g.beginPath(); g.moveTo(k * cw, 70); g.lineTo(k * cw, h); g.stroke(); }
+  });
+
+  // ---------- "National Medals of Science & Technology": sign + eight framed black-and-white portraits (2 x 4)
+  R.medals = A.at(0, 384, 512, 384, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = '#141416'; g.fillRect(96, 6, w - 192, 72);
+    text(g, 'NATIONAL MEDALS OF', w / 2, 28, 22, '#e8e8e8', { maxW: 300 }); text(g, 'SCIENCE & TECHNOLOGY', w / 2, 58, 25, '#ffffff', { maxW: 300 });
+    const names = ['Nancy W. Y. Ho', 'Rakesh Agrawal', 'Leslie A. Geddes', 'Jerry M. Woodall', 'Stephen Bechtel Jr.', 'Sam B. Williams', 'F. Kenneth Iverson', 'Edward Purcell'];
     names.forEach((nm, i) => {
-      const cx = (i % cols) * cw, cy = 172 + Math.floor(i / cols) * ch;
-      const px = cx + 14, py = cy + 8, pw = cw - 28, ph = ch - 54;
-      const pg = g.createLinearGradient(0, py, 0, py + ph); pg.addColorStop(0, '#3b5f93'); pg.addColorStop(1, '#1c2f52'); g.fillStyle = pg; g.fillRect(px, py, pw, ph);
-      g.fillStyle = 'rgba(255,255,255,0.08)'; for (let k = 0; k < 6; k++) g.fillRect(px + pw * 0.62, py + k * ph / 6, pw * 0.38, ph / 12);
-      g.save(); g.beginPath(); g.rect(px, py, pw, ph); g.clip(); face(g, px + pw / 2, py + ph * 0.42, pw * 0.2, r, { suit: i < 4 ? '#ecebe6' : undefined }); g.restore();
-      g.strokeStyle = GOLD; g.lineWidth = 3; g.strokeRect(px, py, pw, ph);
-      text(g, nm, cx + cw / 2, cy + ch - 30, 19, '#ffffff', { maxW: cw - 10 });
-      if (i < 3) text(g, ['Apollo 11', 'Mercury · Gemini · Apollo 1', 'Apollo 1'][i], cx + cw / 2, cy + ch - 10, 14, GOLD, { weight: 'normal', maxW: cw - 10 });
+      const x = 12 + (i % 4) * 124, y = 92 + Math.floor(i / 4) * 146;
+      g.fillStyle = '#17171a'; g.fillRect(x, y, 116, 138);
+      g.fillStyle = '#ecece8'; g.fillRect(x + 7, y + 7, 102, 124);
+      const pg = g.createLinearGradient(0, y + 12, 0, y + 100); pg.addColorStop(0, '#b4b4b4'); pg.addColorStop(1, '#6e6e70'); g.fillStyle = pg; g.fillRect(x + 14, y + 12, 88, 92);
+      g.fillStyle = '#2c2c2e'; g.beginPath(); g.ellipse(x + 58, y + 104, 38, 32, 0, Math.PI, Math.PI * 2); g.fill();
+      g.fillStyle = '#4a4a4c'; g.beginPath(); g.ellipse(x + 58, y + 52, 19, 24, 0, 0, Math.PI * 2); g.fill();
+      text(g, nm, x + 58, y + 119, 13, '#1b1b1b', { maxW: 98 });
     });
   });
 
-  // ---------- B: mural honouring Roger B. Chaffee and the Apollo 1 crew
-  R.chaffee = A.at(1024, 0, 1024, 512, (g, w, h) => {
-    const bg = g.createLinearGradient(0, 0, w, h); bg.addColorStop(0, '#05070d'); bg.addColorStop(1, '#141c2c'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    stars(g, w, h, 500, r);
-    const eg = g.createRadialGradient(140, h + 520, 520, 140, h + 520, 640); eg.addColorStop(0, '#2c6fb5'); eg.addColorStop(0.85, '#1b4c8a'); eg.addColorStop(0.97, '#8fc3ff'); eg.addColorStop(1, 'rgba(140,190,255,0)');
-    g.fillStyle = eg; g.beginPath(); g.arc(140, h + 520, 640, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.35)'; for (let i = 0; i < 18; i++) { g.beginPath(); g.ellipse(60 + r() * 380, h - 30 - r() * 90, 30 + r() * 50, 6 + r() * 6, -0.3, 0, Math.PI * 2); g.fill(); }
-    rocket(g, 860, 430, 54, 330);
-    capsuleIcon(g, 640, 150, 62);
-    // portrait medallion
-    g.fillStyle = '#c9a25e'; g.beginPath(); g.arc(330, 190, 128, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#26303f'; g.beginPath(); g.arc(330, 190, 116, 0, Math.PI * 2); g.fill();
-    g.save(); g.beginPath(); g.arc(330, 190, 116, 0, Math.PI * 2); g.clip(); face(g, 330, 175, 56, rng(57), { suit: '#ecebe6' }); g.restore();
-    text(g, 'ROGER B. CHAFFEE', 330, 352, 40, '#ffffff', { spacing: 3 });
-    text(g, 'B.S. Aeronautical Engineering, Purdue 1957  ·  1935 – 1967', 330, 388, 18, GOLD, { weight: 'normal' });
-    // Apollo 1 crew patch
-    g.fillStyle = '#e8e4d8'; g.beginPath(); g.arc(640, 360, 82, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#1b3a73'; g.beginPath(); g.arc(640, 360, 74, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#c33'; g.fillRect(600, 330, 80, 8); g.fillStyle = '#fff'; g.fillRect(600, 342, 80, 8);
-    text(g, 'APOLLO I', 640, 386, 22, '#ffffff');
-    text(g, 'GRISSOM · WHITE · CHAFFEE', 640, 410, 11, GOLD);
-    text(g, '"The conquest of space is worth the risk of life." — Gus Grissom', w / 2, h - 34, 20, '#d8dbe2', { weight: 'italic', font: SERIF });
+  // ---------- "PATENTS" wall: tall lettering and rows of silver plates
+  R.patents = A.at(1024, 0, 1024, 512, (g, w, h) => {
+    g.fillStyle = '#c9cacc'; g.fillRect(0, 0, w, h);
+    g.save(); g.translate(112, h / 2); g.rotate(-Math.PI / 2); text(g, 'PATENTS', 0, 0, 108, '#3c3d40', { spacing: 8, maxW: h - 40 }); g.restore();
+    for (let c = 0; c < 9; c++) for (let row = 0; row < 7; row++) {
+      const x = 196 + c * 90, y = 28 + row * 66;
+      const pg = g.createLinearGradient(x, y, x + 82, y + 58); pg.addColorStop(0, '#eef0f2'); pg.addColorStop(1, '#a9adb3'); g.fillStyle = pg; g.fillRect(x, y, 82, 58);
+      g.fillStyle = 'rgba(40,42,46,0.6)'; for (let k = 0; k < 6; k++) g.fillRect(x + 8, y + 8 + k * 8, 40 + r() * 26, 2);
+      g.fillStyle = '#6c7076'; for (const [px, py] of [[3, 3], [79, 3], [3, 55], [79, 55]]) g.fillRect(x + px - 1, y + py - 1, 3, 3);
+    }
   });
 
-  // ---------- C: Purdue engineering timeline (Giant Leaps)
-  R.timeline = A.at(1024, 512, 1024, 256, (g, w, h) => {
-    g.fillStyle = '#f2efe8'; g.fillRect(0, 0, w, h);
-    g.fillStyle = BLACK; g.fillRect(0, 0, w, 54); text(g, 'GIANT LEAPS  ·  A CENTURY OF PURDUE ENGINEERING', w / 2, 28, 26, GOLD, { spacing: 2 });
-    g.fillStyle = GOLD_D; g.fillRect(30, 128, w - 60, 4);
-    const ev = [['1874', 'Purdue opens its doors'], ['1930', 'First university-owned airport'], ['1936', "Earhart's Electra 'Flying Laboratory'"], ['1955', 'Neil Armstrong earns BSAE'], ['1965', 'Grissom flies Gemini 3'], ['1969', 'Apollo 11: first steps on the Moon'], ['1972', "Cernan: last steps on the Moon"], ['2007', 'Armstrong Hall dedicated']];
-    ev.forEach(([y, s], i) => {
-      const x = 70 + i * (w - 140) / (ev.length - 1);
-      g.fillStyle = GOLD_D; g.beginPath(); g.arc(x, 130, 10, 0, Math.PI * 2); g.fill();
-      text(g, y, x, 96, 30, BLACK);
-      g.fillStyle = '#3a3a3c'; g.font = `15px ${FONT}`; g.textAlign = 'center';
-      const words = s.split(' '); let line = '', ly = 166;
-      for (const wd of words) { if (g.measureText(line + wd).width > 112) { g.fillText(line, x, ly); line = ''; ly += 19; } line += wd + ' '; }
-      g.fillText(line, x, ly);
-    });
+  // ---------- the atrium's dimensional lettering
+  R.kurzLetters = A.at(1024, 512, 1024, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    for (const [dx, dy, col] of [[7, 8, 'rgba(25,12,10,0.65)'], [0, 0, '#dfe1e4']]) {
+      text(g, 'Herman & Heddy', w / 2 - 60 + dx, 76 + dy, 112, col, { maxW: 860 });
+      text(g, 'Kurz Atrium', w / 2 + 70 + dx, 190 + dy, 112, col, { maxW: 860 });
+    }
   });
-  R.lettering = A.at(1024, 768, 1024, 128, (g, w, h) => { g.clearRect(0, 0, w, h); text(g, 'PURDUE ENGINEERING', w / 2, h / 2 + 4, 96, '#2b2b2d', { spacing: 10, maxW: 1000 }); });
-  R.kurz = A.at(1024, 896, 512, 128, (g, w, h) => { g.clearRect(0, 0, w, h); text(g, 'KURZ ATRIUM', w / 2, h / 2 + 4, 70, '#3a3a3c', { spacing: 8, maxW: 500 }); });
-  R.dedication = A.at(1536, 896, 256, 128, (g, w, h) => {
-    g.fillStyle = '#6b4b28'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d6b071'; g.lineWidth = 4; g.strokeRect(5, 5, w - 10, h - 10);
-    text(g, 'NEIL ARMSTRONG HALL', w / 2, 30, 20, '#ecd193', { font: SERIF }); text(g, 'OF ENGINEERING', w / 2, 52, 20, '#ecd193', { font: SERIF });
-    text(g, 'Dedicated October 27, 2007', w / 2, 82, 14, '#ecd193', { weight: 'normal', font: SERIF });
-    text(g, 'Purdue University · College of Engineering', w / 2, 104, 11, '#ecd193', { weight: 'normal', font: SERIF });
+
+  // ---------- glass-walled lab: low-speed wind tunnel
+  R.windtunnel = A.at(1024, 768, 512, 256, (g, w, h) => {
+    g.fillStyle = '#dfe3e6'; g.fillRect(0, 0, w, h); g.fillStyle = '#8f949a'; g.fillRect(0, h * 0.78, w, h * 0.22);
+    g.fillStyle = 'rgba(255,255,255,0.95)'; for (let x = 24; x < w; x += 96) g.fillRect(x, 8, 62, 7);
+    g.fillStyle = '#35609a'; g.beginPath(); g.moveTo(20, 66); g.lineTo(130, 96); g.lineTo(130, 156); g.lineTo(20, 186); g.fill();
+    g.fillRect(330, 96, 70, 60); g.beginPath(); g.moveTo(400, 96); g.lineTo(492, 70); g.lineTo(492, 182); g.lineTo(400, 156); g.fill();
+    g.fillStyle = '#b9d3e4'; g.fillRect(130, 96, 200, 60); g.strokeStyle = '#4a4f55'; g.lineWidth = 6; g.strokeRect(130, 96, 200, 60);
+    for (let x = 196; x < 300; x += 66) { g.beginPath(); g.moveTo(x, 96); g.lineTo(x, 156); g.stroke(); }
+    g.fillStyle = '#5c6168'; g.beginPath(); g.moveTo(200, 130); g.lineTo(262, 120); g.lineTo(276, 128); g.lineTo(262, 134); g.closePath(); g.fill();
+    g.fillStyle = '#4a4f55'; for (const x of [40, 150, 310, 470]) g.fillRect(x, 156, 10, 60);
+    g.fillStyle = '#22252a'; g.fillRect(360, 176, 80, 46); g.fillStyle = '#7fb4ff'; g.fillRect(366, 181, 68, 34);
+    g.fillStyle = '#c9a018'; g.fillRect(0, h * 0.86, w, 6);
   });
+
   R.apollo1 = A.at(1792, 896, 256, 128, (g, w, h) => {
     g.fillStyle = '#25282d'; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, 0, w, 5);
     text(g, 'APOLLO 1 COMMAND MODULE', w / 2, 22, 15, '#ffffff'); text(g, 'full-scale replica', w / 2, 40, 11, GOLD, { weight: 'normal' });
-    text(g, 'Virgil I. "Gus" Grissom (BSME 1950)', w / 2, 62, 11, '#e6e6e6', { weight: 'normal' });
+    text(g, 'Virgil I. "Gus" Grissom', w / 2, 62, 11, '#e6e6e6', { weight: 'normal' });
     text(g, 'Edward H. White II', w / 2, 78, 11, '#e6e6e6', { weight: 'normal' });
-    text(g, 'Roger B. Chaffee (BSAE 1957)', w / 2, 94, 11, '#e6e6e6', { weight: 'normal' });
-    text(g, 'January 27, 1967 · On loan from the Kansas Cosmosphere', w / 2, 114, 9, '#a9adb3', { weight: 'normal' });
+    text(g, 'Roger B. Chaffee', w / 2, 94, 11, '#e6e6e6', { weight: 'normal' });
+    text(g, 'On loan from the Kansas Cosmosphere', w / 2, 114, 9, '#a9adb3', { weight: 'normal' });
   });
 
   // ---------- views through door lites and office glass
@@ -196,76 +197,38 @@ export function makeArt() {
     g.fillStyle = BLACK; g.fillRect(w * 0.08, h * 0.12, w * 0.3, h * 0.12); text(g, 'PURDUE', w * 0.23, h * 0.18, 20, GOLD);
     g.fillStyle = '#3b6a3a'; g.beginPath(); g.arc(w * 0.62, h * 0.55, 22, 0, Math.PI * 2); g.fill();
   });
-  const screen = (title, lines, accent) => (g, w, h) => {
+  // plain brand screens (no timetable or event claims)
+  const screen = (head, lines) => (g, w, h) => {
     const bg = g.createLinearGradient(0, 0, w, h); bg.addColorStop(0, '#111'); bg.addColorStop(1, '#2a2a2c'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    g.fillStyle = accent; g.fillRect(0, 0, w, 50); text(g, title, 20, 26, 26, BLACK, { align: 'left' });
-    text(g, 'PURDUE ENGINEERING', w - 16, 26, 16, BLACK, { align: 'right' });
-    lines.forEach((s, i) => { g.fillStyle = i % 2 ? '#2f3034' : '#26272a'; g.fillRect(16, 66 + i * 52, w - 32, 46); text(g, s[0], 30, 89 + i * 52, 20, GOLD, { align: 'left' }); text(g, s[1], 150, 89 + i * 52, 18, '#f2f2f2', { align: 'left', weight: 'normal', maxW: w - 170 }); });
+    g.fillStyle = GOLD; g.fillRect(0, 0, w, 50); text(g, head, w / 2, 26, 26, BLACK, { maxW: w - 30 });
+    lines.forEach((s, i) => text(g, s, w / 2, 96 + i * 46, 26, i % 2 ? GOLD : '#f2f2f2', { weight: 'normal', maxW: w - 40 }));
   };
-  R.screen1 = A.at(1536, 1024, 512, 288, screen('TODAY IN ARMSTRONG', [['9:30', 'ENGR 13100 Learning Studio · ARMS 1109'], ['12:30', 'AAE Seminar: Hypersonics · ARMS 1010'], ['3:30', 'EPICS Team Meetings · ARMS 1041'], ['6:00', 'Purdue Space Day Volunteers · Atrium']], GOLD));
-  R.screen2 = A.at(1312, 1568, 512, 288, screen('ENGINEERING NEWS', [['AAE', 'Senior design: lunar lander prototype'], ['MSE', 'Materials Day poster session'], ['ENE', 'First-Year Design Expo · Fri'], ['WIEP', 'Mentoring mixer in Armstrong']], '#9fd0ff'));
+  R.screen1 = A.at(1536, 1024, 512, 288, screen('PURDUE ENGINEERING', ['Aeronautics & Astronautics', 'Materials Engineering', 'Engineering Education', 'First-Year Engineering']));
+  R.screen2 = A.at(1312, 1568, 512, 288, screen('NEIL ARMSTRONG HALL OF ENGINEERING', ['College of Engineering', 'Purdue University', 'Boiler Up', 'Hammer Down']));
 
-  // ---------- department banners (5 x 160 x 640)
-  const banners = [['AERONAUTICS', '& ASTRONAUTICS'], ['MATERIALS', 'ENGINEERING'], ['ENGINEERING', 'EDUCATION'], ['FIRST-YEAR', 'ENGINEERING'], ['EPICS', 'SERVICE-LEARNING']];
-  R.banners = banners.map((b, i) => A.at(i * 160, 1280, 160, 640, (g, w, h) => {
-    g.fillStyle = i % 2 ? GOLD : BLACK; g.fillRect(0, 0, w, h);
-    const fg = i % 2 ? BLACK : GOLD;
-    g.fillStyle = fg; g.fillRect(14, 14, w - 28, 4); g.fillRect(14, h - 18, w - 28, 4);
-    g.save(); g.translate(w / 2, h * 0.47); g.rotate(-Math.PI / 2);
-    text(g, b[0], 0, -22, 40, fg, { maxW: h * 0.8 }); text(g, b[1], 0, 26, 30, fg, { maxW: h * 0.8, weight: 'normal' });
-    g.restore();
-    g.strokeStyle = fg; g.lineWidth = 6; g.beginPath(); g.arc(w / 2, h - 80, 30, 0, Math.PI * 2); g.stroke();
-    text(g, 'P', w / 2, h - 78, 40, fg, { font: SERIF });
-  }));
   R.moonCard = A.at(800, 1280, 256, 160, (g, w, h) => {
     g.fillStyle = '#1f2125'; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, 0, w, 5);
-    text(g, 'LUNAR SAMPLE', w / 2, 26, 22, '#fff'); text(g, 'Apollo 17 · Taurus-Littrow · 1972', w / 2, 52, 12, GOLD, { weight: 'normal' });
-    ['A 2-gram fragment of the Moon returned', 'by the last Apollo crew, commanded by', 'Purdue alumnus Eugene A. Cernan.', 'On loan from NASA through the', 'generosity of Martha Chaffee.'].forEach((s, i) => text(g, s, w / 2, 76 + i * 16, 11, '#d6d6d6', { weight: 'normal' }));
-  });
-  R.marsCard = A.at(1056, 1280, 256, 160, (g, w, h) => {
-    g.fillStyle = '#1f2125'; g.fillRect(0, 0, w, h); g.fillStyle = '#c0592e'; g.fillRect(0, 0, w, 5);
-    text(g, 'LAFAYETTE METEORITE', w / 2, 26, 19, '#fff'); text(g, 'A piece of Mars', w / 2, 52, 12, '#e8a27e', { weight: 'normal' });
-    ['Recognised in a Purdue geology', 'drawer in 1931. Formed on Mars', '1.3 billion years ago and touched', 'by liquid water before it was', 'blasted into space.'].forEach((s, i) => text(g, s, w / 2, 76 + i * 16, 11, '#d6d6d6', { weight: 'normal' }));
+    text(g, 'LUNAR SAMPLE', w / 2, 30, 22, '#fff'); text(g, 'Apollo 17', w / 2, 58, 13, GOLD, { weight: 'normal' });
+    ['On loan from NASA', 'through Martha Chaffee.'].forEach((s, i) => text(g, s, w / 2, 92 + i * 20, 13, '#d6d6d6', { weight: 'normal' }));
   });
   R.flyers = A.at(1312, 1312, 512, 256, (g, w, h) => {
     g.fillStyle = '#b08955'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '90,60,30' : '210,170,120'},0.25)`; g.fillRect(r() * w, r() * h, 2, 2); }
-    const fl = [['#f4e04d', 'SPACE DAY', 'Volunteer!'], ['#ffffff', 'AIAA', 'General Meeting'], ['#9fd0ff', 'EPICS', 'Info Session'], ['#cfb991', 'SWE', 'Career Fair Prep'], ['#ffb3a7', 'TUTORING', 'ENGR 13200'], ['#c8f0c0', 'Purdue', 'Space Program'], ['#ffffff', 'HOUSING', 'Sublease Spring'], ['#f6c26b', 'ROCKETRY', 'Launch Sat'], ['#e0d4ff', 'MSE', 'Seminar 3:30']];
+    const fl = [['#f4e04d', 'PSP'], ['#ffffff', 'AIAA'], ['#9fd0ff', 'EPICS'], ['#cfb991', 'SWE'], ['#ffb3a7', 'ASME'], ['#c8f0c0', 'IEEE'], ['#ffffff', 'NSBE'], ['#f6c26b', 'SHPE'], ['#e0d4ff', 'MSE'], ['#cfe6ff', 'WIEP']];
     fl.forEach((f, i) => {
       const x = 14 + (i % 5) * 100 + r() * 8, y = 12 + Math.floor(i / 5) * 122 + r() * 10, fw = 84, fh = 108;
       g.save(); g.translate(x + fw / 2, y + fh / 2); g.rotate((r() - 0.5) * 0.12);
       g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(-fw / 2 + 3, -fh / 2 + 3, fw, fh); g.fillStyle = f[0]; g.fillRect(-fw / 2, -fh / 2, fw, fh);
-      text(g, f[1], 0, -fh / 2 + 22, 15, BLACK, { maxW: fw - 8 }); text(g, f[2], 0, -fh / 2 + 42, 11, '#333', { weight: 'normal', maxW: fw - 8 });
-      g.fillStyle = 'rgba(0,0,0,0.35)'; for (let k = 0; k < 4; k++) g.fillRect(-fw / 2 + 8, -fh / 2 + 58 + k * 10, fw - 16 - r() * 20, 3);
+      text(g, f[1], 0, -fh / 2 + 24, 18, BLACK, { maxW: fw - 8 });
+      g.fillStyle = 'rgba(0,0,0,0.35)'; for (let k = 0; k < 6; k++) g.fillRect(-fw / 2 + 8, -fh / 2 + 44 + k * 10, fw - 16 - r() * 20, 3);
       g.fillStyle = '#d33'; g.beginPath(); g.arc(0, -fh / 2 + 4, 4, 0, Math.PI * 2); g.fill();
       g.restore();
     });
   });
-  R.whiteboard = A.at(800, 1440, 512, 256, (g, w, h) => {
-    g.fillStyle = '#f8f8f6'; g.fillRect(0, 0, w, h); g.strokeStyle = '#2050a0'; g.lineWidth = 3; g.font = `italic 22px ${SERIF}`; g.fillStyle = '#2050a0';
-    g.fillText('F = ma   ->  ΣF = m dv/dt', 20, 40); g.fillStyle = '#b02828'; g.fillText('Isp = F / (mdot g0)', 20, 80);
-    g.fillStyle = '#1d6b2a'; g.fillText('Δv = Isp g0 ln(m0/mf)', 20, 120); g.beginPath(); g.moveTo(300, 200); g.lineTo(480, 200); g.moveTo(300, 200); g.lineTo(300, 60); g.stroke();
-    g.beginPath(); g.moveTo(300, 190); g.bezierCurveTo(360, 80, 420, 90, 470, 160); g.stroke(); g.fillStyle = '#333'; g.fillText('exam 2 Thu!', 30, 210);
-  });
-  R.giantLeaps = A.at(800, 1696, 512, 256, (g, w, h) => {
-    const bg = g.createLinearGradient(0, 0, w, 0); bg.addColorStop(0, '#0d0f13'); bg.addColorStop(1, '#2a2f38'); g.fillStyle = bg; g.fillRect(0, 0, w, h); stars(g, w, h, 140, r);
-    g.fillStyle = '#9a9a96'; g.beginPath(); g.arc(w * 0.82, h * 0.3, 60, 0, Math.PI * 2); g.fill(); g.fillStyle = '#7d7d79'; for (let i = 0; i < 9; i++) { g.beginPath(); g.arc(w * 0.82 + (r() - 0.5) * 90, h * 0.3 + (r() - 0.5) * 90, 4 + r() * 10, 0, Math.PI * 2); g.fill(); }
-    text(g, 'ONE SMALL STEP', 30, 70, 46, GOLD, { align: 'left' }); text(g, 'ONE GIANT LEAP', 30, 124, 46, '#ffffff', { align: 'left' });
-    text(g, 'Purdue Engineering · West Lafayette, Indiana', 30, 176, 18, '#c9ccd2', { align: 'left', weight: 'normal' });
-    g.fillStyle = 'rgba(120,120,120,0.9)'; for (let i = 0; i < 6; i++) { g.save(); g.translate(60 + i * 64, 228 - (i % 2) * 10); g.beginPath(); g.ellipse(0, 0, 10, 20, 0.2, 0, Math.PI * 2); g.fill(); g.restore(); }
-  });
-  R.quote = A.at(1824, 1312, 224, 512, (g, w, h) => {
-    g.fillStyle = '#1b1c1f'; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, 0, 8, h);
-    g.save(); g.beginPath(); g.rect(20, 20, w - 40, 210); g.clip(); g.fillStyle = '#2d3a50'; g.fillRect(20, 20, w - 40, 210); face(g, w / 2, 110, 46, rng(30), { suit: '#ecebe6' }); g.restore();
-    text(g, '"Research is', w / 2, 278, 24, '#fff', { font: SERIF, weight: 'italic' }); text(g, 'creating new', w / 2, 308, 24, '#fff', { font: SERIF, weight: 'italic' }); text(g, 'knowledge."', w / 2, 338, 24, '#fff', { font: SERIF, weight: 'italic' });
-    text(g, 'NEIL A. ARMSTRONG', w / 2, 400, 18, GOLD); text(g, 'BSAE 1955', w / 2, 426, 15, '#c9ccd2', { weight: 'normal' });
-    text(g, '1930 – 2012', w / 2, 450, 15, '#c9ccd2', { weight: 'normal' });
-  });
   R.directory = A.at(1824, 1824, 224, 224, (g, w, h) => {
-    g.fillStyle = '#26282c'; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, 0, w, 30); text(g, 'ARMS DIRECTORY', w / 2, 16, 15, BLACK);
-    [['3', 'Aeronautics & Astronautics'], ['3', 'Office of the Dean'], ['2', 'Engineering Education'], ['2', 'Women in Engineering'], ['1', 'First-Year Engineering'], ['1', 'Minority Engineering Prog.'], ['1', 'EPICS Design Labs'], ['B', 'Materials Engineering Labs']].forEach(([f, s], i) => {
-      text(g, f, 18, 50 + i * 22, 15, GOLD, { align: 'left' }); text(g, s, 38, 50 + i * 22, 12, '#eee', { align: 'left', weight: 'normal', maxW: w - 46 });
-    });
+    g.fillStyle = '#26282c'; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, 0, w, 30); text(g, 'ARMSTRONG HALL', w / 2, 16, 15, BLACK);
+    ['Aeronautics & Astronautics', 'Materials Engineering', 'Engineering Education', 'First-Year Engineering', 'EPICS', 'Women in Engineering', 'Minority Engineering Program', 'Dean of Engineering']
+      .forEach((s, i) => text(g, s, 14, 50 + i * 22, 13, '#eee', { align: 'left', weight: 'normal', maxW: w - 24 }));
   });
   R.vending = A.at(0, 1920, 400, 128, (g, w, h) => {
     g.fillStyle = '#1b1b1e'; g.fillRect(0, 0, w, h);
@@ -276,15 +239,47 @@ export function makeArt() {
       g.fillStyle = '#333'; g.fillRect(x0 + 140, 30, 30, 50);
     }
   });
-  R.epicsWall = A.at(400, 1920, 400, 128, (g, w, h) => {
-    g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, h - 8, w, 8);
-    text(g, 'SCHOOL OF', w / 2, 34, 24, '#fff', { spacing: 3 }); text(g, 'ENGINEERING EDUCATION', w / 2, 78, 34, GOLD, { maxW: w - 20 });
-  });
-  R.aaeWall = A.at(1312, 1856, 512, 128, (g, w, h) => {
-    g.fillStyle = BLACK; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, h - 8, w, 8);
-    text(g, 'SCHOOL OF AERONAUTICS', w / 2, 40, 34, GOLD, { maxW: w - 20 }); text(g, 'AND ASTRONAUTICS', w / 2, 84, 30, '#fff', { spacing: 3 });
-  });
-  return { tex: A.tex, R };
+  return { tex: A.tex, R, led: makeLed() };
+}
+
+// LED video wall over the atrium doorway (its own canvas: three frames side by side, cycled by offset). The subjects
+// are the ones the College of Engineering lists for the real wall; the drawings are stylised.
+function makeLed() {
+  const cv = document.createElement('canvas'); cv.width = 1536; cv.height = 288;
+  const g = cv.getContext('2d'), r = rng(150);
+  if (g) {
+    const frame = (i, title, scene) => {
+      g.save(); g.translate(i * 512, 0); g.beginPath(); g.rect(0, 0, 512, 288); g.clip();
+      g.fillStyle = '#e9ebee'; g.fillRect(0, 0, 512, 288);
+      for (const [pts, col] of [[[0, 0, 512, 0, 480, 46, 32, 46], '#c9ced5'], [[0, 0, 32, 46, 32, 262, 0, 288], '#b4bac3'], [[512, 0, 480, 46, 480, 262, 512, 288], '#d6dae0'], [[0, 288, 32, 262, 480, 262, 512, 288], '#f6f7f9']]) { g.fillStyle = col; g.beginPath(); g.moveTo(pts[0], pts[1]); g.lineTo(pts[2], pts[3]); g.lineTo(pts[4], pts[5]); g.lineTo(pts[6], pts[7]); g.fill(); }
+      g.save(); g.beginPath(); g.rect(32, 46, 448, 216); g.clip(); g.translate(32, 46); scene(448, 216); g.restore();
+      text(g, title, 256, 24, 24, '#23262b', { spacing: 3, maxW: 440 });
+      g.restore();
+    };
+    frame(0, 'PURDUE SPACE PROGRAM', (w, h) => {
+      const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#5b8fd0'); sky.addColorStop(1, '#f1d9a8'); g.fillStyle = sky; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#9a7b52'; g.fillRect(0, h * 0.8, w, h * 0.2); rocket(g, w * 0.62, h * 0.74, 20, 130);
+      g.fillStyle = '#4a4c52'; g.fillRect(w * 0.2, h * 0.34, 8, h * 0.48); for (let k = 0; k < 6; k++) g.fillRect(w * 0.2 - 10, h * (0.36 + k * 0.08), 28, 3);
+    });
+    frame(1, 'AMELIA EARHART', (w, h) => {
+      const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#c98d55'); sky.addColorStop(1, '#f3dfbb'); g.fillStyle = sky; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#cfd3d8'; g.beginPath(); g.ellipse(w * 0.5, h * 0.52, 150, 22, -0.04, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.moveTo(w * 0.42, h * 0.5); g.lineTo(w * 0.6, h * 0.82); g.lineTo(w * 0.66, h * 0.8); g.lineTo(w * 0.56, h * 0.5); g.fill();
+      g.beginPath(); g.moveTo(w * 0.79, h * 0.5); g.lineTo(w * 0.86, h * 0.24); g.lineTo(w * 0.9, h * 0.25); g.lineTo(w * 0.86, h * 0.52); g.fill();
+      g.fillStyle = '#6d7178'; g.beginPath(); g.arc(w * 0.42, h * 0.64, 20, 0, Math.PI * 2); g.fill();
+      text(g, 'Lockheed 10-E Electra', w / 2, h - 18, 16, '#3a2a18', { weight: 'normal' });
+    });
+    frame(2, 'NEIL ARMSTRONG', (w, h) => {
+      g.fillStyle = '#05070d'; g.fillRect(0, 0, w, h); stars(g, w, h, 120, r);
+      g.fillStyle = '#9b9b97'; g.beginPath(); g.ellipse(w * 0.5, h * 1.5, w * 0.9, h * 0.8, 0, 0, Math.PI * 2); g.fill();
+      const eg = g.createRadialGradient(w * 0.76, h * 0.3, 4, w * 0.76, h * 0.3, 40); eg.addColorStop(0, '#9fd0ff'); eg.addColorStop(1, '#1b4c8a'); g.fillStyle = eg; g.beginPath(); g.arc(w * 0.76, h * 0.3, 36, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#e8e8e4'; g.fillRect(w * 0.3, h * 0.42, 40, 62); g.beginPath(); g.arc(w * 0.3 + 20, h * 0.37, 20, 0, Math.PI * 2); g.fill(); g.fillRect(w * 0.3 + 2, h * 0.7, 14, 30); g.fillRect(w * 0.3 + 24, h * 0.7, 14, 30);
+      g.fillStyle = '#c9a018'; g.beginPath(); g.ellipse(w * 0.3 + 20, h * 0.37, 12, 10, 0, 0, Math.PI * 2); g.fill();
+    });
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  tex.repeat.set(1 / 3, 1);
+  return tex;
 }
 
 // Signage atlas: room plaques, wayfinding, exit signs (shelf-allocated cells)

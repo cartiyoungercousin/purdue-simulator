@@ -219,6 +219,28 @@ export function buildLife(ctx, parent, helpers) {
       }
     }
   }
+  // top decks of the parking garages: same stall frame as the deck paint in buildings.js
+  for (const d of helpers.decks || []) {
+    const { ring, holes, cx, cz, ux, uz } = d, vx = -uz, vz = ux;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (let i = 0; i < ring.length; i += 2) {
+      const u = (ring[i] - cx) * ux + (ring[i + 1] - cz) * uz, v = (ring[i] - cx) * vx + (ring[i + 1] - cz) * vz + 2;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    }
+    for (let n = Math.floor(v0 / 18) - 1; n * 18 < v1 + 18; n++) {
+      for (const row of [2.7, 15.3]) {
+        const vL = n * 18 + row;
+        if (vL < v0 || vL > v1) continue;
+        for (let k = Math.floor(u0 / 2.75) - 1; k * 2.75 < u1 + 2.75; k++) {
+          const u = (k + 0.5) * 2.75, x = cx + ux * u + vx * (vL - 2), z = cz + uz * u + vz * (vL - 2);
+          const h = hash2(x, z);
+          if (h > 0.55 || !carFits(x, z, vx, vz, ring, holes) || !carFits(x + vx * 0.5, z + vz * 0.5, vx, vz, ring, holes) || !carFits(x - vx * 0.5, z - vz * 0.5, vx, vz, ring, holes)) continue;
+          const flip = hash1(Math.floor(h * 99991)) < 0.5 ? 0 : Math.PI;
+          parkCar(x, z, -Math.atan2(vz, vx) + flip, h / 0.55, d.y + 0.01);
+        }
+      }
+    }
+  }
   // street parking where OSM tags kerbside parking
   if (!lo) {
     for (let id = 0; id < data.roads.length; id++) {

@@ -1,6 +1,15 @@
 // What people actually say about these places. [name pattern, icon, one line]. First match wins, so the specific
 // buildings come before the catch-alls at the bottom. Icons are names from icons.js.
 const PLACES = [
+  // places added with landmarks/traditions.js (kept ahead of the catch-alls they would otherwise match)
+  [/earhart statue/i, 'star', 'Right outside the dining court with her name on it.'],
+  [/purdue.?s grave/i, 'star', 'He asked to be buried on campus.'],
+  [/boilermaker statue/i, 'star', 'Eighteen feet of Boilermaker, mid-swing.'],
+  [/topiary/i, 'plant', 'Where the graduation photos happen.'],
+  [/rush crossing/i, 'train', 'Cross south as a new student, north at graduation.'],
+  [/1897 gateway/i, 'gate', 'Left over from the old front entrance.'],
+  [/wooden statue/i, 'basketball', 'A Purdue All-American before he ever coached.'],
+  [/harry.?s choc/i, 'cup', 'On State Street since 1919.'],
   [/bell tower/i, 'tower', 'Never walk under it. You won’t graduate in four years.'],
   [/engineering fountain/i, 'fountain', 'Run through it at least once before you graduate.'],
   [/loeb fountain/i, 'fountain', 'First warm day of spring, everybody ends up here.'],

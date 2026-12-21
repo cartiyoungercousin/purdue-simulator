@@ -56,6 +56,10 @@ export async function buildVegetation(ctx, parent, helpers) {
   await yieldFrame();
   ctx.progress(0.2, 'Planting trees');
 
+  // open lawn round the landmarks that must read clearly: [x, z, radius] (Hail Purdue Wall and its view, Lions Fountain)
+  const CLEARINGS = [[-31.5, -26, 9], [-38, -31.5, 7], [10.5, 126, 7]];
+  const inClearing = (x, z) => CLEARINGS.some(([cx, cz, r]) => (x - cx) ** 2 + (z - cz) ** 2 < r * r);
+
   // ---- tree positions: OSM points + extra woodland trees
   const trees = data.trees;
   const nData = trees.length / 2;
@@ -100,7 +104,7 @@ export async function buildVegetation(ctx, parent, helpers) {
     const x = all[2 * i], z = all[2 * i + 1];
     const h = hash2(x, z);
     if (h > density && i < nData) continue;
-    if (inBuilding(x, z)) continue;
+    if (inBuilding(x, z) || inClearing(x, z)) continue;
     const isWood = i >= nData;
     const r = rng(h);
     const nb5 = !isWood && nearBld(x, z, 5.5), nb12 = !isWood && !nb5 && nearBld(x, z, 12);
@@ -201,7 +205,7 @@ export async function buildVegetation(ctx, parent, helpers) {
       const [x0, z0, x1, z1] = bbox(ring);
       for (let t = 0, placed = 0; t < want * 3 && placed < want; t++) {
         const x = x0 + r() * (x1 - x0), z = z0 + r() * (z1 - z0);
-        if (!pointInPoly(x, z, ring, a.holes) || nearRoad(x, z, 1.2) || inBuilding(x, z)) continue;
+        if (!pointInPoly(x, z, ring, a.holes) || nearRoad(x, z, 1.2) || inBuilding(x, z) || inClearing(x, z)) continue;
         const k = 1 + Math.floor(r() * 3);
         for (let c = 0; c < k; c++) {
           const cx = x + (r() - 0.5) * 2.4, cz = z + (r() - 0.5) * 2.4;

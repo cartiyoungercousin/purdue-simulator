@@ -85,6 +85,9 @@ export async function build(ctx, K) {
     M('sign' + p, { map: at, emissive: 0xffffff, emissiveMap: at, emissiveIntensity: 0.8, roughness: 0.5 });
   }
   M('gold', { color: 0xc9a24a, roughness: 0.3, metalness: 0.6 });
+  M('geo', { map: T.geo, roughness: 0.4 });
+  M('greyFab', { color: 0x6f7073, roughness: 0.95 });
+  M('amber', { color: 0x3a2408, emissive: 0xc87a1e, emissiveIntensity: 0.75, roughness: 0.4 });
   M('navy', { color: 0x1b2333, roughness: 0.6 });
 
   // ---------------- helpers ----------------
@@ -248,6 +251,14 @@ export async function build(ctx, K) {
     K.add('glow', new THREE.SphereGeometry(0.06, 6, 4), mtx(x, yTop - drop - 0.14, z));
   }
 
+  function bistroPendant(x, z, drop) { // black cylinder with an antique brass band
+    K.cyl('black', x, HSE + (1.0 - drop) / 2, z, 0.008, 0.008, drop + 1.0, { solid: false, seg: 4 });
+    const y = HSE - drop - 0.14;
+    K.cyl('black', x, y, z, 0.11, 0.11, 0.36, { solid: false, seg: 12 });
+    K.cyl('brass', x, y - 0.11, z, 0.116, 0.116, 0.05, { solid: false, seg: 12, open: true });
+    K.add('glow', new THREE.SphereGeometry(0.06, 6, 4), mtx(x, y - 0.18, z));
+  }
+
   // ---------- furniture ----------
   const seats = []; // {x,z,ry,y,table}
   function sofa(x, z, a, L = 2.1, m = 'leather') {
@@ -369,7 +380,7 @@ export async function build(ctx, K) {
   floor('quarry', rect(X_GE, ZC0, XE, ZC1), 1.2);
   floor('carpet', rect(X_GE, ZC1, X118E, Z118S), 1);
   floor('quarry', rect(X118E, ZC1, X8W, Z118S), 1.2);
-  floor('parquet', rect(X8W, ZC1, XE, Z8S), 2.6);
+  floor('geo', rect(X8W, ZC1, XE, Z8S), 1.2);
   floor('quarry', [[XSW, 261.7], [286.95, 261.7], [286.95, 265.45], [291.55, 265.45], [291.55, BZ0], [BX0, BZ0], [BX0, BZ1], [XE, BZ1], [XE, ZC0], [XSW, ZC0]], 1.2);
   floor('parquet', rect(BX0, BZ0, XE, BZ1), 2.6);
     floor('quarry', rect(211.8, 233.6, 216.0, ZC0), 1.2); // west corridor
@@ -412,9 +423,9 @@ export async function build(ctx, K) {
   // 118 + alcove south wall, 118 east wall, 8Eleven walls, east facade
   wall(X_GE, Z118S, X8W + 0.15, Z118S, H118, [...[261.3, 265.2, 269.1, 273.0].map((c) => win(c, 1.8, 0.9, 3.0, 0.9)), win(280.0, 2.2, 0.9, 3.0, 0.9)], { wain: { h: 2.4, sides: [-1] } });
   wall(X118E, ZC1, X118E, Z118S, H118, [], { wain: { h: 2.4, sides: [1] } });
-  wall(X8W, ZC1, X8W, Z8S, HSE, [], { wain: { h: 1.1, sides: [-1] } });
-  wall(X8W - 0.15, Z8S, XE + 0.15, Z8S, HSE, [287.0, 290.5, 294.0].map((c) => win(c, 1.8, 0.9, 2.9, 0, 'round', 'glass')), { wain: { h: 1.1, sides: [-1] } });
-  wall(XE, BZ0, XE, Z8S, HSE, [door(280.3, 282.9, 2.6, 0.6, 'tudor', { leaf: 'oak', leafGlass: true, fan: 'leaded' }), ...[272.4, 276.6].map((c) => win(c, 1.8, 1.0, 3.0, 0)), ...[287.6, 291.2].map((c) => win(c, 1.8, 0.9, 2.9, 0, 'round', 'glass'))]);
+  wall(X8W, ZC1, X8W, Z8S, HSE, [], { wain: { h: 2.4, sides: [-1] } });
+  wall(X8W - 0.15, Z8S, XE + 0.15, Z8S, HSE, [287.0, 290.5, 294.0].map((c) => win(c, 1.8, 0.9, 2.7, 0.85, 'tudor', 'leaded')), { wain: { h: 2.4, sides: [-1] } });
+  wall(XE, BZ0, XE, Z8S, HSE, [door(280.3, 282.9, 2.6, 0.6, 'tudor', { leaf: 'oak', leafGlass: true, fan: 'leaded' }), ...[272.4, 276.6].map((c) => win(c, 1.8, 1.0, 3.0, 0)), ...[287.6, 291.2].map((c) => win(c, 1.8, 0.9, 2.7, 0.85, 'tudor', 'leaded'))]);
   // corridor north side
   wall(XW, ZC0, 211.8, ZC0, HC, [{ c0: 202.9, c1: 210.9, y0: 0.5, ys: 3.0, glass: 'glass', noTrim: true }]);
   wall(216.0, ZC0, 234.6, ZC0, HC, [{ c0: 216.6, c1: 224.4, y0: 0.5, ys: 3.0, glass: 'glass', noTrim: true }, door(224.8, 226.6, 2.4, 0, 'tudor', { leaf: 'glass', noTrim: true }), { c0: 227.0, c1: 234.0, y0: 0.5, ys: 3.0, glass: 'glass', noTrim: true }]);
@@ -463,7 +474,7 @@ export async function build(ctx, K) {
   cornice(X_GW + 0.15, ZC0 + 0.15, X_GE - 0.15, ZS - 0.15, HG - 0.62);
   ceil('plaster', rect(VX0, ZS, VX1, VZ1), 5.0); cornice(VX0 + 0.15, ZS + 0.15, VX1 - 0.15, VZ1 - 0.15, 5.0, 'oak');
   ceil('plaster', rect(X_GE, ZC1, X8W, Z118S), H118); beams(X_GE, ZC1, X118E, Z118S, H118, false, 2.6, 0.26, 0.35); cornice(X_GE + 0.15, ZC1 + 0.15, X118E - 0.15, Z118S - 0.15, H118 - 0.35, 'oak');
-  ceil('plaster', rect(X8W, ZC1, XE, Z8S), HSE);
+  K.solidPoly(rect(X8W, ZC1, XE, Z8S), HSE, HSE + 0.4);
   ceil('plaster', [[XSW, 261.7], [286.95, 261.7], [286.95, 265.45], [291.55, 265.45], [291.55, BZ0], [XE, BZ0], [XE, ZC1], [XSW, ZC1]], HSE);
   beams(XSW, 261.7, 285.8, ZC0, HSE, false, 3.0, 0.3, 0.35, false);
   ceil('plaster', rect(211.8, 233.6, 216.0, ZC0), HC); beams(211.8, 233.6, 216.0, ZC0, HC, true, 2.6, 0.22, 0.28, false);
@@ -545,7 +556,7 @@ export async function build(ctx, K) {
     sit(bench(cx - 3.3, 291.6, PI / 2, 2.0), 0.7); sit(bench(cx + 3.0, 293.6, -PI / 2, 2.0), 0.7);
     sit(armchair(245.4, 296.8, PI / 2 + 0.4, 'leather'), 0.9); sit(armchair(245.2, 285.9, PI / 2 - 0.3, 'leather'), 0.8); endLamp(245.0, 287.0);
     plant(X_GE - 0.6, 293.9, 1.1); plant(X_GW + 0.6, 294.6, 1.1);
-    group(248.6, 288.4, 3); group(246.4, 289.6, 2, 0.45); group(254.1, 289.8, 2, 0.45); stand(250.0, 297.7, PI);
+    group(246.9, 287.4, 3); group(246.3, 289.8, 2, 0.45); group(254.95, 289.9, 2, 0.45); stand(250.0, 297.7, PI);
     // vestibule: oak wainscot, lantern, doormat, notices
     lantern(DX - 0.6, 300.4, 5.0, 1.4); K.box('black', DX - 0.6, 0.006, 300.6, 3.2, 0.012, 2.0, D);
     frame('pBanner', VX0 + 0.17, 2.9, 300.3, 0.8, 1.6, PI / 2, 'art', 'oak'); frame('pmu100', VX1 - 0.17, 2.9, 300.3, 1.6, 0.8, -PI / 2, 'art', 'oak');
@@ -617,22 +628,51 @@ export async function build(ctx, K) {
     aq('sign', 'eightEleven', 290.6, 3.6, ZC1 - 0.17, 3.2, 0.67, PI);
     K.box('oak', 285.3, 0.55, 286.4, 0.5, 1.1, 0.6); stand(285.0, 287.2, PI * 0.75, { top: '#1c1c1c' }); // host stand
     // banquette along the south wall
-    K.box('leather', 290.2, 0.24, Z8S - 0.4, 10.0, 0.48, 0.6); K.box('leather', 290.2, 0.75, Z8S - 0.2, 10.0, 0.7, 0.18, D);
+    K.box('fabGold', 290.2, 0.24, Z8S - 0.4, 10.0, 0.48, 0.6); K.box('fabGold', 290.2, 0.75, Z8S - 0.3, 10.0, 0.7, 0.18, D);
+    for (let x = 285.8; x < 295.3; x += 0.62) K.box('walnut', x, 0.76, Z8S - 0.4, 0.015, 0.64, 0.02, D); // channel tufting
     for (const x of [286.2, 288.6, 291.0, 293.4, 295.6]) {
       table(x, Z8S - 1.15, 0, 0.75, 0.7, 0.75, 'marble');
-      const s = [{ x, z: Z8S - 0.5, ry: PI, y: 0.5, table: 0.75 }, chair(x, Z8S - 1.85, 0, 'black')]; s[1].table = 0.75; seats.push(...s); sit(s, 0.8, false);
-      pendant(x, Z8S - 1.15, HSE, 1.9, 0.16);
+      const s = [{ x, z: Z8S - 0.5, ry: PI, y: 0.5, table: 0.75 }, chair(x, Z8S - 1.85, 0, 'greyFab')]; s[1].table = 0.75; seats.push(...s); sit(s, 0.8, false);
+      bistroPendant(x, Z8S - 1.15, 1.9);
     }
     for (const [x, z] of [[287.0, 289.3], [290.5, 289.3], [294.0, 289.3]]) {
       table(x, z, 0, 1.2, 0.85, 0.75, 'marble', false); K.solid(x, z, 1.4, 2.4, { y0: 0, y1: 0.8 });
-      const s = [chair(x - 0.3, z - 0.75, 0, 'black'), chair(x + 0.3, z - 0.75, 0, 'black'), chair(x - 0.3, z + 0.75, PI, 'black'), chair(x + 0.3, z + 0.75, PI, 'black')];
+      const s = [chair(x - 0.3, z - 0.75, 0, 'fabGold'), chair(x + 0.3, z - 0.75, 0, 'fabGold'), chair(x - 0.3, z + 0.75, PI, 'greyFab'), chair(x + 0.3, z + 0.75, PI, 'greyFab')];
       s.forEach((q) => (q.table = 0.75)); seats.push(...s); sit(s, 0.75, false);
       for (let k = 0; k < 3; k++) { K.cyl('white', x - 0.4 + k * 0.4, 0.765, z + (k % 2 ? 0.2 : -0.2), 0.12, 0.12, 0.015, { solid: false, seg: 12 }); }
-      pendant(x, z, HSE, 1.8, 0.2);
+      bistroPendant(x, z, 1.8);
+      for (let k = 0; k < 4; k++) { const gx = x + (k % 2 ? 0.34 : -0.34), gz = z + (k > 1 ? 0.27 : -0.27); K.cyl('glass', gx, 0.83, gz, 0.035, 0.028, 0.14, { solid: false, seg: 7 }); lbox('white', gx, gz, 0, 0.14, 0.757, 0, 0.09, 0.008, 0.16); }
+      K.cyl('brass', x, 0.82, z, 0.02, 0.05, 0.14, { solid: false, seg: 6 });
     }
-    for (const [x, z] of [[292.6, 286.2], [295.4, 286.6]]) { table(x, z, 0, 0.75, 0.75, 0.75, 'marble', false); K.solid(x, z, 0.8, 2.0, { y0: 0, y1: 0.8 }); const s = [chair(x, z - 0.7, 0, 'black'), chair(x, z + 0.7, PI, 'black')]; s.forEach((q) => (q.table = 0.75)); seats.push(...s); sit(s, 0.8, false); pendant(x, z, HSE, 1.8, 0.16); }
+    for (const [x, z] of [[292.6, 286.2], [295.4, 286.6]]) { table(x, z, 0, 0.75, 0.75, 0.75, 'marble', false); K.solid(x, z, 0.8, 2.0, { y0: 0, y1: 0.8 }); const s = [chair(x, z - 0.7, 0, 'black'), chair(x, z + 0.7, PI, 'black')]; s.forEach((q) => (q.table = 0.75)); seats.push(...s); sit(s, 0.8, false); bistroPendant(x, z, 1.8); }
     stand(289.0, 291.5, PI / 2, { top: '#111111' }); // server
-    frame('photo1', XE - 0.17, 2.4, 289.5, 1.0, 0.75, -PI / 2, 'art', 'black');
+    // display kitchen behind glass along the west wall
+    { const zc = 290.6, len = 4.4;
+      K.box('walnut', 284.95, 0.52, zc, 0.42, 1.04, len, { tile: 1 }); K.box('marble', 284.93, 1.07, zc, 0.56, 0.05, len + 0.1, D);
+      K.box('glass', 285.05, 1.72, zc, 0.02, 1.2, len, D); for (const dz of [-len / 2, -len / 4, 0, len / 4, len / 2]) K.box('brass', 285.05, 1.72, zc + dz, 0.035, 1.22, 0.035, D);
+      K.box('brass', 285.05, 2.34, zc, 0.05, 0.05, len + 0.05, D);
+      K.box('steel', 284.45, 2.75, zc, 0.6, 0.35, len - 0.4, D); K.box('black', 284.25, 3.0, zc, 0.2, 0.2, len - 1.4, D);
+      for (const dz of [-1.5, -0.2, 1.2]) { K.box('black', 284.3, 0.95, zc + dz, 0.3, 0.1, 0.7, D); K.cyl('steel', 284.3, 1.09, zc + dz, 0.14, 0.12, 0.18, { solid: false, seg: 9 }); }
+      for (const dz of [-1.2, 0.9]) stand(284.52, zc + dz, PI / 2, { top: '#f2f2f0', pack: 0, phone: 0 });
+      K.solid(284.6, zc, 1.0, len, { y0: 0, y1: 2.4 }); }
+    aq('art', 'woodCollage', X8W + 0.21, 3.75, 289.2, 3.6, 1.5, PI / 2);
+    for (const x of [285.25, 288.75, 292.25, 295.75]) sconce(x, 2.9, Z8S - 0.21, PI);
+    plant(295.6, 284.95 + 0.5, 0.8); plant(285.0, 285.6, 0.8);
+    // vaulted ceiling with timber ribs
+    { const x0 = X8W + 0.15, x1 = XE - 0.15, z0 = ZC1 + 0.15, z1 = Z8S - 0.15, zm = (z0 + z1) / 2, half = (z1 - z0) / 2, rise = 1.05, n = 16;
+      const yAt = (z) => HSE - 0.02 + rise * Math.sqrt(Math.max(0, 1 - ((z - zm) / half) ** 2));
+      for (let i = 0; i < n; i++) {
+        const za = z0 + ((z1 - z0) * i) / n, zb = z0 + ((z1 - z0) * (i + 1)) / n, ya = yAt(za), yb = yAt(zb), len = Math.hypot(zb - za, yb - ya), ang = Math.atan2(yb - ya, zb - za);
+        K.add('plaster', new THREE.PlaneGeometry(x1 - x0, len), mtx((x0 + x1) / 2, (ya + yb) / 2, (za + zb) / 2, 0, PI / 2 - ang), { tile: 2 });
+        for (const x of [x0 + 0.12, x0 + (x1 - x0) / 3, x0 + (2 * (x1 - x0)) / 3, x1 - 0.12]) K.box('oak', x, (ya + yb) / 2 - 0.09, (za + zb) / 2, 0.22, 0.18, len + 0.03, { solid: false, rx: -ang });
+      }
+      for (const [x, ry] of [[x0, PI / 2], [x1, -PI / 2]]) {
+        const sh = new THREE.Shape(); sh.moveTo(-half, 0);
+        for (let i = 0; i <= n; i++) { const u = -half + (2 * half * i) / n; sh.lineTo(u, rise * Math.sqrt(Math.max(0, 1 - (u / half) ** 2))); }
+        sh.lineTo(half, 0); sh.closePath();
+        K.add('lime', new THREE.ShapeGeometry(sh), mtx(x, HSE - 0.02, zm, ry), { tile: 2.4 });
+      }
+    }
   }
 
   // =====================================================================================
@@ -753,12 +793,175 @@ export async function build(ctx, K) {
   }
 
   // =====================================================================================
+  // DRESSING: furnishings and wall detail through every space. Deliberately plain (framed historic photos, notice
+  // boards without text, lamps, drapes, bronze plaques): no invented events, names or claims.
+  {
+    const bin = (x, z) => { K.cyl('black', x, 0.42, z, 0.2, 0.18, 0.84, { seg: 10 }); K.cyl('brass', x, 0.86, z, 0.21, 0.21, 0.05, { solid: false, seg: 10 }); };
+    const binPair = (x, z) => { bin(x - 0.23, z); bin(x + 0.23, z); };
+    const board = (x, y, z, ry, w = 1.1, h = 0.82) => { aq('art', 'bulletin', x + sn(ry) * 0.035, y, z + cs(ry) * 0.035, w, h, ry); lbox('oak', x, z, ry, 0, y, 0, w + 0.08, h + 0.08, 0.05); };
+    const floorLamp = (x, z) => {
+      K.cyl('brass', x, 0.02, z, 0.2, 0.22, 0.04, { solid: false, seg: 10 }); K.cyl('brass', x, 0.8, z, 0.018, 0.018, 1.56, { solid: false, seg: 6 });
+      K.cyl('shade', x, 1.68, z, 0.16, 0.27, 0.3, { solid: false, seg: 12, open: true }); K.add('glow', new THREE.SphereGeometry(0.06, 6, 4), mtx(x, 1.62, z)); K.solidCircle(x, z, 0.2, 0, 1.8);
+    };
+    const torchiere = (x, z) => { // wrought iron, as the chandeliers
+      K.cyl('iron', x, 0.04, z, 0.24, 0.27, 0.08, { solid: false, seg: 8 }); K.cyl('iron', x, 1.0, z, 0.03, 0.04, 1.9, { solid: false, seg: 6 });
+      torus('iron', x, 1.96, z, 0.2, 0.022, 14);
+      for (let i = 0; i < 5; i++) { const a = (i / 5) * PI * 2, px = x + cs(a) * 0.2, pz = z + sn(a) * 0.2; K.cyl('shade', px, 2.08, pz, 0.02, 0.02, 0.17, { solid: false, seg: 6 }); K.add('glow', new THREE.SphereGeometry(0.038, 6, 4), mtx(px, 2.21, pz, 0, 0, 0, [1, 1.6, 1])); }
+      K.solidCircle(x, z, 0.25, 0, 2.0);
+    };
+    const drapes = (c, w, zFace, y0, y1, dir = -1) => { // pair of pleated drapes and a rod; dir: -1 = window on a south wall
+      for (const s of [-1, 1]) for (let k = 0; k < 3; k++) K.box('leather', c + s * (w / 2 + 0.1 + k * 0.085), (y0 + y1) / 2, zFace + dir * (0.05 + (k % 2) * 0.04), 0.09, y1 - y0, 0.07, D);
+      K.box('brass', c, y1 + 0.03, zFace + dir * 0.1, w + 0.8, 0.035, 0.035, D);
+    };
+    const eye = (x, y, z) => { for (const s of [-1, 1]) K.box('black', x, y, z + s * 0.075, 0.015, 0.06, 0.11, D); K.box('black', x, y + 0.015, z, 0.012, 0.012, 0.05, D); };
+
+    // ---- State Street vestibule: what you see walking in
+    board(253.83, 1.75, ZS + 0.17, 0, 0.7, 0.62); sconce(253.83, 2.75, ZS + 0.15, 0); sconce(249.0, 2.75, ZS + 0.15, 0);
+    K.box('oak', 253.83, 1.02, ZS + 0.17, 0.66, 0.6, 0.05, D); // leaflet rack
+    for (let k = 0; k < 2; k++) { K.box('oak', 253.83, 0.82 + k * 0.27, ZS + 0.23, 0.66, 0.035, 0.07, D); for (let i = 0; i < 5; i++) K.box(['gold', 'white', 'navy', 'white', 'black'][(i + k * 2) % 5], 253.585 + i * 0.122, 0.93 + k * 0.27, ZS + 0.215, 0.095, 0.18, 0.012, D); }
+    aq('sign', 'exit', DX, 4.45, VZ1 - 0.17, 0.6, 0.25, PI); aq('sign', 'exit', XE - 0.17, 3.45, 281.6, 0.6, 0.25, -PI / 2);
+    bin(249.05, 301.5);
+
+    // ---- Great Hall: oak wainscot, floor border, iron torchieres, leaflet rack
+    for (const [x, z0, z1] of [[X_GW + 0.18, ZC1 + 0.1, 287.55], [X_GW + 0.18, 294.05, ZS - 0.2], [X_GE - 0.18, ZC1 + 0.1, 290.1], [X_GE - 0.18, 293.1, ZS - 0.2]]) {
+      K.box('panel', x, 0.75, (z0 + z1) / 2, 0.05, 1.5, z1 - z0, { solid: false, tile: 1.2 });
+      K.box('oak', x + (x < 251 ? 0.02 : -0.02), 1.52, (z0 + z1) / 2, 0.09, 0.07, z1 - z0, D);
+    }
+    { const x0 = X_GW + 0.55, x1 = X_GE - 0.55, z0 = ZC1 + 0.65, z1 = ZS - 0.55, b = 0.2;
+      for (const r of [rect(x0, z0, x1, z0 + b), rect(x0, z1 - b, x1, z1), rect(x0, z0 + b, x0 + b, z1 - b), rect(x1 - b, z0 + b, x1, z1 - b)]) floor('walnut', r, 1, 0.005); }
+    torchiere(244.55, 285.1); torchiere(257.5, 285.15); torchiere(244.6, 298.05); torchiere(257.45, 298.0);
+    K.box('oak', X_GE - 0.3, 0.7, 289.95, 0.28, 1.4, 0.55); for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) K.box((i + k) % 2 ? 'white' : 'gold', X_GE - 0.45, 0.55 + i * 0.32, 289.77 + k * 0.18, 0.015, 0.24, 0.13, D);
+    bin(257.55, 293.25); bin(244.5, 287.45);
+
+    // ---- bronze life-member plaques in the hallway beside the Great Hall
+    for (const x of [258.95, 262.45, 270.6]) { K.box('limeS', x, 2.05, ZC0 + 0.17, 1.42, 0.8, 0.05, D); aq('art', 'donors', x, 2.05, ZC0 + 0.2, 1.3, 0.66, 0); }
+    for (const x of [260.3, 267.1, 274.2]) { K.box('limeS', x, 3.05, ZC1 - 0.17, 1.42, 0.8, 0.05, D); aq('art', 'donors', x, 3.05, ZC1 - 0.2, 1.3, 0.66, PI); }
+
+    // ---- main corridor: framed photos of the Union, notice boards, recycling
+    [202.9, 204.45, 209.55, 212.2, 213.9, 215.45, 220.55, 222.9].forEach((x, i) => frame('photo' + (i % 4), x, 2.15 + (i % 2) * 0.12, ZC1 - 0.17, 0.95, 0.72, PI, 'art', 'oak'));
+    for (const x of [225.0, 231.0, 237.0, 243.0]) if (x > 242) board(x, 1.95, ZC1 - 0.17, PI);
+    for (const x of [266.0, 273.4]) board(x, 1.75, ZC1 - 0.17, PI, 0.95, 0.72);
+    binPair(202.9, 284.42); binPair(224.9, 284.45); binPair(259.0, 280.62); binPair(270.9, 280.62); binPair(243.35, 280.62);
+
+    // ---- ballroom hall: wainscot, notice boards, photos, exit
+    for (const x of [234.77, X_GW - 0.17]) { K.box('panel', x, 0.6, (257.1 + ZC0) / 2, 0.04, 1.2, ZC0 - 257.1, { solid: false, tile: 1.2 }); K.box('oak', x + (x < 239 ? 0.02 : -0.02), 1.22, (257.1 + ZC0) / 2, 0.08, 0.06, ZC0 - 257.1, D); }
+    for (const z of [264.2, 277.6]) board(234.76, 2.05, z, PI / 2);
+    for (const z of [259.2, 267.0]) board(X_GW - 0.16, 2.05, z, -PI / 2);
+    frame('photo1', 234.77, 2.2, 274.0, 1.0, 0.75, PI / 2, 'art', 'oak'); frame('photo3', X_GW - 0.17, 2.2, 273.4, 1.0, 0.75, -PI / 2, 'art', 'oak');
+    aq('sign', 'exit', 237.7, 3.35, 257.08, 0.6, 0.25, 0); binPair(239.35, 257.35);
+
+    // ---- West Main Lounge: bookcases beside the fireplace, window drapes, lamps, photos
+    for (const [z0, z1] of [[285.25, 287.1], [296.45, 298.25]]) {
+      const zc = (z0 + z1) / 2; K.box('oak', XW + 0.35, 1.15, zc, 0.4, 2.3, z1 - z0, { tile: 1 }); K.plane('books', XW + 0.57, 1.15, zc, z1 - z0 - 0.14, 2.1, { ry: PI / 2 });
+      K.box('oak', XW + 0.37, 2.33, zc, 0.48, 0.08, z1 - z0 + 0.08, D);
+    }
+    for (const c of [205.2, 209.5, 213.8, 218.1, 222.2]) drapes(c, 1.9, ZS - 0.2, 0.3, 4.75);
+    for (const c of [227.4, 231.7, 236.0, 240.3]) drapes(c, 2.0, ZS - 0.2, 0.3, 5.2);
+    floorLamp(203.0, 298.0); floorLamp(223.3, 285.6); floorLamp(223.3, 298.0); floorLamp(224.75, 298.05); floorLamp(243.45, 298.05);
+    for (const [x, k] of [[203.6, 2], [210.35, 0], [215.3, 3], [223.0, 1]]) frame('photo' + k, x, 2.45, ZC1 + 0.17, 1.1, 0.82, 0, 'art', 'oak');
+    frame('hotelArt', 212.9, 4.3, ZC1 + 0.17, 2.4, 1.5, 0, 'art', 'oak'); frame('photo2', 221.6, 4.2, ZC1 + 0.17, 1.6, 1.2, 0, 'art', 'oak');
+    // books, bags and cups left on the floor and tables
+    for (const [x, z, m] of [[214.9, 289.3, 'navy'], [219.0, 294.2, 'black'], [228.0, 290.9, 'leatherBr'], [240.1, 288.2, 'navy'], [263.9, 290.3, 'black']]) { K.box(m, x, 0.2, z, 0.3, 0.4, 0.22, D); K.box('black', x, 0.43, z, 0.12, 0.08, 0.06, D); }
+
+    // ---- 118 Lounge: drapes and photos between the windows
+    for (const c of [261.3, 265.2, 269.1, 273.0]) drapes(c, 1.8, Z118S - 0.2, 0.3, 4.05);
+    for (const [x, k] of [[263.25, 0], [271.05, 1]]) frame('photo' + k, x, 3.4, Z118S - 0.17, 0.85, 0.64, PI, 'art', 'oak');
+    floorLamp(258.75, 292.9); floorLamp(275.3, 292.9);
+
+    // ---- alcove
+    for (const [z, k] of [[286.9, 1], [291.5, 3]]) frame('photo' + k, X118E + 0.17, 2.1, z, 1.1, 0.82, PI / 2, 'art', 'oak');
+    rug(280.0, 289.6, 4.6, 3.0, 0);
+
+    // ---- Boiler Up Bar: back-lit bottle shelves, chemistry diagram, taps and glassware
+    for (const [x0, x1] of [[286.25, 290.9], [291.75, 295.85]]) {
+      const zw = BZ0 + 0.15, xc = (x0 + x1) / 2;
+      K.box('amber', xc, 2.3, zw + 0.015, x1 - x0, 2.3, 0.03, D);
+      for (const x of [x0, xc, x1]) K.box('walnut', x, 2.3, zw + 0.12, 0.07, 2.42, 0.22, D);
+      for (const y of [1.12, 1.89, 2.66, 3.47]) K.box('walnut', xc, y, zw + 0.13, x1 - x0 + 0.08, 0.05, 0.24, D);
+      let i = 0;
+      for (const y of [1.15, 1.92, 2.69]) for (let x = x0 + 0.13; x < x1 - 0.1; x += 0.145) {
+        if (Math.abs(x - xc) < 0.1) continue;
+        const h = 0.26 + ((i * 7) % 5) * 0.025, m = ['bronze', 'bronze', 'plant', 'steel', 'bronze'][(i * 3 + (i >> 3)) % 5]; i++;
+        K.cyl(m, x, y + h / 2, zw + 0.13, 0.048, 0.048, h, { solid: false, seg: 6 }); K.cyl(m, x, y + h + 0.05, zw + 0.13, 0.017, 0.017, 0.1, { solid: false, seg: 5 });
+      }
+    }
+    aq('art', 'chem', 291.0, 3.45, BZ1 - 0.17, 2.6, 1.3, PI);
+    for (let i = 0; i < 6; i++) { const z = 273.0 + i * 0.16; K.cyl('brass', 293.8, 1.27, z, 0.018, 0.018, 0.26, { solid: false, seg: 6 }); K.box('black', 293.77, 1.45, z, 0.05, 0.13, 0.04, D); }
+    for (let z = 271.1; z < 278.6; z += 0.55) K.cyl('steel', 293.65 + ((z * 7) % 1) * 0.1, 1.215, z, 0.038, 0.03, 0.14, { solid: false, seg: 6 });
+    for (let z = 272.0; z < 279.0; z += 2.45) K.box('oak', (BX0 + XE) / 2, HSE - 0.14, z, XE - BX0, 0.28, 0.24, { solid: false, tile: 2 });
+
+    // ---- Leaps Coffee / lobby: retail shelf of coffee bags, west-wall photo gallery
+    K.box('walnut', XSW + 0.35, 0.95, 277.0, 0.35, 1.9, 1.5, { tile: 1 });
+    for (let s = 0; s < 4; s++) for (let k = 0; k < 6; k++) K.box(['walnut', 'leatherBr', 'fabGreen', 'leatherBr'][(k + s) % 4], XSW + 0.55, 0.45 + s * 0.42, 276.42 + k * 0.23, 0.08, 0.26, 0.17, D);
+    [264.9, 268.5, 272.2].forEach((z, i) => frame('photo' + i, XSW + 0.17, 2.55, z, 1.35, 1.0, PI / 2, 'art', 'walnut'));
+    board(XSW + 0.17, 1.9, 278.9, PI / 2, 0.8, 0.62);
+    // Union Club Hotel doors: timber frames over the frosted leaves; black and gold runners (hotel palette)
+    for (const c of [276.5, 282.3]) {
+      const z = 261.77;
+      for (const dx of [-1.45, -0.75, 0, 0.75, 1.45]) K.box('walnut', c + dx, 1.35, z, dx === 0 || Math.abs(dx) > 1 ? 0.11 : 0.05, 2.7, 0.05, D);
+      for (const y of [0.14, 1.95, 2.7]) K.box('walnut', c, y, z, 3.0, y < 1 ? 0.28 : 0.09, 0.052, D);
+      for (const dx of [-0.16, 0.16]) K.box('brass', c + dx, 1.15, z + 0.07, 0.04, 0.55, 0.04, D);
+      floor('gold', rect(c - 1.2, 262.0, c + 1.2, 265.2), 1, 0.004); floor('black', rect(c - 1.08, 262.0, c + 1.08, 265.08), 1, 0.007);
+    }
+
+    // ---- shops behind the glass
+    const lights = (x0, x1, zs) => { for (const z of zs) for (let x = x0; x <= x1; x += 2.8) K.box('shade', x, 3.375, z, 1.0, 0.03, 0.34, D); };
+    lights(204.0, 210.0, [245.5, 249.5, 254.5, 259.5, 265.5, 270.0, 274.5, 278.0]);
+    lights(218.0, 233.0, [270.5, 275.5]); lights(218.0, 223.6, [260.0, 263.6]);
+    // UPS Store: brown feature wall, box shelving, packing counter
+    K.box('walnut', 202.47, 1.7, 247.4, 0.03, 3.4, 8.4, D);
+    for (let s = 0; s < 4; s++) { K.box('white', 207.2, 0.3 + s * 0.62, 251.4, 6.4, 0.04, 0.45, D); for (let k = 0; k < 11; k++) { const h = 0.2 + ((k * 5 + s * 3) % 4) * 0.08; K.box('leatherBr', 204.35 + k * 0.57, 0.32 + s * 0.62 + h / 2, 251.38, 0.34 + ((k + s) % 3) * 0.06, h, 0.36, D); } }
+    for (const x of [204.0, 207.2, 210.4]) K.box('steel', x, 1.25, 251.4, 0.05, 2.5, 0.46, D);
+    board(207.0, 1.9, 243.17, 0, 1.6, 1.2); K.box('black', 205.05, 1.14, 246.2, 0.4, 0.3, 0.04, D);
+    // Fidelity: green feature wall, monitors, waiting chairs
+    K.box('fabGreen', 202.47, 1.7, 257.3, 0.03, 3.4, 10.4, D);
+    for (const z of [254.0, 259.0]) { for (const dz of [-0.22, 0.22]) { K.box('black', 205.55, 1.12, z + dz, 0.04, 0.3, 0.4, D); K.box('steel', 205.55, 0.86, z + dz, 0.05, 0.22, 0.05, D); } frame('photo' + (z > 256 ? 2 : 0), 202.53, 2.2, z, 1.2, 0.9, PI / 2, 'art', 'black'); }
+    armchair(210.3, 253.6, -PI / 2, 'shopFloor'); armchair(210.3, 261.4, -PI / 2, 'shopFloor'); plant(202.9, 252.6, 0.9); plant(202.9, 262.0, 0.9); plant(210.9, 256.4, 0.8);
+    // Evans & Taylor Eye Care: frame displays, mirrors, exam chair, waiting bench
+    K.box('fabNavy', 202.47, 1.7, 271.4, 0.03, 3.4, 16.8, D);
+    for (const z of [265.0, 268.5, 272.0, 275.5]) for (let k = 0; k < 4; k++) for (let n = -3; n <= 3; n++) eye(202.89, 0.77 + k * 0.4, z + n * 0.3);
+    for (const z of [266.75, 270.25, 273.75]) { K.box('brass', 202.52, 1.75, z, 0.03, 0.9, 0.55, D); K.box('steel', 202.545, 1.75, z, 0.02, 0.8, 0.46, D); }
+    K.box('black', 204.6, 0.5, 278.3, 0.7, 0.2, 0.7, D); K.box('black', 204.28, 1.0, 278.3, 0.18, 1.0, 0.65, D); K.cyl('steel', 204.6, 0.2, 278.3, 0.1, 0.2, 0.4, { solid: false, seg: 8 });
+    K.cyl('steel', 205.2, 1.0, 277.6, 0.03, 0.03, 2.0, { solid: false, seg: 6 }); K.box('steel', 205.0, 1.55, 277.8, 0.3, 0.25, 0.35, D);
+    bench(210.6, 265.2, -PI / 2, 1.8); plant(202.9, 279.3, 0.9);
+    // Purdue Federal Credit Union: teller dividers, queue ropes, feature wall
+    K.box('fabGold', 225.3, 1.7, 266.155, 17.8, 3.4, 0.014, D);
+    for (const x of [218.0, 222.0, 226.0, 230.0, 232.9]) { K.box('glass', x, 1.45, 268.45, 0.03, 0.55, 0.75, D); K.box('brass', x, 1.74, 268.45, 0.05, 0.03, 0.77, D); }
+    for (let x = 220.0; x <= 232.0; x += 2.0) { K.cyl('brass', x, 0.5, 271.6, 0.03, 0.03, 1.0, { solid: false, seg: 6 }); K.cyl('brass', x, 0.02, 271.6, 0.15, 0.15, 0.04, { solid: false, seg: 8 }); if (x < 231) K.box('leather', x + 1.0, 0.94, 271.6, 2.0, 0.06, 0.04, D); }
+    for (const x of [219.2, 231.4]) frame('photo' + (x > 225 ? 3 : 1), x, 2.3, 266.2, 1.4, 1.05, 0, 'art', 'black');
+    K.box('walnut', 233.6, 0.55, 277.0, 0.5, 1.1, 1.6); for (let i = 0; i < 6; i++) K.box(i % 2 ? 'white' : 'gold', 233.6, 1.12, 276.4 + i * 0.24, 0.34, 0.02, 0.18, D);
+    plant(217.0, 278.8, 0.9); plant(233.6, 279.0, 0.9); armchair(218.0, 275.0, PI / 2, 'shopFloor'); armchair(218.0, 277.0, PI / 2, 'shopFloor');
+    // Union Club Hotel sales office
+    K.box('navy', 220.5, 1.7, 257.765, 8.6, 3.4, 0.014, D);
+    frame('hotelArt', 220.5, 2.3, 257.8, 2.6, 1.6, 0, 'art', 'walnut'); sofa(218.0, 259.0, 0, 2.0, 'fabNavy'); armchair(223.2, 259.4, -PI / 2, 'fabGold'); coffeeTable(218.0, 260.1, 0, 1.0, 0.5); plant(224.3, 258.4, 0.9); floorLamp(216.6, 258.3);
+
+    // shop floors, mailboxes, display tables
+    floor('navy', rect(216.3, 268.9, 234.3, 279.7), 1, 0.004);
+    floor('shopFloor', rect(202.5, 252.1, 211.5, 262.5), 1, 0.004);
+    floor('fabGold', rect(203.2, 264.0, 210.9, 279.0), 1, 0.004);
+    floor('shopFloor', rect(202.5, 243.3, 211.5, 251.5), 1, 0.004);
+    K.box('walnut', 206.7, 1.55, 243.17, 7.4, 1.5, 0.03, D);
+    for (let c = 0; c < 18; c++) for (let r = 0; r < 4; r++) { K.box('steel', 203.3 + c * 0.4, 1.0 + r * 0.36, 243.2, 0.36, 0.32, 0.03, D); K.box('brass', 203.4 + c * 0.4, 1.0 + r * 0.36, 243.22, 0.04, 0.04, 0.015, D); }
+    for (const [x, z] of [[209.6, 271.8], [209.4, 245.4]]) {
+      table(x, z, 0, 1.1, 2.0, 0.85, 'white', false);
+      for (let i = 0; i < 6; i++) { const px = x - 0.3 + (i % 2) * 0.6, pz = z - 0.65 + Math.floor(i / 2) * 0.65; if (z > 260) { K.box('black', px, 0.875, pz, 0.36, 0.04, 0.16, D); for (const s of [-1, 1]) K.box('steel', px, 0.9, pz + s * 0.04, 0.3, 0.012, 0.012, D); } else K.box('leatherBr', px, 0.96, pz, 0.4, 0.22, 0.34, D); }
+    }
+    for (const x of [218.5, 223.5, 228.5]) { K.box('black', x, 0.55, 279.3, 0.7, 1.1, 0.35); for (let i = 0; i < 6; i++) K.box(i % 2 ? 'white' : 'gold', x - 0.2 + (i % 3) * 0.2, 0.8 + Math.floor(i / 3) * 0.3, 279.11, 0.16, 0.22, 0.02, D); }
+
+    // ---- West Great Hall: photos and lamps
+    for (const [x, k] of [[203.1, 1], [209.3, 3]]) frame('photo' + k, x, 2.45, 243.0 - 0.17, 1.3, 0.98, PI, 'art', 'oak');
+    for (const [x, k] of [[203.6, 0], [208.6, 2]]) frame('photo' + k, x, 2.45, 233.6 + 0.17, 1.3, 0.98, 0, 'art', 'oak');
+    floorLamp(202.0, 234.4); floorLamp(202.0, 242.2); floorLamp(211.0, 242.2); plant(211.1, 234.5, 0.9);
+  }
+
+  // =====================================================================================
   // WALKERS (real routes)
   const corrLoop = [[203.4, 281.3], [294.6, 281.3], [294.6, 283.7], [203.4, 283.7]];
   for (let i = 0; i < 36; i++) K.walker(corrLoop, { offset: i * 10.7 + R() * 4, speed: 1.0 + R() * 0.5, pack: 0.6 });
-  const entWest = [[DX - 0.5, 300.6], [DX - 0.8, 288.0], [249.6, 282.5], [214.0, 282.4], [213.9, 240.0], [207.6, 241.6]];
+  // tradition: nobody walks across the memorial cross, so both entrance routes pass beside it
+  const entWest = [[DX - 0.5, 300.6], [DX - 0.8, 296.5], [248.75, 294.6], [248.75, 288.6], [249.6, 282.5], [214.0, 282.4], [213.9, 240.0], [207.6, 241.6]];
   for (let i = 0; i < 6; i++) K.walker(entWest, { pingpong: true, offset: i * 17, pack: 0.6 });
-  const entEast = [[DX + 0.4, 300.4], [DX + 0.6, 287.0], [254.4, 282.9], [276.0, 282.9], [284.4, 279.0], [284.4, 266.0], [279.4, 263.4]];
+  const entEast = [[DX + 0.4, 300.4], [DX + 0.6, 296.6], [253.35, 295.2], [253.35, 288.6], [253.0, 285.6], [253.0, 283.2], [254.4, 282.9], [276.0, 282.9], [284.4, 279.0], [284.4, 266.0], [279.4, 263.4]];
   for (let i = 0; i < 6; i++) K.walker(entEast, { pingpong: true, offset: i * 13, pack: 0.5 });
   for (let i = 0; i < 5; i++) K.walker([[239.6, 282.0], [239.4, 258.4]], { pingpong: true, offset: i * 7 });
   for (let i = 0; i < 5; i++) K.walker([[213.6, 279.5], [214.2, 236.0]], { pingpong: true, offset: i * 11 });
@@ -766,7 +969,7 @@ export async function build(ctx, K) {
   K.walker([[294.0, 281.6], [286.0, 282.5], [276.5, 282.5]], { pingpong: true, offset: 3 });
   K.walker([[250.6, 296.0], [249.0, 294.4], [246.0, 293.2], [228.0, 292.6], [214.0, 292.6]], { pingpong: true, offset: 5 });
   K.walker([[253.4, 296.0], [257.4, 291.6], [260.4, 291.4]], { pingpong: true, offset: 8 });
-  K.walker([[217.2, 286.2], [217.6, 297.0], [211.0, 297.4]], { pingpong: true, offset: 2, speed: 0.9 });
+  K.walker([[217.2, 286.2], [217.6, 296.6], [211.0, 296.6]], { pingpong: true, offset: 2, speed: 0.9 });
   K.walker([[288.4, 286.5], [288.8, 290.9], [295.0, 290.9]], { pingpong: true, offset: 4, speed: 0.8 });
 
   // The exterior shell is single-sided and the Union tower block (x 240.6-262.1, z 279-299.4) stands inside the

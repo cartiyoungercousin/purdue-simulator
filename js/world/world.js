@@ -92,7 +92,7 @@ export async function buildWorld(ctx) {
   const fpGrid = new Grid(60);
   for (const f of bld.footprints) fpGrid.addBox(f.bb[0], f.bb[1], f.bb[2], f.bb[3], f);
   const inBuilding = (x, z) => fpGrid.query(x, z, 0, (f) => x >= f.bb[0] && x <= f.bb[2] && z >= f.bb[1] && z <= f.bb[3] && pointInPoly(x, z, f.p, f.holes));
-  const helpers = { inBuilding, nearRoad: onAnyWay, onAnyWay, nearestSeg, segGrid, textures: tex, footprints: bld.footprints };
+  const helpers = { inBuilding, nearRoad: onAnyWay, onAnyWay, nearestSeg, segGrid, textures: tex, footprints: bld.footprints, decks: bld.decks };
 
   try { infillData(ctx, helpers); } catch (e) { console.warn('[infill] failed', e); }
   ctx.progress(0.75, 'Planting trees');

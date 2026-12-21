@@ -7,10 +7,12 @@
 // AA-XX + A-Z (48 rows), First Balcony A-U (19 rows) and Second Balcony A-M (12 rows), seven sections across
 // (300 / 200 / 100 / centre / 100 / 200 / 300), curved rows centred behind the stage, straight aisles.
 //
-// Spaces: side entrance vestibules (steps up to the main-floor side aisles, wheelchair spaces), the raked main
-// floor with orchestra pit, the stage behind a stepped gilt proscenium, side stair halls up to the balcony, the
-// First / Second Balcony with a cross-aisle, and the Grand Foyer in the curved drum (box office kiosk, will call,
-// coat check, refreshments, restrooms, Elliott portrait and dedication plaque, ushers' station, PMO display).
+// Spaces: glazed side entrance lobbies (steps up to the main-floor side aisles), the raked main floor with orchestra
+// pit, the stage behind a stepped gilt proscenium, side stair halls up to the balcony, the First / Second Balcony with a
+// cross-aisle, and the main lobby in the curved drum (box office, ticket window, coat racks, restrooms, ushers).
+// Referenced (purdue.edu): 6,005 seats on a main floor and two balconies, a 136 x 37 ft stage, Art Deco auditorium
+// reached by wide stairs, box office in the main lobby, step-free north and south doors, no elevators, the Purdue
+// Christmas Show staged here by Purdue Musical Organizations. Room layout and all finishes are estimates.
 import * as THREE from 'three';
 import { toLocal, cleanPoly, orientOut, clipHalf, offsetPoly, edgesOf } from '../landmarks/_sharedB.js';
 import { materials, signAtlas, glowAtlas, signGeo, SIGNS, GLOWS, ATLAS_SIZE } from './elliott_tex.js';
@@ -105,8 +107,56 @@ export async function build(ctx, K) {
   const box = (m, x, y, z, w, h, d, o = {}) => K.box(m, x, y, z, w, h, d, o);
   const deco = (m, x, y, z, w, h, d, o = {}) => K.box(m, x, y, z, w, h, d, { ...o, solid: false });
   const sign = (key, x, y, z, w, h, ry = 0, mat = 'signs') => K.add(mat, signGeo((mat === 'glow' ? GLOWS : SIGNS)[key], mat === 'glow' ? 1024 : ATLAS_SIZE, mat === 'glow' ? 512 : ATLAS_SIZE, w, h), place(x, y, z, ry));
-  const exitSign = (x, y, z, ry) => { const nx = Math.sin(ry), nz = Math.cos(ry); deco('black', x - nx * 0.05, y, z - nz * 0.05, 0.7, 0.3, 0.08, { ry }); sign('exit', x + nx * 0.0, y, z + nz * 0.0, 0.62, 0.26, ry, 'glow'); };
+  const exitSign = (x, y, z, ry, back = 'black') => { const nx = Math.sin(ry), nz = Math.cos(ry); deco(back, x - nx * 0.05, y, z - nz * 0.05, 0.7, 0.3, 0.08, { ry }); sign('exit', x + nx * 0.0, y, z + nz * 0.0, 0.62, 0.26, ry, 'glow'); };
   const yawTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
+  // Art Deco frieze: the 8:1 band texture, unstretched, along a wall face from (x0, z0) to (x1, z1); n = inward normal
+  function frieze(x0, z0, x1, z1, y, h, nx, nz, off = 0.02) {
+    const L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.05) return;
+    const g = new THREE.PlaneGeometry(L, h), uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * L / (h * 8));
+    K.add('deco', g, place((x0 + x1) / 2 + nx * off, y, (z0 + z1) / 2 + nz * off, Math.atan2(nx, nz)));
+  }
+  /** wall sconce: gilt back plate, stepped glass shade lighting up and down */
+  function sconce(x, y, z, ry) {
+    const nx = Math.sin(ry), nz = Math.cos(ry), at = (m, o, dy, w, h, d) => deco(m, x + nx * o, y + dy, z + nz * o, w, h, d, { ry });
+    at('gold', 0.02, 0, 0.3, 0.74, 0.04); at('lamp', 0.08, 0.06, 0.14, 0.46, 0.09); at('lamp', 0.07, 0.34, 0.22, 0.09, 0.08);
+    at('gold', 0.09, -0.21, 0.24, 0.06, 0.13); at('gold', 0.06, -0.31, 0.1, 0.14, 0.07);
+  }
+  /** framed picture on a wall face (ry = facing into the room) */
+  function framed(key, x, y, z, ry, w, h) {
+    const nx = Math.sin(ry), nz = Math.cos(ry);
+    deco('bronze', x + nx * 0.025, y, z + nz * 0.025, w + 0.12, h + 0.12, 0.04, { ry });
+    deco('gold', x + nx * 0.04, y, z + nz * 0.04, w + 0.03, h + 0.03, 0.02, { ry });
+    sign(key, x + nx * 0.062, y, z + nz * 0.062, w, h, ry);
+  }
+  /** hanging lantern (stepped glass drum on a rod) from a ceiling at yTop */
+  function lantern(x, z, yTop, drop = 0.75) {
+    const y = yTop - drop;
+    K.cyl('gold', x, yTop - drop / 2 + 0.1, z, 0.018, 0.018, drop - 0.2, { solid: false, seg: 6 });
+    for (const [dy, r, h, m] of [[0.14, 0.2, 0.06, 'gold'], [0.0, 0.27, 0.22, 'lamp'], [-0.16, 0.18, 0.1, 'lamp'], [-0.25, 0.07, 0.08, 'gold']]) K.cyl(m, x, y + dy, z, r, r * 0.9, h, { solid: false, seg: 14 });
+  }
+  /** Glazed bronze entrance screen with door pairs. The player is held by thin posts: a camera boom passes between
+   *  them, so the third-person view looks in through the glass instead of jamming against the doors. */
+  function glassScreen(x0, x1, sg, doors, top = 4.4) {
+    const z = sg * (ZO - 0.1), mid = (x0 + x1) / 2, w = x1 - x0;
+    deco('glassClear', mid, top / 2, z, w, top, 0.015);
+    for (const [y, h] of [[0.07, 0.14], [2.82, 0.12], [top - 0.05, 0.1]]) deco('bronze', mid, y, z, w, h, 0.08);
+    const stiles = [x0 + 0.04, x1 - 0.04];
+    for (const d of doors) {
+      for (const e of [-1.12, 1.12]) if (d + e > x0 && d + e < x1) stiles.push(d + e);
+      deco('bronze', d, 1.4, z, 0.022, 2.8, 0.05);
+      for (const e of [-0.56, 0.56]) { deco('gold', d + e, 1.05, z - sg * 0.07, 0.78, 0.045, 0.035); deco('bronze', d + e, 2.55, z - sg * 0.02, 1.02, 0.05, 0.03); }
+      K.add('deco', new THREE.RingGeometry(0.3, 0.36, 24, 1, 0, Math.PI), place(d, 2.9, z - sg * 0.05, sg > 0 ? Math.PI : 0));
+    }
+    stiles.sort((a, b) => a - b);
+    for (let i = 0; i < stiles.length; i++) {
+      deco('bronze', stiles[i], top / 2, z, 0.075, top, 0.1);
+      const n = i + 1 < stiles.length ? stiles[i + 1] - stiles[i] : 0;
+      if (n > 2.5) deco('bronze', stiles[i] + n / 2, top / 2, z, 0.05, top, 0.08);
+    }
+    const n = Math.ceil(w / 0.42);
+    for (let i = 0; i <= n; i++) K.solidCircle(x0 + (i * w) / n, sg * (ZO - 0.1), 0.02, 0, 2.3);
+  }
 
   // straight wall with arbitrary rectangular holes ({a, b, y0, y1} along the wall from (x0, z0)); each piece solid
   function W(mat, x0, z0, x1, z1, y0, y1, t, ops = [], o = {}) {
@@ -408,6 +458,45 @@ export async function build(ctx, K) {
     for (const sg of [1, -1]) K.walkable([[5.4, sg * 25.75], [7.4, sg * 25.75], [7.4, sg * 26.2], [5.4, sg * 26.2]], 7.6, 0.4);
   }
 
+  // ================================================================================= WALL DETAIL (balconies, house rear)
+  {
+    const upperY = (r) => (r < B1.r0 + (B1.n - 0.5) * B1.dr ? B1.y0 + Math.max(0, Math.round((r - B1.r0) / B1.dr)) * B1.dy
+      : r < B2.r0 - B2.dr / 2 ? YX : r < B2.r0 + (B2.n - 0.5) * B2.dr ? B2.y0 + Math.max(0, Math.round((r - B2.r0) / B2.dr)) * B2.dy : YREAR);
+    // walnut dado stepping with the tiers, gilt reeds and sconces along a wall from a to b, facing (nx, nz)
+    const dress = (ax, az, bx, bz, nx, nz) => {
+      const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, ang = Math.atan2(-uz, ux), yaw = Math.atan2(nx, nz);
+      const n = Math.max(1, Math.round(L / 1.15)), w = L / n;
+      for (let i = 0; i < n; i++) {
+        const x = ax + ux * w * (i + 0.5) + nx * 0.17, z = az + uz * w * (i + 0.5) + nz * 0.17, y = upperY(Math.hypot(CX - x, z));
+        deco('walnut', x, y + 0.6, z, w + 0.01, 1.2, 0.05, { ry: ang, tile: 1.2 });
+        deco('gold', x + nx * 0.02, y + 1.22, z + nz * 0.02, w + 0.01, 0.05, 0.07, { ry: ang });
+        if (i % 3 === 1) sconce(x, y + 2.25, z, yaw);
+        else if (i % 3 === 0) for (const d of [-0.16, 0, 0.16]) deco('gold', x + ux * d, y + 2.75, z + uz * d, 0.03, 2.6 - Math.abs(d) * 4, 0.04, { ry: ang });
+      }
+    };
+    const xb = CX - Math.sqrt(RB * RB - ZA * ZA);
+    for (const sg of [1, -1]) {
+      dress(xb, sg * ZA, XU, sg * ZA, 0, -sg);
+      const L = Math.hypot(-12 - XU, ZS - ZA), ux = (-12 - XU) / L, uz = sg * (ZS - ZA) / L;
+      dress(XU, sg * ZA, -12, sg * ZS, sg * uz, -sg * ux);
+    }
+    const tB = Math.asin((ZA - 0.3) / RB), N = 18;
+    for (let i = 0; i < N; i++) {
+      const [x0, z0] = pt(RB - 0.02, -tB + (2 * tB * i) / N), [x1, z1] = pt(RB - 0.02, -tB + (2 * tB * (i + 1)) / N);
+      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, l = Math.hypot(CX - mx, mz);
+      dress(x0, z0, x1, z1, (CX - mx) / l, -mz / l);
+    }
+    for (const z of [0, -7.86, 7.86, -15.72, 15.72]) { const [x, zz] = pt(RW - 0.16, Math.asin(z / (RW - 0.16))); sconce(x, YF + 2.75, zz, Math.atan2(CX - x, -zz)); }
+    // upper stair landings beside the First Balcony doors
+    for (const sg of [1, -1]) {
+      const face = sg * 26.16, yaw = sg > 0 ? 0 : Math.PI;
+      for (const [x0, x1] of [[4.8, 5.3], [7.5, 14.0]]) { const cx = (x0 + x1) / 2; deco('walnut', cx, 8.15, face, x1 - x0, 1.1, 0.04, { tile: 1.2 }); deco('gold', cx, 8.73, face + sg * 0.02, x1 - x0, 0.05, 0.06); }
+      framed('posterD', 9.2, 9.7, face, yaw, 0.9, 1.2); framed('posterC', 12.2, 9.7, face, yaw, 0.9, 1.2);
+      for (const x of [7.9, 10.7, 13.6]) sconce(x, 9.8, face, yaw);
+      framed('relief', 4.82, 9.9, sg * 27.3, Math.PI / 2, 1.2, 1.8);
+    }
+  }
+
   // ================================================================================= CEILING
   {
     const inC = (x, z) => insideUpper(x, z, -0.4) || insideMain(x, z, -0.4);
@@ -557,29 +646,61 @@ export async function build(ctx, K) {
     K._elliott = { arms, head, bowMesh };
   }
 
-  // ================================================================================= SIDE VESTIBULES + STAIR HALLS
+  // ================================================================================= SIDE LOBBIES + STAIR HALLS
+  const LX0 = -3.8, LX1 = 14.0, LH = 4.4;       // side lobby behind the three glazed door pairs on each long side
+  const WX0 = -20.6, WX1 = -15.8;               // wide lobby stair well beside the drum
   for (const sg of [1, -1]) {
-    const zi = sg * (ZO - 0.15), ry = sg > 0 ? Math.PI : 0;
-    // outer long wall: doors, arched windows over the doors that open onto the stair hall landing
-    const ops = VEST.map((xd) => ({ a: xd - 1.15 - XC, b: xd + 1.15 - XC, y0: 0, y1: 2.9 }));
+    const zi = sg * (ZO - 0.15), ry = sg > 0 ? Math.PI : 0, face = sg * 26.14;
+    // outer long wall: glazed entrance screen, tall windows over the doors onto the stair hall landing
+    const ops = [{ a: LX0 - XC, b: LX1 - XC, y0: 0, y1: LH }];
     for (const xd of [6, 11.2]) ops.push({ a: xd - 1.2 - XC, b: xd + 1.2 - XC, y0: 4.4, y1: 12.4 });
-    ops.push({ a: XR - 1.25 - XC + 0.0, b: XR + 1.25 - XC, y0: 0, y1: 2.6 });
-    W('plaster', XC, sg * ZO, 29.6, sg * ZO, 0, 13.5, 0.3, ops.filter((p) => p.a >= 0));
-    W('plaster', -21.6, sg * ZO, XC, sg * ZO, 0, 9.2, 0.3, sg > 0 ? [{ a: XR - 1.25 + 21.6, b: XR + 1.25 + 21.6, y0: 0, y1: 2.6 }] : []);
-    for (const xd of [6, 11.2]) { deco('lime', xd, 4.3, zi, 2.6, 0.2, 0.35); deco('bronze', xd, 8.4, zi + sg * 0.1, 0.08, 8, 0.05); deco('bronze', xd, 8.4, zi + sg * 0.1, 2.4, 0.06, 0.05); }
+    W('plaster', XC, sg * ZO, 29.6, sg * ZO, 0, 13.5, 0.3, ops);
+    W('plaster', -21.6, sg * ZO, XC, sg * ZO, 0, 9.2, 0.3, sg > 0 ? [{ a: WX0 + 21.6, b: WX1 + 21.6, y0: 0, y1: LH }] : []);
+    for (const xd of [6, 11.2]) { deco('lime', xd, 4.5, zi, 2.6, 0.2, 0.35); deco('bronze', xd, 8.4, zi + sg * 0.1, 0.08, 8, 0.05); deco('bronze', xd, 8.4, zi + sg * 0.1, 2.4, 0.06, 0.05); }
+    glassScreen(LX0, LX1, sg, VEST);
+    K.floor('terrazzo', [[LX0, sg * 26.1], [LX1, sg * 26.1], [LX1, sg * 28.5], [LX0, sg * 28.5]], 0.004, { tile: 3 });
+    K.ceiling('coffer', [[LX0, sg * 26.0], [LX1, sg * 26.0], [LX1, sg * 28.5], [LX0, sg * 28.5]], LH, { tile: 2.4 });
+    for (const [x, n] of [[LX0, 1], [LX1, -1]]) {
+      W('marble', x - n * 0.1, sg * 26.1, x - n * 0.1, sg * 28.5, 0, LH, 0.2);
+      frieze(x, sg * 26.1, x, sg * 28.45, LH - 0.28, 0.42, n, 0);
+      framed('posterB', x + n * 0.01, 2.2, sg * 27.3, n * Math.PI / 2, 0.9, 1.2);
+      for (const dz of [-0.85, 0.85]) sconce(x, 2.3, sg * 27.3 + dz, n * Math.PI / 2);
+    }
     for (const xd of VEST) {
       const top = mainY(xd, sg * 25.4), n = Math.max(1, Math.round(top / 0.19)), run = Math.min(0.28, 1.95 / n);
       K.stairs('marble', xd, sg * 27.75, 0, -sg, 2.36, n, top / n, run, 0, { solidBelow: true, tile: 1.5 });
-      K.floor('terrazzo', [[xd - 1.3, sg * 27.7], [xd + 1.3, sg * 27.7], [xd + 1.3, sg * 28.45], [xd - 1.3, sg * 28.45]], 0.004, { tile: 3 });
-      for (const s of [-1, 1]) W('marble', xd + s * 1.3, sg * 26.13, xd + s * 1.3, sg * 28.45, 0, 4.2, 0.2);
-      K.ceiling('coffer', [[xd - 1.3, sg * 26.1], [xd + 1.3, sg * 26.1], [xd + 1.3, sg * 28.45], [xd - 1.3, sg * 28.45]], 4.2, { tile: 2.6 });
-      deco('lamp', xd, 4.15, sg * 27.3, 0.6, 0.06, 0.6);
-      for (const s of [-1, 1]) { const x = xd + s * 1.12; const a = Math.atan2(top, run * n); K.box('bronze', x, top / 2 + 0.9, sg * (27.75 - run * n / 2), Math.hypot(run * n, top) + 0.2, 0.05, 0.05, { ry: Math.PI / 2, rz: sg * a, solid: false }); }
-      // inner glazed door screen (bronze frames) at the outer doors
-      for (const s of [-1, 0, 1]) deco('bronze', xd + s * 1.15, 1.45, zi - sg * 0.05, 0.08, 2.9, 0.1);
-      deco('bronze', xd, 2.95, zi - sg * 0.05, 2.4, 0.12, 0.12);
-      exitSign(xd, 3.25, zi - sg * 0.12, ry);
+      for (let i = 0; i < n; i++) deco('carpet', xd, (i + 1) * top / n + 0.008, sg * (27.75 - run * (i + 0.5)), 1.5, 0.012, run + 0.005, { tile: 1.2 });
+      for (const k of [-1, 1]) { const x = xd + k * 1.12; const a = Math.atan2(top, run * n); K.box('bronze', x, top / 2 + 0.9, sg * (27.75 - run * n / 2), Math.hypot(run * n, top) + 0.2, 0.05, 0.05, { ry: Math.PI / 2, rz: sg * a, solid: false }); }
+      // gilt stepped surround of the opening into the house, fluted pilasters either side
+      const oy = top + 2.5;
+      for (const k of [-1, 1]) {
+        deco('gold', xd + k * 1.17, top + 1.25, face, 0.07, 2.5, 0.06);
+        deco('flute', xd + k * 1.35, LH / 2, face + sg * 0.02, 0.24, LH, 0.08, { tile: 0.24 });
+        deco('gold', xd + k * 1.35, LH - 0.14, face + sg * 0.04, 0.34, 0.2, 0.12); deco('bronze', xd + k * 1.35, 0.12, face + sg * 0.04, 0.34, 0.24, 0.12);
+      }
+      deco('bronze', xd, Math.min(oy + 0.07, LH - 0.08), face, 2.45, 0.14, 0.09);
+      exitSign(xd, 2.82, zi - sg * 0.04, ry, 'bronze');
     }
+    // wall bays between the stairs: limestone and marble, frieze, posters, sconces, benches, programme stands
+    const BAYS = [[LX0, -0.52], [2.12, 4.68], [7.32, 9.88], [12.52, LX1]];
+    BAYS.forEach(([x0, x1], k) => {
+      const cx = (x0 + x1) / 2, bw = x1 - x0;
+      deco('lime', cx, LH / 2, face - sg * 0.005, bw, LH, 0.02, { tile: 2.4 });
+      deco('marble', cx, 0.62, face + sg * 0.012, bw, 1.24, 0.03, { tile: 2 }); deco('bronze', cx, 1.27, face + sg * 0.02, bw, 0.06, 0.05);
+      frieze(x0, face, x1, face, LH - 0.28, 0.42, 0, -sg);
+      if (bw > 1.3) {
+        framed(['posterC', 'posterB', 'posterD', 'posterC'][(k + (sg > 0 ? 0 : 1)) % 4], cx, 2.4, face, ry, 0.9, 1.2);
+        if (bw > 2.2) for (const d of [-0.95, 0.95]) sconce(cx + d, 2.4, face, ry);
+        if (k === 1 || k === 2) { box('velvet', cx, 0.24, sg * 26.42, 1.5, 0.46, 0.45, { tile: 1 }); deco('walnut', cx, 0.49, sg * 26.42, 1.54, 0.05, 0.48); }
+      }
+    });
+    for (const x of [-2.2, 3.4, 8.6, 13.0]) lantern(x, sg * 27.55, LH, 0.72);
+    // theatregoers in the lobby
+    for (const [x, z, yaw, o] of [
+      [-2.6, 26.9, 0.9], [-1.7, 27.2, -2.0], [2.75, 27.0, 1.45, { phone: 0.2 }], [4.0, 27.05, -1.5], [7.75, 27.1, 1.6],
+      [9.3, 26.95, -1.6], [13.0, 26.8, -0.8], [13.3, 27.8, -2.6], [-3.1, 28.0, 1.8, { h: 0.66 }]]) K.person(x, 0, sg * z, sg > 0 ? yaw : Math.PI - yaw, o || {});
+    for (const x of [3.4, 8.6]) K.person(x + (sg > 0 ? -0.35 : 0.35), 0.49, sg * 26.45, sg > 0 ? 0 : Math.PI, { pose: 'sit' });
+    for (let k = 0; k < 2; k++) K.walker([[LX0 + 0.8, sg * 28.02], [LX1 - 0.8, sg * 28.02]], { y: 0, pingpong: true, offset: k * 13 + (sg > 0 ? 3 : 9), speed: 0.85 });
     // stair hall at the front (x 20..29.5) + flights along the outer wall up to the balcony landing (y 7.6)
     const zf = sg * 27.3;
     K.floor('terrazzo', [[20, sg * splayZ(20)], [XP, sg * ZP2], [XP + 0.6, sg * ZST], [29.5, sg * ZST], [29.5, sg * 28.45], [20, sg * 28.45]], 0.004, { tile: 3 });
@@ -602,6 +723,28 @@ export async function build(ctx, K) {
     }
     deco('lime', 20.86, 2.35, sg * 26.08, 1.72, 4.7, 0.14); K.solid(20.86, sg * 26.08, 1.72, 0.16, { y0: 0, y1: 4.8 });
     K.box('bronze', (27.4 + 20) / 2, (0.95 + 0.95 + 7.4 * 3.8 / 5.67) / 2 + 0.05, sg * 26.08, Math.hypot(7.4, 7.4 * 3.8 / 5.67), 0.06, 0.08, { rz: -Math.atan2(3.8, 5.67), solid: false });
+    // red runners on both flights, walnut dado and lamps climbing the outer wall, posters, frieze, lanterns
+    for (let i = 0; i < 21; i++) {
+      const rise = 3.8 / 21;
+      deco('carpet', 27.4 - (i + 0.5) * 0.27, (i + 1) * rise + 0.008, zf, 0.275, 0.012, 1.4, { tile: 1.2 });
+      deco('carpet', f1.x - 2.0 - (i + 0.5) * 0.27, 3.8 + (i + 1) * rise + 0.008, zf, 0.275, 0.012, 1.4, { tile: 1.2 });
+      for (const [x, y] of [[27.4 - (i + 0.5) * 0.27, (i + 1) * rise], [f1.x - 2.0 - (i + 0.5) * 0.27, 3.8 + (i + 1) * rise]]) deco('walnut', x, y + 0.45, sg * 28.42, 0.272, 0.9, 0.04, { tile: 1 });
+    }
+    for (const [x0, y0] of [[27.4, 0], [f1.x - 2.0, 3.8]]) K.box('bronze', x0 - 2.835, y0 + 1.9 + 0.98, sg * 28.36, Math.hypot(5.67, 3.8), 0.07, 0.08, { rz: -Math.atan2(3.8, 5.67), solid: false }); // wall handrail
+    deco('carpet', f1.x - 1.0, 3.81, zf, 1.9, 0.012, 1.4, { tile: 1.2 });
+    deco('walnut', f1.x - 1.0, 4.3, sg * 28.41, 2.0, 1.0, 0.05, { tile: 1 });
+    for (const [x, y] of [[25.6, 3.3], [23.0, 5.1], [18.2, 6.8], [15.6, 8.6]]) sconce(x, y, sg * 28.42, ry);
+    framed('posterB', 24.3, 4.2, sg * 28.42, ry, 0.9, 1.2); framed('posterC', 20.7, 5.8, sg * 28.42, ry, 0.9, 1.2); framed('posterD', 16.9, 7.6, sg * 28.42, ry, 0.9, 1.2);
+    frieze(4.7, sg * 28.44, 29.4, sg * 28.44, 12.7, 0.7, 0, -sg);
+    frieze(29.37, sg * ZST, 29.37, sg * 28.4, 12.7, 0.7, -1, 0);
+    frieze(XS, sg * 26.02, 29.4, sg * 26.02, 12.7, 0.7, 0, sg);
+    for (const x of [9.5, 17, 25]) lantern(x, sg * 27.3, 13.5, 2.6);
+    { // wall the player faces from the house exit: dado, framed posters, sconces
+      const L = Math.hypot(XS - 20, ZS - 26), nx = 0, nz = sg; void L; void nx; void nz;
+      for (const [k, x] of [['posterC', 16.0], ['posterB', 18.4]]) framed(k, x, 2.2, sg * 26.14, sg > 0 ? 0 : Math.PI, 0.9, 1.2);
+      for (const x of [14.8, 17.2, 19.6]) sconce(x, 2.3, sg * 26.14, sg > 0 ? 0 : Math.PI);
+      deco('walnut', 17.2, 0.6, sg * 26.17, 5.4, 1.2, 0.05, { tile: 1.2 });
+    }
     // signage + people in the stair hall
     sign('balcony', 28.3, 3.2, sg * 21.35, 1.6, 0.4, sg > 0 ? 0 : Math.PI);
     sign('stageDoor', 29.37, 2.9, sg * 24.0, 2.0, 0.33, -Math.PI / 2);
@@ -613,7 +756,7 @@ export async function build(ctx, K) {
     K.person(9.5, 7.6, sg * 27.0, sg > 0 ? -Math.PI / 2 : -Math.PI / 2, { pose: 'stand' });
     K.person(10.2, 7.6, sg * 27.6, Math.PI / 2, { pose: 'stand', phone: 1 });
     K.person(6.4, 7.4, sg * 25.0, sg > 0 ? Math.PI : 0, { pose: 'stand', top: '#5a1f24' });
-    K.person(6, mainY(6, sg * 25.2), sg * 25.3, sg > 0 ? Math.PI : 0, { pose: 'stand', top: '#5a1f24' });
+    K.person(6.95, mainY(6.95, sg * 25.5), sg * 25.55, sg > 0 ? -0.6 : Math.PI + 0.6, { pose: 'stand', top: '#5a1f24' });
   }
 
   // ================================================================================= GRAND FOYER (curved drum)
@@ -629,7 +772,7 @@ export async function build(ctx, K) {
   const zJp = drum[0][1], zJm = drum[drum.length - 1][1];
   const XJp = -21.3, XJm = -21.6;
   const tA = Math.asin(ZA / RW), rearArc = []; for (let i = 0; i <= 30; i++) rearArc.push(pt(RW, -tA + (2 * tA * i) / 30));
-  const wellP = (sg) => (sg > 0 ? [[-16.45, ZO], [-16.45, 23.5], [-19.05, 23.5], [-19.05, ZO]] : [[-19.05, -ZO], [-19.05, -23.5], [-16.45, -23.5], [-16.45, -ZO]]);
+  const wellP = (sg) => (sg > 0 ? [[WX1, ZO], [WX1, 23.5], [WX0, 23.5], [WX0, ZO]] : [[WX0, -ZO], [WX0, -23.5], [WX1, -23.5], [WX1, -ZO]]);
   const F = [[XC, ZS], [XC, ZO], ...wellP(1), [XJp, ZO], [XJp, zJp], ...drum, [XJm, zJm], [XJm, -ZO], ...wellP(-1), [XC, -ZO], [XC, -ZS], ...rearArc];
   K.floor('terrazzo', F, YF, { tile: 4.5 });
   K.walkable(F, YF, YF);
@@ -677,33 +820,29 @@ export async function build(ctx, K) {
   // ---- features around the drum
   const restroom = (u, key) => { const D = drumAt(u); deco('walnut', D.x, YF + 1.2, D.z, 1.4, 2.4, 0.08, { ry: D.along }); deco('bronze', D.x, YF + 2.45, D.z, 1.6, 0.1, 0.12, { ry: D.along }); sign(key, D.x + D.nx * 0.06, YF + 2.85, D.z + D.nz * 0.06, 0.9, 0.45, D.ry); deco('gold', ...off(D, 0.06).slice(0, 1), YF + 1.1, off(D, 0.06)[1], 0.05, 0.3, 0.05, { ry: D.along }); };
   restroom(0.07, 'women'); restroom(0.93, 'men');
-  // coat check counter + racks of winter coats
+  // coat counter + racks of winter coats
   {
     const D = drumAt(0.17), [x, z] = off(D, 1.2);
     box('counter', x, YF + 0.55, z, 4.2, 1.1, 0.6, { ry: D.along }); deco('walnut', ...off(D, 1.2).slice(0, 1), YF + 1.12, z, 4.3, 0.05, 0.7, { ry: D.along });
-    sign('coatCheck', D.x + D.nx * 0.05, YF + 3.2, D.z + D.nz * 0.05, 2.4, 0.4, D.ry);
     const [rx, rz] = off(D, 0.45); deco('chrome', rx, YF + 1.8, rz, 4.0, 0.04, 0.04, { ry: D.along });
-    const CC = ['#1a1a1a', '#3a2a20', '#5a1f24', '#2a3550', '#6b6b70', '#8a6a48'];
-    for (let s = -1.8; s <= 1.8; s += 0.22) { const ca = Math.cos(D.along), sa = -Math.sin(D.along); deco('black', rx + ca * s, YF + 1.25, rz + sa * s, 0.1, 1.05, 0.5, { ry: D.along }); }
-    void CC;
-    const [px, pz] = off(D, 0.8); K.person(px, YF, pz, D.ry, { pose: 'stand', top: '#5a1f24' });
+    const CC = ['black', 'walnut', 'velvet', 'black', 'riser', 'bronze'];
+    for (let s = -1.8, k = 0; s <= 1.8; s += 0.22, k++) { const ca = Math.cos(D.along), sa = -Math.sin(D.along); deco(CC[(k * 5) % CC.length], rx + ca * s, YF + 1.25 - (k % 3) * 0.03, rz + sa * s, 0.11, 1.0 + (k % 4) * 0.06, 0.5, { ry: D.along }); }
+    const [px, pz] = off(D, 0.72); K.person(px, YF, pz, D.ry, { pose: 'stand', top: '#5a1f24' });
     for (const s of [-1.1, 0.9]) { const ca = Math.cos(D.along), sa = -Math.sin(D.along); const [qx, qz] = off(D, 2.0); K.person(qx + ca * s, YF, qz + sa * s, D.ry + Math.PI, { pose: 'stand' }); }
   }
-  // PMO display case
+  // Christmas Show posters in a lit walnut case
   {
-    const D = drumAt(0.34), [x, z] = off(D, 0.35);
-    box('walnut', x, YF + 0.45, z, 3.6, 0.9, 0.6, { ry: D.along }); deco('glass', x, YF + 1.35, z, 3.6, 0.9, 0.6, { ry: D.along });
-    sign('photos', D.x + D.nx * 0.03, YF + 2.6, D.z + D.nz * 0.03, 3.4, 1.27, D.ry);
-    for (let s = -1.2; s <= 1.2; s += 0.8) { const ca = Math.cos(D.along), sa = -Math.sin(D.along); deco('gold', x + ca * s, YF + 1.05, z + sa * s, 0.2, 0.3, 0.2, { ry: D.along }); }
+    const D = drumAt(0.34), ca = Math.cos(D.along), sa = -Math.sin(D.along), [x, z] = off(D, 0.3);
+    box('walnut', x, YF + 0.45, z, 3.6, 0.9, 0.5, { ry: D.along }); deco('marble', x, YF + 0.93, z, 3.7, 0.06, 0.56, { ry: D.along });
+    ['posterC', 'posterB', 'posterD'].forEach((k, i) => framed(k, D.x + ca * (i - 1) * 1.15, YF + 2.15, D.z + sa * (i - 1) * 1.15, D.ry, 0.9, 1.2));
+    deco('lamp', D.x + D.nx * 0.15, YF + 2.95, D.z + D.nz * 0.15, 3.2, 0.06, 0.1, { ry: D.along });
     const [qx, qz] = off(D, 1.5); K.person(qx, YF, qz, D.ry + Math.PI, { pose: 'stand' }); K.person(qx + 0.7, YF, qz + 0.3, D.ry + Math.PI + 0.3, { pose: 'stand' });
   }
-  // Edward C. Elliott portrait, dedication plaque, flags, benches
+  // centre of the drum: Art Deco relief between flags
   {
     const D = drumAt(0.5);
-    sign('portrait', D.x + D.nx * 0.04, YF + 3.6, D.z + D.nz * 0.04, 1.5, 2.0, D.ry);
-    deco('lamp', D.x + D.nx * 0.15, YF + 4.8, D.z + D.nz * 0.15, 1.0, 0.06, 0.1, { ry: D.along });
-    sign('plaque', D.x + D.nx * 0.04, YF + 1.75, D.z + D.nz * 0.04, 2.4, 0.9, D.ry);
-    sign('dedication', D.x + D.nx * 0.04, 7.6, D.z + D.nz * 0.04, 4.0, 1.0, D.ry);
+    framed('relief', D.x, YF + 2.75, D.z, D.ry, 2.0, 3.0);
+    for (const s of [-1.55, 1.55]) sconce(D.x + Math.cos(D.along) * s, YF + 2.6, D.z - Math.sin(D.along) * s, D.ry);
     for (const [s, key] of [[-2.6, 'flagUS'], [2.6, 'flagP']]) {
       const ca = Math.cos(D.along), sa = -Math.sin(D.along), fx = D.x + ca * s + D.nx * 0.5, fz = D.z + sa * s + D.nz * 0.5;
       K.cyl('gold', fx, YF + 1.4, fz, 0.025, 0.025, 2.8, { solid: false, seg: 6 }); K.cyl('bronze', fx, YF + 0.05, fz, 0.22, 0.25, 0.1, { seg: 10 });
@@ -711,7 +850,42 @@ export async function build(ctx, K) {
     }
     const [gx, gz] = off(D, 2.2); K.person(gx, YF, gz, D.ry + Math.PI, { pose: 'stand' }); K.person(gx + 0.6, YF, gz - 0.4, D.ry + Math.PI - 0.2, { pose: 'stand', h: 0.75 }); K.person(gx - 0.6, YF, gz + 0.3, D.ry + Math.PI + 0.3, { pose: 'stand' });
   }
-  { const D = drumAt(0.64); sign('history', D.x + D.nx * 0.04, YF + 2.1, D.z + D.nz * 0.04, 2.6, 1.3, D.ry); const [qx, qz] = off(D, 1.4); K.person(qx, YF, qz, D.ry + Math.PI, { pose: 'stand', phone: 1 }); }
+  { const D = drumAt(0.64); framed('relief', D.x, YF + 2.6, D.z, D.ry, 1.5, 2.25); const [qx, qz] = off(D, 1.4); K.person(qx, YF, qz, D.ry + Math.PI, { pose: 'stand', phone: 1 }); }
+  // the rest of the curved wall: framed posters, pilasters, sconces and a gilt frieze under the coffers
+  [['posterB', 0.12], ['posterD', 0.22], ['posterC', 0.57], ['posterB', 0.71], ['posterD', 0.79], ['posterC', 0.89]].forEach(([k, u]) => { const D = drumAt(u); framed(k, D.x, YF + 2.25, D.z, D.ry, 0.9, 1.2); });
+  drumSeg.forEach((d, i) => {
+    const { a, b, L, ux, uz, nx, nz } = d, ang = Math.atan2(-uz, ux), r = Math.atan2(nx, nz);
+    frieze(a[0], a[1], b[0], b[1], 8.55, 0.78, nx, nz, 0.17);
+    deco('gold', (a[0] + b[0]) / 2 + nx * 0.19, 8.1, (a[1] + b[1]) / 2 + nz * 0.19, L + 0.05, 0.07, 0.08, { ry: ang });
+    if (L < 1.2) return;
+    const px = a[0] + nx * 0.26, pz = a[1] + nz * 0.26; // fluted pilaster on each facet joint
+    deco('flute', px, (YF + 8.15) / 2, pz, 0.46, 8.15 - YF, 0.2, { ry: ang, tile: 0.46 });
+    deco('gold', px, 8.0, pz, 0.62, 0.22, 0.34, { ry: ang }); deco('bronze', px, YF + 0.18, pz, 0.6, 0.36, 0.32, { ry: ang });
+    if (i % 2 === 0) sconce(a[0] + nx * 0.37, YF + 2.7, a[1] + nz * 0.37, r);
+  });
+  // house-side wall of the lobby: pilasters beside the doors, relief panels between them, frieze and reeding
+  {
+    const at = (z, off = 0.16) => { const [x, zz] = pt(RW + off, Math.asin(z / (RW + off))); return [x, zz, Math.atan2(x - CX, zz)]; };
+    for (const z of [0, -7.86, 7.86, -15.72, 15.72]) {
+      const [x, zz, r] = at(z);
+      framed('relief', x, YF + 4.35, zz, r, 1.3, 1.95);
+      for (const s of [-1.35, 1.35]) { const [sx, sz, sr] = at(z + s); sconce(sx, YF + 3.1, sz, sr); }
+      framed(z === 0 ? 'posterB' : Math.abs(z) < 10 ? 'posterC' : 'posterD', x, YF + 1.75, at(z, 0.21)[1], r, 0.8, 1.07);
+    }
+    for (const d of doorZ) for (const s of [-1.55, 1.55]) {
+      const z = d + s; if (Math.abs(z) > ZA - 0.2) continue;
+      const [x, zz, r] = at(z, 0.2);
+      deco('flute', x, (YF + 8.15) / 2, zz, 0.34, 8.15 - YF, 0.12, { ry: r, tile: 0.34 }); deco('gold', x, 8.0, zz, 0.46, 0.2, 0.2, { ry: r });
+    }
+    const N = 30, lim = ZA - 0.05;
+    for (let i = 0; i < N; i++) {
+      const [x0, z0] = at(-lim + (2 * lim * i) / N, 0.16), [x1, z1] = at(-lim + (2 * lim * (i + 1)) / N, 0.16);
+      let nx = CX - (x0 + x1) / 2, nz = -(z0 + z1) / 2; const l = Math.hypot(nx, nz); nx /= l; nz /= l; // wall face looks at the stage
+      const fx = -nx, fz = -nz; // the lobby is on the other side
+      frieze(x0, z0, x1, z1, 8.55, 0.78, fx, fz, 0.03);
+      for (const y of [8.1, YF + 2.46]) deco('gold', (x0 + x1) / 2 + fx * 0.04, y, (z0 + z1) / 2 + fz * 0.04, Math.hypot(x1 - x0, z1 - z0) + 0.02, 0.05, 0.05, { ry: Math.atan2(-(z1 - z0), x1 - x0) });
+    }
+  }
   for (const u of [0.26, 0.42, 0.58, 0.74]) {
     const D = drumAt(u), [x, z] = off(D, 0.45);
     box('velvet', x, YF + 0.22, z, 2.2, 0.44, 0.55, { ry: D.along, tile: 1 }); deco('walnut', x, YF + 0.47, z, 2.25, 0.06, 0.6, { ry: D.along });
@@ -719,19 +893,19 @@ export async function build(ctx, K) {
     const [px, pz] = off(D, 0.5); const ca = Math.cos(D.along), sa = -Math.sin(D.along);
     K.cyl('stone', px + ca * 1.6, YF + 0.35, pz + sa * 1.6, 0.28, 0.22, 0.7, { seg: 10 }); K.add('leaf', new THREE.IcosahedronGeometry(0.55, 1), place(px + ca * 1.6, YF + 1.15, pz + sa * 1.6));
   }
-  // refreshments bar + menu board + queue + standing tables
+  // programme / information counter, queue and standing tables
   {
     const D = drumAt(0.84), [x, z] = off(D, 1.3), ca = Math.cos(D.along), sa = -Math.sin(D.along);
     box('counter', x, YF + 0.55, z, 5.0, 1.1, 0.7, { ry: D.along }); deco('marble', x, YF + 1.13, z, 5.1, 0.06, 0.8, { ry: D.along, tile: 2 });
-    sign('refresh', D.x + D.nx * 0.05, YF + 3.6, D.z + D.nz * 0.05, 2.6, 0.43, D.ry); sign('menu', D.x + D.nx * 0.05 + ca * 1.6, YF + 2.3, D.z + D.nz * 0.05 + sa * 1.6, 1.4, 1.05, D.ry);
-    const [bx, bz] = off(D, 0.4); deco('chrome', bx - ca * 1.5, YF + 1.5, bz - sa * 1.5, 0.5, 0.6, 0.4, { ry: D.along }); deco('white', bx + ca * 0.2, YF + 1.25, bz + sa * 0.2, 1.2, 0.08, 0.3, { ry: D.along });
+    deco('gold', ...off(D, 1.67).slice(0, 1), YF + 0.82, off(D, 1.67)[1], 4.9, 0.06, 0.04, { ry: D.along });
+    for (let k = 0; k < 9; k++) { const s = -2.0 + k * 0.5; deco('white', x + ca * s, YF + 1.19 + (k % 3) * 0.012, z + sa * s, 0.22, 0.05 + (k % 3) * 0.02, 0.3, { ry: D.along }); deco('red', x + ca * s, YF + 1.22 + (k % 3) * 0.022, z + sa * s, 0.2, 0.006, 0.06, { ry: D.along }); }
     for (const s of [-1.2, 0.8]) { const [px, pz] = off(D, 0.75); K.person(px + ca * s, YF, pz + sa * s, D.ry, { pose: 'stand', top: '#111111' }); }
     for (let k = 0; k < 3; k++) { const [qx, qz] = off(D, 2.1 + k * 0.75); K.person(qx + ca * (0.3 * (k % 2)), YF, qz, D.ry + Math.PI, { pose: 'stand', phone: k === 3 ? 1 : 0.2 }); }
     for (const [s, k] of [[-3.2, 3.8], [3.4, 3.4], [0.2, 5.6]]) {
       const [tx, tz] = off(D, k); const cx = tx + ca * s, cz = tz + sa * s;
       K.cyl('chrome', cx, YF + 0.55, cz, 0.04, 0.04, 1.1, { seg: 6 }); K.cyl('white', cx, YF + 1.1, cz, 0.38, 0.38, 0.03, { solid: false, seg: 14 });
       for (let p = 0; p < 3; p++) { const a = p * 2.1 + s; K.person(cx + Math.cos(a) * 0.65, YF, cz + Math.sin(a) * 0.65, yawTo(cx + Math.cos(a) * 0.65, cz + Math.sin(a) * 0.65, cx, cz), { pose: 'stand' }); }
-      K.cyl('white', cx + 0.12, YF + 1.17, cz, 0.04, 0.035, 0.1, { solid: false, seg: 8 });
+      deco('white', cx + 0.1, YF + 1.125, cz, 0.2, 0.012, 0.27, { ry: s });
     }
   }
   // promenade piers (between the house doors), chandeliers, Christmas trees, posters on easels
@@ -739,7 +913,8 @@ export async function build(ctx, K) {
     const [x] = [CX - Math.sqrt(71.5 * 71.5 - z * z)];
     box('lime', x, (YF + 9) / 2, z, 0.9, 9 - YF, 0.9, { tile: 2.4 });
     deco('gold', x, 8.6, z, 1.05, 0.25, 1.05); deco('gold', x, YF + 0.15, z, 1.05, 0.3, 1.05);
-    for (const s of [-1, 1]) deco('lamp', x, 6.0, z + s * 0.47, 0.25, 0.7, 0.04);
+    for (const s of [-1, 1]) { deco('lamp', x, 6.0, z + s * 0.47, 0.25, 0.7, 0.04); deco('gold', x, 6.4, z + s * 0.475, 0.36, 0.06, 0.05); deco('gold', x, 5.6, z + s * 0.475, 0.36, 0.06, 0.05); }
+    for (const s of [-1, 1]) for (const d of [-0.22, 0, 0.22]) { deco('gold', x + s * 0.455, (YF + 8.4) / 2, z + d, 0.012, 8.4 - YF - 0.4, 0.035); }
   }
   for (const z of [0, -9.5, 9.5, -17, 17]) {
     const r = 79, x = CX - Math.sqrt(r * r - z * z);
@@ -773,36 +948,58 @@ export async function build(ctx, K) {
     W('walnut', -15.6, z0, -10.2, z0, YF, YF + 2.5, 0.15, [{ a: 1.0, b: 2.0, y0: YF + 1.0, y1: YF + 2.1 }, { a: 3.4, b: 4.4, y0: YF + 1.0, y1: YF + 2.1 }], { tile: 1.2 });
     for (const x of [-15.6, -10.2]) W('walnut', x, z0, x, z1, YF, YF + 2.5, 0.15, [], { tile: 1.2 });
     deco('gold', -12.9, YF + 2.6, z0, 5.6, 0.2, 0.3);
-    sign(sg > 0 ? 'boxOffice' : 'willCall', -12.9, YF + 3.05, z0 - sg * 0.17, 2.6, 0.43, sg > 0 ? Math.PI : 0);
+    sign(sg > 0 ? 'tickets' : 'boxOffice', -12.9, YF + 3.05, z0 - sg * 0.17, 2.6, 0.43, sg > 0 ? Math.PI : 0);
     for (const x of [-14.1, -11.7]) { deco('marble', x, YF + 1.0, z0 - sg * 0.16, 1.1, 0.05, 0.35); K.add('glow', signGeo(GLOWS.box, 1024, 512, 0.98, 1.08), place(x, YF + 1.55, z0 + sg * 0.03, sg > 0 ? Math.PI : 0)); }
     K.ceiling('walnut', [[-15.6, z0], [-10.2, z0], [-10.2, z1], [-15.6, z1]], YF + 2.5, { tile: 1.2 });
     K.person(-14.1, YF, sg * 27.7, sg > 0 ? Math.PI : 0, { pose: 'stand', top: '#cfb991' });
     if (sg > 0) K.person(-11.7, YF, sg * 27.7, Math.PI, { pose: 'stand', top: '#1c1c1c' });
     const q = sg > 0 ? 4 : 2;
     for (let k = 0; k < q; k++) K.person(-13.7 + (k % 2) * 0.2, YF, sg * (26.2 - k * 0.7), sg > 0 ? 0 : Math.PI, { pose: 'stand', phone: k === 2 ? 1 : 0.2 });
-    // rear exit stair well (from the exterior exit-stair door) down to grade, with limestone balustrades
-    K.stairs('marble', XR, sg * 27.65, 0, -sg, 2.5, 16, YF / 16, 0.26, 0, { solidBelow: true, tile: 1.5 });
-    K.floor('terrazzo', [[-19.05, sg * 27.6], [-16.45, sg * 27.6], [-16.45, sg * 28.45], [-19.05, sg * 28.45]], 0.004, { tile: 3 });
-    for (const x of [-19.05, -16.45]) { deco('marble', x, YF / 2, sg * 26.0, 0.1, YF, 4.9); deco('lime', x, YF + 0.5, sg * 25.95, 0.18, 1.0, 4.9); K.solid(x, sg * 25.95, 0.2, 4.9, { y0: YF, y1: YF + 1.0 }); }
-    K.ceiling('ceil', [[-19.05, sg * 23.5], [-16.45, sg * 23.5], [-16.45, sg * 28.45], [-19.05, sg * 28.45]], 9.0, { tile: 3 });
-    exitSign(XR, 2.9, sg * 28.2, sg > 0 ? Math.PI : 0);
-    if (sg < 0) deco('walnut', XR, 1.3, sg * 28.35, 2.4, 2.6, 0.1);
-    deco('bronze', XR, 2.66, sg * 28.35, 2.6, 0.12, 0.14);
+    // wide stair from the exterior stair door up to the lobby, with limestone balustrades and a glazed entrance
+    const wc = (WX0 + WX1) / 2, ww = WX1 - WX0;
+    K.stairs('marble', wc, sg * 27.65, 0, -sg, ww, 16, YF / 16, 0.26, 0, { solidBelow: true, tile: 1.5 });
+    for (let i = 0; i < 16; i++) deco('carpet', wc, (i + 1) * YF / 16 + 0.008, sg * (27.65 - 0.26 * (i + 0.5)), 2.4, 0.012, 0.265, { tile: 1.2 });
+    K.floor('terrazzo', [[WX0, sg * 27.6], [WX1, sg * 27.6], [WX1, sg * 28.5], [WX0, sg * 28.5]], 0.004, { tile: 3 });
+    for (const x of [WX0, WX1]) {
+      const k = x === WX0 ? 1 : -1;
+      deco('marble', x, YF / 2, sg * 26.0, 0.1, YF, 4.9, { tile: 2 }); deco('lime', x, YF + 0.5, sg * 25.95, 0.18, 1.0, 4.9); K.solid(x, sg * 25.95, 0.2, 4.9, { y0: YF, y1: YF + 1.0 });
+      deco('bronze', x, YF + 1.04, sg * 25.95, 0.22, 0.07, 4.9);
+      K.box('bronze', x + k * 0.14, YF / 2 + 0.95, sg * (27.65 - 2.08), Math.hypot(4.16, YF) + 0.2, 0.05, 0.05, { ry: Math.PI / 2, rz: sg * Math.atan2(YF, 4.16), solid: false });
+      for (const [z, y] of [[27.9, 2.3], [25.2, 3.9]]) sconce(x + k * 0.06, y, sg * z, k * Math.PI / 2);
+    }
+    frieze(WX0, sg * 28.42, WX1, sg * 28.42, 8.55, 0.78, 0, -sg);
+    K.ceiling('ceil', [[WX0, sg * 23.5], [WX1, sg * 23.5], [WX1, sg * 28.45], [WX0, sg * 28.45]], 9.0, { tile: 3 });
+    lantern(wc, sg * 25.6, 9.0, 2.6);
+    if (sg > 0) {
+      glassScreen(WX0, WX1, sg, [XR]);
+      // limestone surround on the outer face (the third-person camera stands just outside, looking in)
+      const zo = sg * (ZO + 0.17);
+      for (const [x0, x1] of [[WX0 - 3.4, WX0], [WX1, WX1 + 3.4]]) {
+        const cx = (x0 + x1) / 2;
+        deco('lime', cx, 3.0, zo, x1 - x0, 6.0, 0.02, { tile: 2.4 }); deco('marble', cx, 0.45, zo + sg * 0.02, x1 - x0, 0.9, 0.03, { tile: 2 });
+        sconce(x0 === WX1 ? x0 + 0.75 : x1 - 0.75, 2.4, zo + sg * 0.02, 0);
+      }
+      for (const x of [WX0 - 0.14, WX1 + 0.14]) deco('flute', x, 2.3, zo + sg * 0.05, 0.28, 4.6, 0.1, { tile: 0.28 });
+      deco('lime', wc, 4.72, zo + sg * 0.05, ww + 0.9, 0.5, 0.14);
+      frieze(WX0 - 0.45, zo + sg * 0.14, WX1 + 0.45, zo + sg * 0.14, 4.72, 0.4, 0, sg);
+    }
+    else { deco('walnut', XR, 1.3, sg * 28.35, 2.4, 2.6, 0.1); deco('bronze', XR, 2.66, sg * 28.35, 2.6, 0.12, 0.14); framed('relief', wc, 4.9, sg * 28.4, 0, 1.6, 2.4); }
+    exitSign(XR, 2.82, sg * (sg > 0 ? 28.41 : 28.2), sg > 0 ? Math.PI : 0, 'bronze');
   }
   // walkers through the foyer and on the promenade / cross-aisle / front walkway
   const loop = []; for (let i = 0; i <= 16; i++) { const u = 0.12 + 0.76 * i / 16, D = drumAt(u); loop.push(off(D, 7.0)); }
   for (let k = 0; k < 5; k++) K.walker(loop, { y: YF, pingpong: true, offset: k * 11 });
-  const prom = []; for (let i = 0; i <= 12; i++) prom.push(pt(68.5, -0.28 + 0.56 * i / 12));
+  const prom = []; for (let i = 0; i <= 12; i++) prom.push(pt(67.6, -0.28 + 0.56 * i / 12));
   for (let k = 0; k < 3; k++) K.walker(prom, { y: YF, pingpong: true, offset: k * 9, speed: 1.0 });
-  K.walker([[-13, 24.2], [-17.5, 22.5], [-24, 17], [-30, 10]], { y: YF, pingpong: true, offset: 3 });
-  K.walker([[-13, -24.2], [-17.5, -22.5], [-24, -17], [-30, -10]], { y: YF, pingpong: true, offset: 5 });
+  K.walker([[-13, 24.9], [-15.2, 22.85], [-17.5, 21.7], [-22.5, 18], [-28, 11], [-30, 10]], { y: YF, pingpong: true, offset: 3 });
+  K.walker([[-13, -24.9], [-15.2, -22.85], [-17.5, -21.7], [-22.5, -18], [-28, -11], [-30, -10]], { y: YF, pingpong: true, offset: 5 });
   const cross = []; for (let i = 0; i <= 10; i++) cross.push(pt(64.75, -0.3 + 0.6 * i / 10));
   K.walker(cross, { y: YF, pingpong: true, speed: 0.8, top: '#5a1f24' });
   const front = []; for (let i = 0; i <= 8; i++) front.push(pt(23.05, -0.5 + 1.0 * i / 8));
   K.walker(front, { y: 0, pingpong: true, speed: 0.7, top: '#5a1f24' });
   // ushers with flashlights at the heads of the aisles (rear cross-aisle) and in the balcony
   for (const z of [-11.79, -3.93, 3.93, 11.79]) { const [x, zz] = pt(64.6, Math.asin(z / 64.6)); K.person(x, YF, zz, yawTo(x, zz, 30, 0), { pose: 'stand', top: '#5a1f24' }); }
-  for (const z of [-11.79, 11.79]) { const r = B2.r0 + B2.n * B2.dr + 0.3, [x, zz] = pt(r, Math.asin(z / r)); K.person(x, YREAR, zz, yawTo(x, zz, 30, 0), { pose: 'stand', top: '#5a1f24' }); }
+  for (const z of [-11.79, 11.79]) { const r = B2.r0 + B2.n * B2.dr - 0.15, [x, zz] = pt(r, Math.asin(z / r)); K.person(x, YREAR, zz, yawTo(x, zz, 30, 0), { pose: 'stand', top: '#5a1f24' }); }
   { const r = 62.6, [x, z] = pt(r, Math.asin(4 / r)); K.person(x, YX, z, yawTo(x, z, 30, 0), { pose: 'stand', top: '#5a1f24' }); K.person(x + 0.5, YX, z - 0.8, yawTo(x, z, 30, 0), { pose: 'stand' }); }
 
   // ================================================================================= CROWD

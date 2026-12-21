@@ -367,10 +367,10 @@ export function build(ctx, lm) {
   const roof = wx(new THREE.MeshStandardMaterial({ map: roofTex(), roughness: 0.42, metalness: 0.55 }), { wet: 0.05, snow: 0.6 });
   const plaqT = plaqueTextures('btBronze', 400, 540, [
     // the real plaque honours Heavilon Hall, whose four bells hang in the belfry, and the Class of 1948 gift
-    { text: 'PURDUE', font: 'bold 64px Georgia, serif', y: 0.15 }, { text: 'BELL TOWER', font: 'bold 48px Georgia, serif', y: 0.26 },
-    { text: '"ONE BRICK HIGHER"', font: 'italic 30px Georgia, serif', y: 0.38 }, { text: 'THE HEAVILON BELLS', font: '28px Georgia, serif', y: 0.5 },
-    { text: 'GIFT OF THE CLASS OF 1948', font: '24px Georgia, serif', y: 0.62 },
-    { text: 'OCTOBER 14, 1995', font: 'bold 34px Georgia, serif', y: 0.74 }, { text: 'PURDUE UNIVERSITY', font: '26px Georgia, serif', y: 0.87 },
+    { text: 'DEDICATED', font: 'bold 40px Georgia, serif', y: 0.13 }, { text: 'OCTOBER 14, 1995', font: 'bold 34px Georgia, serif', y: 0.22 },
+    { text: 'Made possible with a leadership gift', font: 'italic 22px Georgia, serif', y: 0.36 }, { text: 'from the Class of 1948', font: 'italic 22px Georgia, serif', y: 0.43 },
+    { text: 'The Heavilon Hall bells now ring', font: '23px Georgia, serif', y: 0.58 }, { text: 'again in the belfry above', font: '23px Georgia, serif', y: 0.65 },
+    { text: 'TIME CAPSULE BELOW', font: 'bold 28px Georgia, serif', y: 0.8 }, { text: 'TO BE OPENED IN 2095 A.D.', font: '24px Georgia, serif', y: 0.88 },
   ], { stone: false });
   const clockMap = clockFaceTex();
   const clock = night.add(new THREE.MeshStandardMaterial({ map: clockMap, emissiveMap: clockMap, emissive: 0xfff3d6, roughness: 0.45 }), 0.0, 1.6);

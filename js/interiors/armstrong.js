@@ -8,11 +8,16 @@
 //  * the full-scale Apollo 1 command module replica (on loan from the Kansas Cosmosphere) hanging in the atrium,
 //    honouring Purdue alumni Gus Grissom and Roger Chaffee and their crewmate Ed White;
 //  * the Boeing X-20 Dyna-Soar replica hung near it (installed 2014);
-//  * the Apollo 17 lunar sample case (loaned through Martha Chaffee), the Lafayette (Mars) meteorite case, a mural
-//    honouring Roger Chaffee, a "Cradle of Astronauts" wall of Purdue astronauts, the dedication plaque;
+//  * the Apollo 17 lunar sample (loaned through Martha Chaffee) at the centre of the curved, floor-to-ceiling,
+//    ~50 ft first-floor exhibit (the College's "Because Dreams Need Doing" interactive exhibit);
+//  * from photos of the atrium: red brick with a limestone band, the "Herman & Heddy Kurz Atrium" lettering, the
+//    13'9" x 7'9" LED video wall over a doorway, the framed National Medals portraits, a light polished floor, the
+//    white-framed glass curtain wall and glazed roof, wood benches, study booths along the glass, exposed concrete
+//    walkways crossing the atrium on levels 2 and 3 and exposed ducts; the patents wall by the atrium;
 //  * the departments housed here (Aeronautics & Astronautics, Materials Engineering, Engineering Education,
 //    First-Year Engineering, EPICS, Women in Engineering, Minority Engineering Program, the Dean's office) as
 //    room signage, the ground-floor main corridor with classroom / lab doors, and the two-storey south-court lobby.
+// Room numbers and exact positions are a plausible layout, not a survey.
 import * as THREE from 'three';
 import { makeArt, makeSigns } from './armstrong_art.js';
 
@@ -54,12 +59,12 @@ export function meta(ctx) {
 }
 
 // ---------------------------------------------------------------- materials
-function materials(K, artTex, signTex) {
+function materials(K, artTex, signTex, ledTex) {
   const tz = K.tex('terrazzo', 512, 512, (g, w, h) => {
-    const r = rng(11); g.fillStyle = '#d4cfc5'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 40; i++) { const x = r() * w, y = r() * h, rad = 30 + r() * 80, gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, `rgba(${r() < 0.5 ? '255,255,255' : '150,140,125'},0.10)`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, 2 * rad, 2 * rad); }
-    const cols = ['#8f887c', '#f6f3ec', '#5f5b55', '#b8a079', '#e8e2d5', '#a39c90', '#3f3c38'];
-    for (let i = 0; i < 14000; i++) { g.fillStyle = cols[Math.floor(r() * cols.length)]; const s = r() < 0.1 ? 3 + r() * 3 : 1 + r() * 1.8; g.fillRect(r() * w, r() * h, s, s * (0.6 + r() * 0.8)); }
+    const r = rng(11); g.fillStyle = '#cbc9c4'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 40; i++) { const x = r() * w, y = r() * h, rad = 30 + r() * 80, gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, `rgba(${r() < 0.5 ? '255,255,255' : '130,128,122'},0.08)`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, 2 * rad, 2 * rad); }
+    const cols = ['#a9a59d', '#eceae4', '#918e88', '#dddad3', '#b7b3aa'];
+    for (let i = 0; i < 8000; i++) { g.fillStyle = cols[Math.floor(r() * cols.length)]; const s = 1 + r() * 1.6; g.fillRect(r() * w, r() * h, s, s); }
   });
   const ct = K.tex('ceilTile', 256, 256, (g, w, h) => {
     const r = rng(5); g.fillStyle = '#f1f0ec'; g.fillRect(0, 0, w, h);
@@ -72,8 +77,15 @@ function materials(K, artTex, signTex) {
     g.fillStyle = '#bcb09b'; for (const y of [0, 128, 256, 384]) g.fillRect(0, y, w, 3); for (const x of [0, 256]) g.fillRect(x, 0, 3, h);
   });
   const br = K.tex('brick', 512, 512, (g, w, h) => {
-    const r = rng(3); g.fillStyle = '#cbbfae'; g.fillRect(0, 0, w, h); const bw = 64, bh = 512 / 24;
-    for (let row = 0; row < 24; row++) for (let c = -1; c < 9; c++) { const x = c * bw + (row % 2 ? bw / 2 : 0), v = r(); g.fillStyle = `rgb(${(122 + v * 40) | 0},${(50 + v * 18) | 0},${(38 + v * 12) | 0})`; g.fillRect(x + 2, row * bh + 2, bw - 4, bh - 4); }
+    const r = rng(3); g.fillStyle = '#a89c90'; g.fillRect(0, 0, w, h); const bw = 64, bh = 512 / 24;
+    for (let row = 0; row < 24; row++) {
+      const vals = []; for (let c = 0; c < 8; c++) vals.push([r(), r()]);
+      for (let c = -1; c < 9; c++) {
+        const x = c * bw + (row % 2 ? bw / 2 : 0), [v, q] = vals[(c + 8) % 8], k = q < 0.14 ? 0.68 : 1;
+        g.fillStyle = `rgb(${((106 + v * 50) * k) | 0},${((44 + v * 20) * k) | 0},${((36 + v * 12) * k) | 0})`; g.fillRect(x + 1.5, row * bh + 1.5, bw - 3, bh - 3);
+        g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(x + 1.5, row * bh + bh - 4, bw - 3, 2.5);
+      }
+    }
   });
   const wd = K.tex('wood', 256, 256, (g, w, h) => {
     const r = rng(9); g.fillStyle = '#b48552'; g.fillRect(0, 0, w, h);
@@ -92,6 +104,25 @@ function materials(K, artTex, signTex) {
     for (let k = 0; k < 4; k++) { g.fillStyle = '#2b2d31'; g.fillRect(((k * 0.25 + 0.125) * w) - 14, h * 0.2, 28, 22); }
     g.fillStyle = 'rgba(30,30,34,0.85)'; g.font = 'bold 26px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('UNITED STATES', w * 0.5, h * 0.75);
   });
+  const sk = K.tex('roofSky', 512, 512, (g, w, h) => {
+    const r = rng(21); g.fillStyle = '#9fb8d0'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) { const x = r() * w, y = r() * h, rad = 30 + r() * 90, gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, `rgba(236,240,245,${0.25 + r() * 0.3})`); gr.addColorStop(1, 'rgba(236,240,245,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, 2 * rad, 2 * rad); }
+  });
+  const bf = K.tex('boothFab', 256, 256, (g, w, h) => {
+    const r = rng(31); g.fillStyle = '#5c544c'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 4) { g.fillStyle = ['#3f3a36', '#8b7c66', '#6d6258', '#b0a083', '#4b4641'][Math.floor(r() * 5)]; g.fillRect(0, y, w, 2 + r() * 2); }
+    for (let i = 0; i < 3000; i++) { g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(r() * w, r() * h, 2, 1); }
+  });
+  K.mat('skyRoof', { color: '#000000', emissive: '#ffffff', emissiveMap: sk, emissiveIntensity: 0.62, roughness: 0.3 });
+  K.mat('boothFab', { map: bf, roughness: 1 });
+  K.mat('limestone', { color: '#cfc0a2', roughness: 0.85 });
+  K.mat('concreteExp', { map: tz, color: '#aaa59c', roughness: 0.85 });
+  K.mat('joint', { color: '#8d8a84', roughness: 0.35, metalness: 0.5 });
+  K.mat('duct', { color: '#b4babf', roughness: 0.38, metalness: 0.65 });
+  K.mat('trash', { color: '#17181a', roughness: 0.45, metalness: 0.3 });
+  K.mat('artLit', { map: artTex, emissive: '#ffffff', emissiveMap: artTex, emissiveIntensity: 0.55, roughness: 0.5 });
+  K.mat('artFlat', { map: artTex, transparent: true, alphaTest: 0.35, emissive: '#ffffff', emissiveMap: artTex, emissiveIntensity: 0.16, roughness: 0.55 });
+  K.mat('led', { color: '#000000', emissive: '#ffffff', emissiveMap: ledTex, emissiveIntensity: 0.95, roughness: 0.35 });
   K.mat('terrazzo', { map: tz, roughness: 0.3 });
   K.mat('terrazzoDk', { map: tz, color: '#6f6b64', roughness: 0.32 });
   K.mat('tread', { map: tz, color: '#c4bfb5', roughness: 0.35 });
@@ -108,7 +139,6 @@ function materials(K, artTex, signTex) {
   K.mat('glass', new THREE.MeshStandardMaterial({ color: '#d5ecef', transparent: true, opacity: 0.2, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false }));
   K.mat('glassWin', new THREE.MeshStandardMaterial({ color: '#c4dde6', transparent: true, opacity: 0.1, roughness: 0.03, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false }));
   K.mat('light', { color: '#ffffff', emissive: '#fff4e0', emissiveIntensity: 2.2, roughness: 0.4 });
-  K.mat('lightCool', { color: '#ffffff', emissive: '#eef4ff', emissiveIntensity: 1.5 });
   K.mat('signs', { map: signTex, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: 0.3, roughness: 0.5 });
   K.mat('signsGlow', { map: signTex, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: 1.2, roughness: 0.4 });
   K.mat('art', { map: artTex, emissive: '#ffffff', emissiveMap: artTex, emissiveIntensity: 0.18, roughness: 0.6 });
@@ -138,9 +168,9 @@ function materials(K, artTex, signTex) {
 // ---------------------------------------------------------------- build
 export async function build(ctx, K) {
   const R = rng(1969);
-  const { tex: artTex, R: ART } = makeArt();
+  const { tex: artTex, R: ART, led: ledTex } = makeArt();
   const { tex: signTex, S: SG } = makeSigns();
-  materials(K, artTex, signTex);
+  materials(K, artTex, signTex, ledTex);
 
   // ---------- primitives
   const D = (m, x, y, z, w, h, d, ry = 0, o = {}) => K.box(m, x, y, z, w, h, d, { ry, solid: false, ...o });
@@ -357,11 +387,19 @@ export async function build(ctx, K) {
 
   // ================================================================ KURZ ATRIUM shell
   K.floor('terrazzo', ATRIUM, 0, { tile: 2.5 });
-  // dark terrazzo border bands along the walls
-  K.floor('terrazzoDk', [[XW + 0.15, ZN + 0.15], [G0[0] - 0.2, ZN + 0.15], [G0[0] - 0.2, ZN + 0.5], [XW + 0.15, ZN + 0.5]], 0.004, { tile: 2.5 });
-  K.floor('terrazzoDk', [[XW + 0.15, ZS - 0.15], [E1[0] - 0.1, ZS - 0.15], [E1[0] - 0.1, ZS - 0.5], [XW + 0.15, ZS - 0.5]], 0.004, { tile: 2.5 });
-  K.floor('terrazzoDk', [[XW + 0.15, ZN + 0.5], [XW + 0.5, ZN + 0.5], [XW + 0.5, ZS - 0.5], [XW + 0.15, ZS - 0.5]], 0.004, { tile: 2.5 });
-  K.ceiling('white', ATRIUM, TOP); K.solidPoly(ATRIUM, TOP, TOP + 0.5);
+  // where a line x = v (axis 0) or z = v (axis 1) enters and leaves the atrium plan
+  const chord = (axis, v) => {
+    const out = [];
+    for (let i = 0; i < ATRIUM.length; i++) { const a = ATRIUM[i], b = ATRIUM[(i + 1) % ATRIUM.length]; if ((a[axis] > v) !== (b[axis] > v)) out.push(a[1 - axis] + (b[1 - axis] - a[1 - axis]) * (v - a[axis]) / (b[axis] - a[axis])); }
+    return out.sort((p, q) => p - q);
+  };
+  // control joints in the polished floor
+  for (let x = XW + 3.6; x < 82; x += 3.6) { const c = chord(0, x); if (c.length === 2) D('joint', x, 0.002, (c[0] + c[1]) / 2, 0.022, 0.003, c[1] - c[0] - 0.3); }
+  for (let z = ZN + 3.6; z < ZS - 0.5; z += 3.6) { const c = chord(1, z); if (c.length === 2) D('joint', (c[0] + c[1]) / 2, 0.0025, z, c[1] - c[0] - 0.3, 0.003, 0.022); }
+  // glazed roof: sky panels in a white steel grid
+  K.ceiling('skyRoof', ATRIUM, TOP, { tile: 24 }); K.solidPoly(ATRIUM, TOP, TOP + 0.5);
+  for (let x = XW + 1.5; x < 82; x += 1.5) { const c = chord(0, x); if (c.length === 2) D('steel', x, TOP - 0.06, (c[0] + c[1]) / 2, 0.06, 0.1, c[1] - c[0]); }
+  for (let z = ZN + 2.4; z < ZS - 0.3; z += 2.4) { const c = chord(1, z); if (c.length === 2) D('steel', (c[0] + c[1]) / 2, TOP - 0.09, z, c[1] - c[0], 0.14, 0.09); }
   // north (exterior) wall: tall paired windows on each level toward Stadium Ave
   const winX = [47.5, 53.5, 59.5], winY = [[0.9, 4.2], [6.3, 9.9], [11.5, 15.3]], wo = [];
   for (const wx of winX) wo.push({ a: wx - XW + 0.15 - 1.5, b: wx - XW + 0.15 + 1.5, y0: winY[0][0], y1: winY[2][1] });
@@ -370,11 +408,15 @@ export async function build(ctx, K) {
   for (const wx of winX) for (const [y0, y1] of winY) {
     K.plane('glassWin', wx, (y0 + y1) / 2, ZN, 3.0, y1 - y0);
     D('alu', wx, (y0 + y1) / 2, ZN + 0.05, 0.07, y1 - y0, 0.1); D('alu', wx, (y0 + y1) / 2, ZN + 0.05, 3.0, 0.06, 0.1);
-    D('cream', wx, y0 - 0.04, ZN + 0.12, 3.1, 0.08, 0.3);
+    D('limestone', wx, y0 - 0.06, ZN + 0.14, 3.2, 0.12, 0.32);
+    D('limestone', wx, y1 + 0.11, ZN + 0.165, 3.3, 0.22, 0.04);
     for (const s of [-1, 1]) D('alu', wx + s * 1.47, (y0 + y1) / 2, ZN + 0.06, 0.06, y1 - y0, 0.12);
   }
-  // west (cream limestone panel) wall with the main corridor opening; south wall; short brick wall by the nose
-  K.wall('cream', XW, ZS + 0.15, XW, ZN - 0.15, { h: TOP, t: 0.3, tile: 3, openings: [{ a: ZS + 0.15 - 1.6, b: ZS + 0.15 + 1.6, y0: 0, y1: 3.6 }] });
+  // west brick wall with the doorway to the main corridor (LED wall above it); limestone-panel south wall; brick by the nose
+  K.wall('brick', XW, ZS + 0.15, XW, ZN - 0.15, { h: TOP, t: 0.3, tile: 1.6, openings: [{ a: ZS + 0.15 - 1.6, b: ZS + 0.15 + 1.6, y0: 0, y1: 2.55 }] });
+  for (const [z0, z1] of [[-6.95, -6.75], [-3.25, -1.75], [1.75, ZS - 0.15]]) D('limestone', XW + 0.165, 1.26, (z0 + z1) / 2, 0.03, 0.22, z1 - z0);
+  for (const [x0, x1] of [[XW + 0.15, 46], [49, 52], [55, 58], [61, G0[0]]]) D('limestone', (x0 + x1) / 2, 1.26, ZN + 0.165, x1 - x0, 0.22, 0.03);
+  for (const s of [-1, 1]) D('limestone', XW + 0.17, 1.27, s * 1.68, 0.06, 2.54, 0.16);
   K.wall('cream', E1[0] + 0.2, ZS, XW - 0.15, ZS, { h: TOP, t: 0.3, tile: 3 });
   K.wall('brick', G1[0] + 0.15, G1[1] - 0.2, E1[0], E1[1], { h: TOP, t: 0.3, tile: 1.6 });
   // ---- the NE glass curtain wall (inner face) with mullions aligned to the exterior's 1.5 m grid
@@ -385,14 +427,14 @@ export async function build(ctx, K) {
   for (let k = 0; k < 24; k++) {
     const t = GL - 1.5 * k; if (t < T0 + 0.05 || t > T1 - 0.05) continue;
     const [mx, mz] = gpt(t, GIN + 0.09), inDoor = t > tD0 + 0.1 && t < tD1 - 0.1;
-    D('steelDk', mx, inDoor ? (TOP + 3.3) / 2 : TOP / 2, mz, 0.09, inDoor ? TOP - 3.3 : TOP, 0.18, gry);
+    D('steel', mx, inDoor ? (TOP + 3.3) / 2 : TOP / 2, mz, 0.09, inDoor ? TOP - 3.3 : TOP, 0.18, gry);
   }
-  for (const y of [0.1, 3.3, 5.4, 10.6, 15.6]) { const [mx, mz] = [gcx + GI[0] * 0.09, gcz + GI[1] * 0.09]; D('steelDk', mx, y, mz, gw, y < 0.2 ? 0.2 : 0.12, 0.18, gry); }
+  for (const y of [0.1, 3.3, 5.4, 8.0, 10.6, 13.1, 15.6]) { const [mx, mz] = [gcx + GI[0] * 0.09, gcz + GI[1] * 0.09]; D('steel', mx, y, mz, gw, y < 0.2 ? 0.2 : 0.12, 0.18, gry); }
   // entrance: two pairs of automatic sliding doors
-  for (let i = 0; i <= 4; i++) { const [mx, mz] = gpt(tD0 + i * 1.75, GIN + 0.1); D('steelDk', mx, 1.65, mz, 0.1, 3.3, 0.2, gry); }
-  for (let i = 0; i < 4; i++) { const [mx, mz] = gpt(tD0 + 0.875 + i * 1.75, GIN + 0.12); D('stainless', mx, 1.0, mz, 1.2, 0.04, 0.04, gry); D('steelDk', mx, 0.1, mz, 1.65, 0.16, 0.08, gry); }
+  for (let i = 0; i <= 4; i++) { const [mx, mz] = gpt(tD0 + i * 1.75, GIN + 0.1); D('steel', mx, 1.65, mz, 0.1, 3.3, 0.2, gry); }
+  for (let i = 0; i < 4; i++) { const [mx, mz] = gpt(tD0 + 0.875 + i * 1.75, GIN + 0.12); D('stainless', mx, 1.0, mz, 1.2, 0.04, 0.04, gry); D('steel', mx, 0.1, mz, 1.65, 0.16, 0.08, gry); }
   { const [mx, mz] = gpt(GL / 2, GIN + 1.4); D('rubber', mx, 0.006, mz, 7.2, 0.012, 2.4, gry); }
-  { const [mx, mz] = gpt(GL / 2, GIN + 0.12); D('steelDk', mx, 3.6, mz, 7.4, 0.5, 0.25, gry); }
+  { const [mx, mz] = gpt(GL / 2, GIN + 0.12); D('steel', mx, 3.6, mz, 7.4, 0.5, 0.25, gry); }
 
   // ---- balconies (levels 2 & 3), fascias, soffits with downlights, railings
   for (const L of [L2, L3]) {
@@ -409,9 +451,29 @@ export async function build(ctx, K) {
   baseboard(XW + 0.15, ZN + 0.16, XW + 0.15, -1.6, 0); baseboard(XW + 0.15, 1.6, XW + 0.15, ZS - 0.16, 0); baseboard(XW + 0.16, ZS - 0.15, E1[0], ZS - 0.15, 0); baseboard(XW + 0.16, ZN + 0.15, G0[0], ZN + 0.15, 0);
   // level-2 rails (gaps: grand stair arrival, stair to level 3)
   railLine(XB - 0.06, ZN + 0.12, XB - 0.06, ZB + 0.06, L2, [[-2 - (ZN + 0.12), 1.0 - (ZN + 0.12)]]);
-  railLine(XB - 0.06, ZB + 0.06, GB[0] - 0.15, ZB + 0.06, L2, [[63.7 - (XB - 0.06), 66.4 - (XB - 0.06)]]);
+  const BX0 = 55, BX1 = 57.4, bgap = [BX0 - (XB - 0.06), BX1 - (XB - 0.06)]; // the two crossing walkways
+  railLine(XB - 0.06, ZB + 0.06, GB[0] - 0.15, ZB + 0.06, L2, [bgap, [63.7 - (XB - 0.06), 66.4 - (XB - 0.06)]]);
   railLine(XB - 0.06, ZN + 0.12, XB - 0.06, ZB + 0.06, L3, [[-14.6 - (ZN + 0.12), -12.12 - (ZN + 0.12)]]);
-  railLine(XB - 0.06, ZB + 0.06, GB[0] - 0.15, ZB + 0.06, L3);
+  railLine(XB - 0.06, ZB + 0.06, GB[0] - 0.15, ZB + 0.06, L3, [bgap]);
+  // exposed concrete walkways crossing the atrium on levels 2 and 3
+  for (const L of [L2, L3]) {
+    const cx = (BX0 + BX1) / 2, cz = (ZN + ZB) / 2, len = ZB - ZN;
+    D('concreteExp', cx, L - 0.26, cz, BX1 - BX0, 0.5, len - 0.02, 0, { tile: 2 });
+    K.floor('terrazzo', [[BX0, ZN], [BX1, ZN], [BX1, ZB], [BX0, ZB]], L + 0.002, { tile: 2.5 });
+    K.walkable([[BX0, ZN], [BX1, ZN], [BX1, ZB + 0.12], [BX0, ZB + 0.12]], L, SLAB);
+    railLine(BX0 + 0.06, ZN + 0.16, BX0 + 0.06, ZB + 0.06, L); railLine(BX1 - 0.06, ZN + 0.16, BX1 - 0.06, ZB + 0.06, L);
+    for (let z = ZN + 1.8; z < ZB - 0.5; z += 3) D('light', cx, L - 0.52, z, 0.22, 0.02, 0.22);
+    door(cx, ZN + 0.15, 0, 1, { y: L, mat: 'steel', solidLeaf: true });
+  }
+  // exposed ductwork under the balconies and beside the glazed roof
+  const duct = (x0, z0, x1, z1, y, rad, m = 'duct') => {
+    const along = Math.abs(x1 - x0) > Math.abs(z1 - z0), len = Math.hypot(x1 - x0, z1 - z0);
+    K.cyl(m, (x0 + x1) / 2, y, (z0 + z1) / 2, rad, rad, len, { seg: 10, solid: false, rx: along ? 0 : Math.PI / 2, rz: along ? Math.PI / 2 : 0 });
+    for (let s = 1; s < len - 0.5; s += 2.4) { const px = x0 + (x1 - x0) * s / len, pz = z0 + (z1 - z0) * s / len; K.cyl('joint', px, y, pz, rad + 0.015, rad + 0.015, 0.05, { seg: 10, solid: false, rx: along ? 0 : Math.PI / 2, rz: along ? Math.PI / 2 : 0 }); }
+  };
+  for (const L of [L2, L3]) { duct(49, ZN + 0.4, 49, ZB - 0.4, L - SLAB - 0.22, 0.2); duct(XB + 0.6, 6.6, 78.6, 6.6, L - SLAB - 0.24, 0.22); }
+  duct(44.55, ZN + 0.4, 44.55, ZS - 0.4, TOP - 1.1, 0.3); duct(45.3, ZS - 0.55, 79.4, ZS - 0.55, TOP - 1.1, 0.3);
+  duct(44.5, ZS - 0.3, 79.4, ZS - 0.3, TOP - 1.55, 0.05, 'red');
 
   // ---- monumental open stair: ground -> level 2 along the south balcony (two flights, mid landing)
   flight(53, 2.2, 1, 0, 2.8, 15, 0.18, 0.29, 0);
@@ -428,7 +490,6 @@ export async function build(ctx, K) {
 
   // ---- atrium roof structure: exposed white steel beams, skylight slots, big drum pendants
   for (const z of [-17, -12, -7, -2, 3, 8]) { const xe = Math.min(gpt(tAtZ(z), GIN)[0], z > 5.5 ? E1[0] + (G1[0] - E1[0]) * (ZS - z) / (ZS - G1[1]) : 1e9) - 0.2; D('steel', (XW + xe) / 2, TOP - 0.35, z, xe - XW, 0.7, 0.3); }
-  for (const z of [-14.5, -9.5, -4.5, 0.5]) { const xe = gpt(tAtZ(z), GIN)[0] - 1.0; D('lightCool', (XB + 1 + xe) / 2, TOP - 0.01, z, xe - XB - 1, 0.02, 1.4); }
   for (const [px, pz] of [[55.5, -4.5], [70, 0], [56, -18], [75, -1.5]]) { cyl('cable', px, (TOP + 13.6) / 2, pz, 0.01, TOP - 13.6, 4); K.cyl('white', px, 13.4, pz, 0.75, 0.75, 0.4, { seg: 20, solid: false, open: true }); K.cyl('light', px, 13.22, pz, 0.72, 0.72, 0.03, { seg: 20, solid: false }); }
 
   // ================================================================ exhibits
@@ -469,8 +530,8 @@ export async function build(ctx, K) {
     for (const [lx, lz] of [[2.5, 0], [-3.2, 2.2], [-3.2, -2.2]]) { v.set(lx, 0.3, lz).applyMatrix4(M); cyl('cable', v.x, (v.y + TOP) / 2, v.z, 0.012, TOP - v.y, 4); }
   }
   // ---- Apollo 17 lunar sample and the Lafayette (Mars) meteorite in pedestal cases
-  const exhibitCase = (x, z, card, rockMat, rs) => {
-    const f = [73.8 - x, -6.7 - z], fl = Math.hypot(f[0], f[1]); f[0] /= fl; f[1] /= fl; const ry = ryOf(f[0], f[1]);
+  const exhibitCase = (x, z, card, rockMat, rs, f) => {
+    const ry = ryOf(f[0], f[1]);
     D('blackMetal', x, 0.5, z, 0.62, 1.0, 0.62, ry); D('stainless', x, 1.01, z, 0.66, 0.02, 0.66, ry);
     D('glass', x, 1.3, z, 0.5, 0.56, 0.5, ry); D('stainless', x, 1.59, z, 0.52, 0.02, 0.52, ry);
     cyl('stainless', x, 1.06, z, 0.06, 0.09, 12); D('light', x, 1.57, z, 0.2, 0.01, 0.2, ry);
@@ -481,44 +542,59 @@ export async function build(ctx, K) {
     K.solid(x, z, 0.66, 0.66, { ry, y0: 0, y1: 1.6 });
     stand(...rot(x, z, ry, 0.25, 1.0), ry + Math.PI - 0.2); if (R() < 0.7) stand(...rot(x, z, ry, -0.4, 0.95), ry + Math.PI + 0.3);
   };
-  exhibitCase(69.6, -9.0, ART.moonCard, 'rock', 0.035);
-  exhibitCase(67.2, -10.1, ART.marsCard, 'rockMars', 0.06);
+  // the curved floor-to-ceiling exhibit on the first floor, with the Apollo 17 lunar sample at its centre
+  {
+    const za = -19.05, zb = -6.95, hx = (z) => 44.45 + 1.95 * ((z + 13) / 6.05) ** 2, n = 16, len0 = zb - za;
+    for (let i = 0; i < n; i++) {
+      const z0 = za + len0 * i / n, z1 = za + len0 * (i + 1) / n, x0 = hx(z0), x1 = hx(z1), len = Math.hypot(x1 - x0, z1 - z0);
+      const ux = (x1 - x0) / len, uz = (z1 - z0) / len, nx = uz, nz = -ux, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, ra = ryAlong(ux, uz);
+      D('blackMetal', cx, 2.45, cz, len + 0.03, 4.9, 0.08, ra);
+      Q('artLit', subUV(ART.exhibit, (zb - z1) / len0, (zb - z0) / len0), cx + nx * 0.055, 2.55, cz + nz * 0.055, len + 0.006, 4.5, ryOf(nx, nz));
+      D('stainless', cx + nx * 0.06, 0.14, cz + nz * 0.06, len + 0.02, 0.28, 0.06, ra);
+      D('light', cx + nx * 0.12, 4.86, cz + nz * 0.12, len, 0.04, 0.08, ra);
+      K.solid(cx, cz, len + 0.03, 0.2, { ry: ra, y0: 0, y1: 4.9 });
+    }
+    D('blackMetal', (XW + 0.15 + hx(zb)) / 2, 2.45, zb, hx(zb) - XW - 0.15, 4.9, 0.08); K.solid((XW + 0.15 + hx(zb)) / 2, zb, hx(zb) - XW - 0.15, 0.14, { y0: 0, y1: 4.9 });
+  }
+  exhibitCase(45.35, -13, ART.moonCard, 'rock', 0.035, [1, 0]);
   // Apollo 1 memorial lectern under the capsule
   { const x = 63.4, z = -9.0, ry = ryOf(0.45, 0.89); D('steelDk', x, 0.55, z, 0.12, 1.1, 0.12, ry); const [a, b] = rot(x, z, ry, 0, 0.05); D('steelDk', a, 1.12, b, 0.7, 0.04, 0.42, ry, { rx: 0.45 }); const [c, d] = rot(x, z, ry, 0, 0.06); Q('art', ART.apollo1, c, 1.145, d, 0.64, 0.32, ry, -Math.PI / 2 + 0.45); K.solidCircle(x, z, 0.3, 0, 1.2); stand(...rot(x, z, ry, 0.1, 0.85), ry + Math.PI); }
   // digital directory kiosk near the entrance
   { const x = 69.6, z = -2.4, ry = ryOf(0.86, -0.5); D('blackMetal', x, 0.85, z, 0.62, 1.7, 0.12, ry); const [a, b] = rot(x, z, ry, 0, 0.062); Q('screen', ART.directory, a, 1.15, b, 0.52, 0.52, ry); D('blackMetal', x, 0.02, z, 0.7, 0.04, 0.45, ry); K.solid(x, z, 0.62, 0.2, { ry, y0: 0, y1: 1.7 }); }
-  // freestanding showcases: models of Purdue engineering milestones
-  for (const [x, z] of [[70.6, 1.7], [74.6, 1.9]]) {
-    D('wood', x, 0.45, z, 1.6, 0.9, 0.7, 0, { tile: 1.2 }); D('glass', x, 1.35, z, 1.56, 0.9, 0.66); D('stainless', x, 1.81, z, 1.6, 0.03, 0.7); D('light', x, 1.79, z, 1.2, 0.01, 0.3);
-    K.solid(x, z, 1.6, 0.7, { y0: 0, y1: 1.82 });
-    // Saturn V model + Purdue airplane model
-    for (const [h, r, y] of [[0.42, 0.06, 1.11], [0.24, 0.05, 1.44], [0.14, 0.04, 1.63]]) cyl('white', x - 0.45, y, z, r, h, 10);
-    K.add('blackMetal', new THREE.ConeGeometry(0.035, 0.1, 8), M4(x - 0.45, 1.75, z));
-    K.add('stainless', new THREE.BoxGeometry(0.62, 0.05, 0.08), M4(x + 0.3, 1.2, z, 0, 0.3, 0)); K.add('stainless', new THREE.BoxGeometry(0.12, 0.02, 0.7), M4(x + 0.32, 1.21, z, 0, 0.3, 0));
-    cyl('steelDk', x + 0.3, 1.0, z, 0.012, 0.2, 6);
-  }
-  // west wall (level 1): Cradle of Astronauts wall, Armstrong quote, dedication plaque, KURZ ATRIUM, Chaffee mural
+  studyTable(71.0, 1.0, 0, { occ: 0.75, mat: 'fabGold' }); studyTable(75.0, 1.2, 0, { occ: 0.75 });
+  // west brick wall: LED video wall over the corridor doorway, atrium lettering, national-medals portraits
   {
     const fx = XW + 0.16, ry = Math.PI / 2;
-    D('steelDk', fx, 2.55, -13.5, 0.04, 4.36, 4.36, 0); Q('art', ART.astronauts, fx + 0.025, 2.55, -13.5, 4.2, 4.2, ry);
-    D('light', fx + 0.3, 4.85, -13.5, 0.1, 0.05, 4.2);
-    Q('art', ART.quote, fx + 0.01, 2.2, -17.9, 1.3, 2.97, ry);
-    Q('art', ART.dedication, fx + 0.01, 1.6, -9.9, 1.0, 0.5, ry);
-    Q('artCut', ART.kurz, fx + 0.01, 4.25, 0, 3.2, 0.8, ry);
-    D('steelDk', fx, 2.5, 5.6, 0.04, 3.56, 7.0, 0); Q('art', ART.chaffee, fx + 0.025, 2.5, 5.6, 6.8, 3.4, ry);
-    D('light', fx + 0.3, 4.85, 5.6, 0.1, 0.05, 6.6);
+    D('white', fx + 0.02, 3.75, 0, 0.05, 2.42, 4.34);
+    K.plane('led', fx + 0.052, 3.75, 0, 4.2, 2.3, { ry });
+    let tl = 0; K.onUpdate((dt) => { tl += dt; ledTex.offset.x = (Math.floor(tl / 7) % 3) / 3; });
+    Q('artFlat', ART.kurzLetters, fx + 0.05, 3.72, -4.6, 4.4, 1.1, ry);
+    Q('artFlat', ART.medals, fx + 0.02, 1.95, 3.1, 2.0, 1.5, ry);
     for (const [L, fl] of [[0, 1], [L2, 2], [L3, 3]]) elevator(fx, -5.0, 1, 0, L, fl);
-    // big lettering high on the west wall + department graphics
-    Q('artCut', ART.lettering, fx + 0.01, 14.4, -8, 9.6, 1.2, ry);
-    Q('art', ART.aaeWall, 62, 14.3, ZS - 0.16, 4.8, 1.2, Math.PI);
-    Q('art', ART.epicsWall, 71.5, 8.9, ZS - 0.16, 3.75, 1.2, Math.PI);
+    bench(XW + 0.45, 6.9, Math.PI / 2, 1.8, 0, 0.5);
+    // viewing-spot sticker for the video wall
+    K.add('blackMetal', new THREE.CircleGeometry(0.34, 24), M4(51.5, 0.005, 0, -Math.PI / 2));
+    K.add('gold', new THREE.RingGeometry(0.2, 0.28, 24), M4(51.5, 0.008, 0, -Math.PI / 2));
+    K.add('gold', new THREE.CircleGeometry(0.07, 12), M4(51.5, 0.009, 0, -Math.PI / 2));
   }
-  // north wall between windows: TV, showcase
-  tv(56.5, ZN + 0.15, 0, 1, 0, ART.screen1, 1.6);
-  wallCase(50.5, ZN + 0.15, 0, 1, 0, 1.8);
-  plant(62.4, -18.4, 0, true);
-  // hanging department banners from the level-3 fascia
-  ART.banners.slice(0, 4).forEach((uv, i) => { const x = 68 + i * 3; Q('art', uv, x, 8.35, ZB - 0.16, 0.9, 3.6, Math.PI); Q('art', uv, x, 8.35, ZB - 0.15, 0.9, 3.6, 0); cyl('cable', x - 0.4, 10.1, ZB - 0.15, 0.006, 0.0 + 0.1, 3); D('steelDk', x, 10.17, ZB - 0.155, 0.95, 0.04, 0.03); });
+  // wood benches under the north windows
+  bench(47.3, ZN + 0.42, 0, 1.8, 0, 0.5); bench(61.4, ZN + 0.42, 0, 1.6, 0, 0.5);
+  // study booths along the floor-to-ceiling glass
+  for (const t of [2.8, 5.6, 8.4, 11.2, 22.2, 25.0, 27.8]) {
+    const [cx, cz] = gpt(t, GIN + 0.95), ry = ryAlong(GD[0], GD[1]), P = (lx, lz) => rot(cx, cz, ry, lx, lz);
+    for (const s of [-1, 1]) {
+      { const [a, b] = P(s * 0.72, 0); D('boothFab', a, 0.24, b, 0.5, 0.42, 1.2, ry, { tile: 0.8 }); D('blackMetal', a, 0.02, b, 0.44, 0.04, 1.14, ry); }
+      { const [a, b] = P(s * 1.0, 0); D('boothFab', a, 0.84, b, 0.14, 0.82, 1.22, ry, { tile: 0.8 }); D('blackMetal', a, 1.27, b, 0.16, 0.04, 1.24, ry); }
+      K.solid(...P(s * 0.78, 0), 0.62, 1.26, { ry, y0: 0, y1: 1.3 });
+      if (R() < 0.82) {
+        const [a, b] = P(s * 0.68, (R() - 0.5) * 0.3), face = ryOf(-s * GD[0], -s * GD[1]);
+        sit(a, b, face, 0.45, { phone: 0.2, pack: 0.5 });
+        if (R() < 0.7) laptop(...P(s * 0.17, (R() - 0.5) * 0.3), face, 0.745);
+      }
+    }
+    D('wood', cx, 0.72, cz, 0.56, 0.045, 1.1, ry); D('blackMetal', cx, 0.36, cz, 0.08, 0.68, 0.5, ry);
+    K.solid(cx, cz, 0.56, 1.1, { ry, y0: 0, y1: 0.75 });
+  }
 
   // ---- level-1 doors along the atrium south wall (lecture hall ARMS 1010 in the SE wing, restrooms, studio, stair)
   const fS = ZS - 0.15;
@@ -534,10 +610,10 @@ export async function build(ctx, K) {
   Q('screen', ART.vending, 73.43, 1.2, fS - 0.82 - 0.005, 1.94, 1.25, Math.PI);
   // level 2 / level 3 doors (offices, studios, labs)
   const upper = {
-    [L2]: { west: [[-17.2, 'ARMS 2001', 'School of Engineering Education', 1], [-12.6, 'ARMS 2005', 'Women in Engineering Program'], [-9.2, 'ARMS 2009', 'ENE Graduate Office'], [-0.6, 'ARMS 2016', 'Conference Room'], [3.6, 'ARMS 2021', 'Engineering Education Faculty'], [7.8, 'ARMS 2027', 'Learning Studio']],
-      south: [[49.2, 'ARMS 2040', 'Classroom'], [54.6, 'ARMS 2045', 'Minority Engineering Program', 1], [60.0, 'ARMS 2050', 'Women'], [66.8, 'ARMS 2055', 'Design Studio'], [75.8, 'ARMS 2065', 'Graduate Student Offices']] },
-    [L3]: { west: [[-17.2, 'ARMS 3001', 'School of Aeronautics and Astronautics', 1], [-12.6, 'ARMS 3005', 'AAE Undergraduate Office'], [-9.2, 'ARMS 3009', 'AAE Graduate Office'], [-0.6, 'ARMS 3016', 'Office of the Dean of Engineering', 1], [3.6, 'ARMS 3021', 'Conference Room'], [7.8, 'ARMS 3027', 'Faculty Offices']],
-      south: [[49.2, 'ARMS 3040', 'Aerospace Systems Lab'], [54.6, 'ARMS 3045', 'Propulsion Design Studio'], [60.0, 'ARMS 3050', 'Astrodynamics Lab'], [68.8, 'ARMS 3058', 'AAE Seminar Room'], [75.8, 'ARMS 3065', 'Structures Lab']] },
+    [L2]: { west: [[-17.2, 'ARMS 2001', 'School of Engineering Education', 1], [-12.6, 'ARMS 2005', 'Women in Engineering Program'], [-9.2, 'ARMS 2009', 'Office'], [-0.6, 'ARMS 2016', 'Conference Room'], [3.6, 'ARMS 2021', 'Office'], [7.8, 'ARMS 2027', 'Classroom']],
+      south: [[49.2, 'ARMS 2040', 'Classroom'], [54.6, 'ARMS 2045', 'Minority Engineering Program', 1], [60.0, 'ARMS 2050', 'Classroom'], [66.8, 'ARMS 2055', 'Studio'], [75.8, 'ARMS 2065', 'Office']] },
+    [L3]: { west: [[-17.2, 'ARMS 3001', 'School of Aeronautics and Astronautics', 1], [-12.6, 'ARMS 3005', 'Office'], [-9.2, 'ARMS 3009', 'Office'], [-0.6, 'ARMS 3016', 'Office of the Dean of Engineering', 1], [3.6, 'ARMS 3021', 'Conference Room'], [7.8, 'ARMS 3027', 'Office']],
+      south: [[49.2, 'ARMS 3040', 'Lab'], [54.6, 'ARMS 3045', 'Studio'], [60.0, 'ARMS 3050', 'Lab'], [68.8, 'ARMS 3058', 'Seminar Room'], [75.8, 'ARMS 3065', 'Lab']] },
   };
   for (const L of [L2, L3]) {
     for (const [z, num, name, glass] of upper[L].west) door(XW + 0.15, z, 1, 0, { y: L, double: !!glass, glass: !!glass, sign: SG.room(num, name), view: 'office' });
@@ -560,15 +636,26 @@ export async function build(ctx, K) {
   // wood accent wainscot strip
   D('wood', (CX0 + CX1) / 2, 1.02, -CZ + 0.11, CX1 - CX0, 0.08, 0.02, 0, { tile: 1.2 });
   door(CX0 + 0.1, 0, 1, 0, { double: true, sign: SG.room('Stair 4', ''), exit: true, mat: 'steel', solidLeaf: true });
-  const nDoors = [[40, '1021', 'Classroom'], [33, '1028', 'First-Year Engineering Learning Studio'], [26, '1032', 'EPICS Design Lab', 'lab'], [18, '1041', 'EPICS Project Room', 'lab'], [10, '1046', 'Materials Engineering Teaching Lab', 'lab'], [2, '1055', 'Minority Engineering Program', 'office'],
-    [-6, '1061', 'Women in Engineering Program', 'office'], [-14, '1071', 'AAE Aerospace Structures Lab', 'lab'], [-22, '1081', 'Classroom'], [-30, '1093', 'Classroom'], [-38, '1103', 'FYE Learning Studio'], [-46, '1109', 'FYE Learning Studio'], [-53, '1115', 'Computer Lab', 'lab']];
-  for (const [x, num, name, view] of nDoors) door(x, -CZ + 0.1, 0, 1, { sign: SG.room('ARMS ' + num, name), view: view || 'classroom', double: name === 'FYE Learning Studio' });
-  const sDoors = [[41, '1010', 'Lecture Hall', 1], [34, '1014', 'Classroom'], [27, '1018', 'Classroom'], [20, '1020', 'Instructional Lab', 0, 'lab'], [-21, '1100', 'Classroom'], [-28, '1104', 'Classroom'], [-44, '1112', 'Classroom'], [-51, '1118', 'Classroom']];
+  const nDoors = [[40, '1021', 'Classroom'], [33, '1028', 'Classroom'], [26, '1032', 'Lab', 'lab'], [18, '1041', 'Project Room', 'lab'], [10, '1046', 'Lab', 'lab'], [2, '1055', 'Office', 'office'],
+    [-6, '1061', 'Office', 'office'], [-14, '1071', 'Lab', 'lab'], [-22, '1081', 'Classroom'], [-30, '1093', 'Classroom'], [-38, '1103', 'Learning Studio'], [-46, '1109', 'Learning Studio'], [-53, '1115', 'Computer Lab', 'lab']];
+  for (const [x, num, name, view] of nDoors) door(x, -CZ + 0.1, 0, 1, { sign: SG.room('ARMS ' + num, name), view: view || 'classroom', double: name === 'Learning Studio' });
+  const sDoors = [[41, '1010', 'Lecture Hall', 1], [34, '1014', 'Classroom'], [27, '1018', 'Classroom'], [20, '1020', 'Lab', 0, 'lab'], [-21, '1100', 'Classroom'], [-28, '1104', 'Classroom'], [-44, '1112', 'Classroom'], [-51, '1118', 'Classroom']];
   for (const [x, num, name, dbl, view] of sDoors) door(x, CZ - 0.1, 0, -1, { sign: SG.room('ARMS ' + num, name), double: !!dbl, view: view || 'classroom' });
   door(-35, CZ - 0.1, 0, -1, { sign: SG.room('Women', '', { icon: 'w' }), solidLeaf: true });
   door(-37.4, CZ - 0.1, 0, -1, { sign: SG.room('Men', '', { icon: 'm' }), solidLeaf: true });
   // corridor furnishings between the doors
-  for (const x of [36.5, 14, -18, -49.5]) wallCase(x, -CZ + 0.1, 0, 1);
+  // the patents wall by the atrium, and glass-walled labs looking onto the corridor
+  Q('art', ART.patents, 36.5, 1.75, -CZ + 0.128, 4.0, 2.0, 0);
+  const labWindow = (x, z, ry, uv, w, h, y) => {
+    const n = [Math.sin(ry), Math.cos(ry)], a = [Math.cos(ry), -Math.sin(ry)];
+    Q('art', uv, x + n[0] * 0.012, y, z + n[1] * 0.012, w, h, ry); K.plane('glassWin', x + n[0] * 0.05, y, z + n[1] * 0.05, w, h, { ry });
+    for (const s of [-1, 1]) D('alu', x + n[0] * 0.05, y + s * (h / 2 + 0.03), z + n[1] * 0.05, w + 0.12, 0.06, 0.08, ry);
+    for (let k = 0; k <= 3; k++) { const o = -w / 2 + (w * k) / 3; D('alu', x + a[0] * o + n[0] * 0.05, y, z + a[1] * o + n[1] * 0.05, 0.05, h, 0.08, ry); }
+  };
+  labWindow(14, -CZ + 0.1, 0, ART.windtunnel, 3.8, 1.6, 1.75); labWindow(-18, -CZ + 0.1, 0, ART.lab, 3.8, 1.6, 1.75);
+  wallCase(-49.5, -CZ + 0.1, 0, 1);
+  duct(CX0 + 0.3, -CZ + 0.34, CX1 - 0.3, -CZ + 0.34, CH - 0.24, 0.13);
+  duct(CX0 + 0.3, CZ - 0.2, CX1 - 0.3, CZ - 0.2, CH - 0.14, 0.04, 'red');
   for (const x of [29.5, 6, -26, -42]) board(x, -CZ + 0.1, 0, 1);
   for (const x of [22, -2, -10, -34]) bench(x, -CZ + 0.34, 0, 1.8, 0, 0.45);
   extinguisher(-56.4, -CZ + 0.1, 0, 1); extinguisher(-0.5, -CZ + 0.1, 0, 1);
@@ -599,9 +686,11 @@ export async function build(ctx, K) {
   // upper north wall: interior windows into level-2 classrooms, big screen, lettering
   for (const x of [-14, -9.5, 3.5, 8, 12.5]) { Q('art', ART.classroom, x, 5.6, CZ + 0.105, 3.4, 1.7, 0); K.plane('glassWin', x, 5.6, CZ + 0.13, 3.5, 1.8); D('alu', x, 4.66, CZ + 0.16, 3.6, 0.08, 0.12); D('alu', x, 6.54, CZ + 0.16, 3.6, 0.06, 0.1); }
   tv(-1, CZ + 0.1, 0, 1, 3.85, ART.screen2, 3.6);
-  Q('artCut', ART.lettering, -1, 8.6, CZ + 0.12, 9.6, 1.2, 0);
-  Q('art', ART.timeline, LX0 + 0.11, 2.4, 5.9, 6.8, 1.7, Math.PI / 2);
-  Q('art', ART.giantLeaps, LX1 - 0.11, 2.6, 5.9, 4.4, 2.2, -Math.PI / 2);
+  // the level-3 rooms looking down into the lobby
+  for (const x of [-14, -9.5, -5, -0.5, 3.5, 8, 12.5]) { Q('art', ART.office, x, 8.55, CZ + 0.105, 3.4, 1.6, 0); K.plane('glassWin', x, 8.55, CZ + 0.13, 3.5, 1.7); D('alu', x, 7.66, CZ + 0.16, 3.6, 0.08, 0.12); D('alu', x, 9.44, CZ + 0.16, 3.6, 0.06, 0.1); D('alu', x, 8.55, CZ + 0.15, 0.05, 1.7, 0.08); }
+  D('limestone', (LX0 + LX1) / 2, 7.2, CZ + 0.12, LX1 - LX0, 0.22, 0.04);
+  labWindow(LX0 + 0.1, 5.9, Math.PI / 2, ART.windtunnel, 5.2, 2.4, 2.0);
+  labWindow(LX1 - 0.1, 5.9, -Math.PI / 2, ART.lab, 5.2, 2.4, 2.0);
   for (let x = -15; x <= 13.1; x += 4) for (const z of [4.2, 7.6]) { cyl('cable', x, (LH + 7.6) / 2, z, 0.008, LH - 7.6, 3); K.cyl('steelDk', x, 7.45, z, 0.32, 0.32, 0.3, { seg: 14, solid: false, open: true }); K.cyl('light', x, 7.31, z, 0.3, 0.3, 0.02, { seg: 14, solid: false }); }
   // study tables, a counter with stools along the glass, a couple of lounge chairs
   for (const x of [-14.2, -10.2, -6.4, 4.4, 8.2, 12.2]) for (const z of [3.9, 6.4]) studyTable(x, z, 0, { occ: 0.78, mat: R() < 0.5 ? 'fabGold' : 'fabBlack' });
@@ -619,16 +708,19 @@ export async function build(ctx, K) {
   // ================================================================ ATRIUM furnishing & people
   // level 1 void: study tables, round tables, lounge clusters under the balcony
   for (const [x, z] of [[54.4, -17.6], [58.4, -17.6], [54.4, -14.4], [58.4, -14.4], [54.4, -11.2], [58.4, -11.2], [62.2, -16.3]]) studyTable(x, z, 0, { occ: 0.75 });
-  roundTable(63.6, -12.9); roundTable(66.7, -12.6, 3);
+  roundTable(63.6, -12.9); roundTable(65.0, -10.1, 3);
   studyTable(51.5, 5.8, 0, { occ: 0.8, mat: 'fabGold' }); studyTable(61.4, 5.8, 0, { occ: 0.7 }); studyTable(65.3, 5.8, 0, { occ: 0.7, mat: 'fabGold' });
   cluster(56.7, 5.8); cluster(70.1, 5.8, 0, ['fabRust', 'fabGold']); cluster(77.0, 5.8, 0, ['fabGray', 'fabGold']);
   bench(47.5, -13.5, -Math.PI / 2, 2.4, 0, 0.5); bench(47.5, 5.6, -Math.PI / 2, 2.4, 0, 0.5);
-  for (const t of [2.4, 25.6, 29.6]) { const [x, z] = gpt(t, GIN + 1.3); plant(x, z, 0, t < 10); }
-  plant(79.6, 2.9); plant(45, -18.6);
+  { const [x, z] = gpt(30.0, GIN + 1.0); plant(x, z, 0, true); }
   // standing / chatting
+  // people on the crossing walkways
+  walk([[56.6, -18], [56.6, 2.8]], 2, { y: L2 }); walk([[55.8, -18], [55.8, 2.8]], 2, { y: L3 });
+  for (const [z, L] of [[-12.4, L2], [-3.6, L2], [-9.0, L3]]) stand(55.5, z, -Math.PI / 2 + (R() - 0.5) * 0.5, L);
+  for (const [z, L] of [[-7.2, L2], [-14.0, L3]]) { stand(56.9, z, Math.PI / 2, L); stand(56.9, z + 0.8, Math.PI / 2 + 0.6, L); }
   group(56.3, -7.6, 3); group(60.6, -4.6, 2); group(57.2, -2.9, 4); group(66.3, -1.9, 3); group(53.6, -8.4, 2); group(61.8, 0.6, 3); group(74.4, -3.6, 2);
   group(48.5, -2.6, 3); group(47.6, 8.6, 2); group(66.8, 8.4, 3);
-  for (const z of [-14.6, -13.1, -12.0]) stand(46.4 + R() * 0.4, z, -Math.PI / 2 + (R() - 0.5) * 0.4);
+  stand(46.5, -15.0, -Math.PI / 2 + 0.2); stand(46.4, -11.4, -Math.PI / 2 - 0.3);
   stand(46.3, 4.6, -Math.PI / 2); stand(46.1, 6.9, -Math.PI / 2 + 0.2);
   // people on the stairs
   stand(54.0, 1.6, Math.PI / 2, 4 * 0.18); stand(55.8, 2.8, -Math.PI / 2, 10 * 0.18); stand(60.6, 1.8, Math.PI / 2, 2.7 + 5 * 0.18); stand(51.6, -4.4, Math.PI, L2 + 9 * r23);
@@ -652,7 +744,7 @@ export async function build(ctx, K) {
 
   // ---- walkers
   walk([[72.0, -5.0], [62, -1.4], [52, -0.2], [46, 0]], 3);
-  walk([[71.2, -4.4], [58, -0.6], [52.4, 2.2]], 2);
+  walk([[71.2, -4.4], [58, -0.6], [52.0, 0.2]], 2);
   walk([[45.5, 7.65], [78.5, 7.65]], 3);
   walk([[52.2, -18.6], [52.2, -3.5], [60.5, -7.0], [66.0, -7.6]], 2);
   // people climbing the two atrium stairs (height follows the treads / landings)
@@ -666,13 +758,13 @@ export async function build(ctx, K) {
   walk([[-1, -0.2], [-1, 8.6]], 2); walk([[-12, 0.2], [-8.3, 2.6], [-8.3, 8.2], [-2.2, 8.9]], 1); walk([[10, -0.4], [9.9, 2.4], [6.0, 5.1], [1.4, 8.6]], 1);
   walk([[46.8, -18.4], [46.8, 7.7], [78.2, 7.7]], 3, { y: L2 }); walk([[46.8, -18.4], [46.8, 7.7], [78.2, 7.7]], 2, { y: L3 });
   // corridor groups
-  for (const [x, z, n] of [[-44.5, -0.9, 2], [-29.5, 0.95, 3], [-12.6, -0.9, 2], [8.2, 0.9, 2], [24.5, -0.95, 3], [35.6, 0.9, 2], [-51.5, 0.9, 2], [-3.6, 0.95, 2]]) group(x, z, n);
+  for (const [x, z, n] of [[-44.5, -0.9, 2], [-29.5, 0.75, 3], [-12.6, -0.9, 2], [8.2, 0.9, 2], [24.5, -0.95, 3], [35.6, 0.9, 2], [-51.5, 0.9, 2], [-3.6, 0.95, 2]]) group(x, z, n);
   // students sitting on the floor against the corridor wall, waiting for class
   for (const [x, z, ry] of [[-56.6, -1.18, 0], [-55.9, -1.2, 0.15], [-20.6, -1.18, 0], [-19.9, -1.2, -0.2], [42.6, 1.18, Math.PI]]) K.person(x, 0, z, ry, { pose: 'lawn', phone: 0.7, pack: 0.8 });
   // more life on the atrium balconies and under them
   for (const [x, z, n, y] of [[54.2, 8.5, 2, L2], [71.6, 8.4, 2, L2], [45.9, -10.8, 2, L2], [57.2, 8.5, 3, L3], [45.9, -14.0, 2, L3], [73.2, 8.4, 2, L3]]) group(x, z, n, y);
   // recycling / trash stations
-  for (const [x, z] of [[44.55, -2.3], [44.55, -7.3], [3.6, -1.25], [-32.4, -1.25], [-16.6, 9.6]]) { K.cyl('steelDk', x - 0.22, 0.45, z, 0.2, 0.2, 0.9, { seg: 12 }); K.cyl('accent', x + 0.22, 0.45, z, 0.2, 0.2, 0.9, { seg: 12 }); }
+  for (const [x, z] of [[44.55, -2.4], [44.55, 4.9], [3.6, -1.25], [-32.4, -1.25], [-16.6, 9.6]]) for (const [dx, m] of [[-0.22, 'trash'], [0.22, 'accent']]) { K.cyl(m, x + dx, 0.45, z, 0.2, 0.2, 0.9, { seg: 12 }); K.cyl('stainless', x + dx, 0.93, z, 0.21, 0.21, 0.07, { seg: 12, solid: false }); }
   D('wood', (CX0 - 17.2) / 2, 1.02, CZ - 0.11, -17.2 - CX0, 0.08, 0.02, 0, { tile: 1.2 }); D('wood', (15.2 + CX1) / 2, 1.02, CZ - 0.11, CX1 - 15.2, 0.08, 0.02, 0, { tile: 1.2 });
 
   SG.done();

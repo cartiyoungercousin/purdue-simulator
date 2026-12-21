@@ -182,7 +182,7 @@ export function bigSignCell(lines) {
     lines.forEach((t, i) => fitText(g, t, w * 0.58, h * (0.5 + (i - (n - 1) / 2) * 0.36), h * (i === 0 ? 0.34 : 0.2), w * 0.72, { color: i === 0 ? GOLD : '#f0ede4', spacing: 3, weight: i === 0 ? '900' : '700' }));
   };
 }
-export function logoCell() { return (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#141414'; g.beginPath(); g.arc(w / 2, h / 2, Math.min(w, h) * 0.48, 0, TAU); g.fill(); g.strokeStyle = GOLD; g.lineWidth = h * 0.03; g.stroke(); motionP(g, w / 2 + h * 0.04, h / 2, h * 0.55); }; }
+export function logoCell() { return (g, w, h) => { g.clearRect(0, 0, w, h); g.translate(w / 2, h / 2); g.scale(w / h, 1); g.translate(-w / 2, -h / 2); g.fillStyle = '#141414'; g.beginPath(); g.arc(w / 2, h / 2, Math.min(w, h) * 0.48, 0, TAU); g.fill(); g.strokeStyle = GOLD; g.lineWidth = h * 0.03; g.stroke(); motionP(g, w / 2 + h * 0.04, h / 2, h * 0.55); }; }
 
 // banners hanging from the dome: black with gold border, Motion P, text lines
 export function bannerCell(b) {
@@ -497,3 +497,76 @@ export function drawVideoboard(g, w, h, st) {
   g.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);
 }
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+// ------------------------------------------------------------------------------------------------- concourse exhibits
+// Museum-style wall panels. Headlines only (no invented plaques or captions): the artwork is silhouettes,
+// jerseys, trophies and stripes in black and gold.
+function figure(g, x, y, hgt, col, dunk) { // basketball player silhouette: jump shot, or driving dunk
+  g.save(); g.translate(x, y); const s = hgt / 620; g.scale(s, s); g.fillStyle = col; g.strokeStyle = col; g.lineCap = 'round'; g.lineJoin = 'round';
+  const limb = (pts, w0) => { for (let i = 1; i < pts.length; i++) { g.lineWidth = w0 * (1 - (i - 1) * 0.28); g.beginPath(); g.moveTo(pts[i - 1][0], pts[i - 1][1]); g.lineTo(pts[i][0], pts[i][1]); g.stroke(); } };
+  const shoe = (px, py, a) => { g.beginPath(); g.ellipse(px, py, 30, 14, a, 0, TAU); g.fill(); };
+  if (dunk) {
+    limb([[-20, -250], [-105, -175], [-150, -75]], 52); shoe(-156, -62, 0.9);
+    limb([[22, -250], [75, -135], [58, -28]], 52); shoe(68, -20, 0.2);
+  } else {
+    limb([[-18, -250], [-52, -135], [-46, -20]], 52); shoe(-34, -14, 0);
+    limb([[24, -250], [50, -140], [92, -40]], 52); shoe(108, -34, 0.35);
+  }
+  g.beginPath(); g.moveTo(-52, -428); g.quadraticCurveTo(0, -446, 56, -428); g.lineTo(32, -330); g.lineTo(36, -278); g.lineTo(-32, -278); g.lineTo(-30, -330); g.closePath(); g.fill(); // jersey
+  g.beginPath(); g.moveTo(-38, -282); g.lineTo(40, -282); g.lineTo(56, -212); g.lineTo(10, -200); g.lineTo(0, -232); g.lineTo(-10, -200); g.lineTo(-54, -212); g.closePath(); g.fill(); // shorts
+  g.beginPath(); g.ellipse(8, -478, 30, 36, 0.1, 0, TAU); g.fill();
+  if (dunk) { limb([[44, -418], [104, -488], [128, -566]], 34); limb([[-42, -418], [-112, -392], [-158, -448]], 34); }
+  else { limb([[46, -418], [96, -470], [70, -548]], 34); limb([[-42, -418], [-22, -490], [34, -548]], 34); }
+  const bx = dunk ? 136 : 62, by = dunk ? -598 : -584;
+  g.fillStyle = '#c8641c'; g.beginPath(); g.arc(bx, by, 32, 0, TAU); g.fill(); g.strokeStyle = '#4a2408'; g.lineWidth = 3; g.beginPath(); g.moveTo(bx - 32, by); g.lineTo(bx + 32, by); g.moveTo(bx, by - 32); g.lineTo(bx, by + 32); g.stroke();
+  g.restore();
+}
+function jersey(g, x, y, s, col, ink, num) {
+  g.save(); g.translate(x, y); g.scale(s / 100, s / 100); g.fillStyle = col; g.beginPath();
+  g.moveTo(-34, -48); g.lineTo(-16, -55); g.quadraticCurveTo(0, -38, 16, -55); g.lineTo(34, -48); g.quadraticCurveTo(26, -20, 40, -6); g.lineTo(38, 55); g.lineTo(-38, 55); g.lineTo(-40, -6); g.quadraticCurveTo(-26, -20, -34, -48); g.fill();
+  g.strokeStyle = ink; g.lineWidth = 3; g.stroke();
+  fitText(g, num, 0, 8, 40, 56, { color: ink });
+  g.restore();
+}
+/** 512 x 256 headline strip for above a display case or along a wall. */
+export function headlineCell(text, sub) {
+  return (g, w, h) => {
+    g.fillStyle = '#0d0d0d'; g.fillRect(0, 0, w, h);
+    g.fillStyle = GOLD; g.fillRect(0, 0, w, h * 0.07); g.fillRect(0, h * 0.93, w, h * 0.07);
+    motionP(g, h * 0.62, h * 0.5, h * 0.5);
+    fitText(g, text, w * 0.58, sub ? h * 0.4 : h * 0.52, h * 0.3, w * 0.68, { color: GOLD, spacing: 2 });
+    if (sub) fitText(g, sub, w * 0.58, h * 0.7, h * 0.18, w * 0.68, { color: '#f4f1e8', weight: '700', font: 'Arial, sans-serif', spacing: 2 });
+  };
+}
+/** Tall exhibit panel (cell aspect ~ 1:1.5). kind: 'player' | 'dunk' | 'jerseys' | 'stripes' */
+export function panelCell(words, kind, gold) {
+  return (g, w, h) => {
+    const bg = gold ? GOLD : '#101010', fg = gold ? '#111' : GOLD;
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.save(); g.globalAlpha = gold ? 0.16 : 0.12; g.fillStyle = gold ? '#111' : GOLD;
+    for (let i = -8; i < 14; i++) { g.beginPath(); g.moveTo(i * w * 0.14, h); g.lineTo(i * w * 0.14 + w * 0.06, h); g.lineTo(i * w * 0.14 + w * 0.6, h * 0.4); g.lineTo(i * w * 0.14 + w * 0.54, h * 0.4); g.fill(); }
+    g.restore();
+    words.forEach((t, i) => fitText(g, t, w / 2, h * (0.1 + i * 0.12), h * 0.11, w * 0.88, { color: fg, spacing: 2 }));
+    if (kind === 'player' || kind === 'dunk') figure(g, w / 2, h * 0.93, h * 0.62, gold ? '#111' : '#cfb991', kind === 'dunk');
+    else if (kind === 'jerseys') for (let i = 0; i < 4; i++) jersey(g, w * (0.28 + (i % 2) * 0.44), h * (0.5 + Math.floor(i / 2) * 0.27), h * 0.22, ['#111', '#f2f2f0', '#cfb991', '#111'][i], i % 3 === 0 ? GOLD : '#111', 'P');
+    else motionP(g, w / 2, h * 0.64, h * 0.4, { fill: gold ? '#111' : GOLD, outline: gold ? GOLD : BLK });
+    g.strokeStyle = fg; g.lineWidth = w * 0.025; g.strokeRect(w * 0.025, w * 0.025, w - w * 0.05, h - w * 0.05);
+  };
+}
+/** Wide backing board of a display case: framed jerseys and team photos. */
+export function caseBackCell(seed) {
+  return (g, w, h) => {
+    const r = rnd(seed);
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#f2e8d0'); gr.addColorStop(0.25, '#b9a883'); gr.addColorStop(1, '#6d5f43');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    const slot = (x) => { g.fillStyle = '#17130d'; g.fillRect(x - w * 0.085, h * 0.08, w * 0.17, h * 0.56); g.strokeStyle = '#c9a565'; g.lineWidth = 4; g.strokeRect(x - w * 0.085, h * 0.08, w * 0.17, h * 0.56); };
+    for (let i = 0; i < 5; i++) {
+      const x = w * (0.1 + i * 0.2); slot(x);
+      if (i % 2 === 0) jersey(g, x, h * 0.36, h * 0.42, r() < 0.5 ? '#f2f2f0' : GOLD, '#111', 'P');
+      else { // team photo: rows of small figures
+        g.fillStyle = '#8b7756'; g.fillRect(x - w * 0.07, h * 0.14, w * 0.14, h * 0.44);
+        for (let row = 0; row < 3; row++) for (let k = 0; k < 5; k++) { g.fillStyle = '#2b2118'; const fx = x - w * 0.056 + k * w * 0.028, fy = h * (0.22 + row * 0.12); g.beginPath(); g.arc(fx, fy, h * 0.022, 0, TAU); g.fill(); g.fillRect(fx - h * 0.028, fy + h * 0.02, h * 0.056, h * 0.07); }
+      }
+    }
+  };
+}
