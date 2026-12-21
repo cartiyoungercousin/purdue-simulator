@@ -30,9 +30,9 @@ export function initSeasons(ctx) {
   if (!U.uSeason) U.uSeason = { value: 0.5 };
   const target = () => {
     const v = ctx.settings?.get?.('season') || 'live';
-    if (FIXED[v] !== undefined) return FIXED[v];
-    const d = seasonFromDate(new Date());
-    return ctx.settings?.get?.('weather') === 'snow' && d > 0.12 && d < 0.88 ? FIXED.winter : d; // no snow on green trees in July
+    const d = FIXED[v] ?? seasonFromDate(new Date());
+    // no snow on green trees: while it snows, spring and summer (picked or real) go bare; fall colour may keep its first snow
+    return ctx.settings?.get?.('weather') === 'snow' && d > 0.12 && d < (v === 'live' ? 0.88 : 0.7) ? FIXED.winter : d;
   };
   let s = target(), goal = s;
   U.uSeason.value = s;

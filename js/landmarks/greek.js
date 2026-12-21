@@ -138,6 +138,26 @@ function geoF(A, F, g, lx, ly, lz, col, sx = 1, sy = 1, sz = 1, ry = 0, uvPin = 
     const n = nrm[i]; A.v(...pts[i], ...n, ...uvs[i], col); A.v(...pts[i + 1], ...nrm[i + 1], ...uvs[i + 1], col); A.v(...pts[i + 2], ...nrm[i + 2], ...uvs[i + 2], col);
   }
 }
+// lumpy sphere with smooth normals: `sq` pushes it toward a rounded box (boulder, clipped shrub), `amp` is the bumpiness
+function blob(detail, sq, amp, seed) {
+  const g = new THREE.IcosahedronGeometry(1, detail), P = g.attributes.position, N = g.attributes.normal;
+  const at = (x, y, z) => {
+    const l = Math.hypot(x, y, z); x /= l; y /= l; z /= l;
+    const p = 2 + sq * 3, r = (Math.abs(x) ** p + Math.abs(y) ** p + Math.abs(z) ** p) ** (-1 / p);
+    const k = r * (1 + amp * (Math.sin(x * 3.1 + seed) * Math.sin(y * 2.7 + seed * 2) + 0.6 * Math.sin(z * 4.3 + x * 2 + seed) + 0.35 * Math.sin(y * 7 + z * 6 + seed * 3)));
+    return new THREE.Vector3(x * k, y * k, z * k);
+  };
+  const a = new THREE.Vector3(), t = new THREE.Vector3(), b = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), o = at(x, y, z);
+    t.set(-z, 0, x); if (t.lengthSq() < 1e-4) t.set(1, 0, 0); t.normalize(); b.set(x, y, z).cross(t).normalize();
+    const p1 = at(x + t.x * 0.05, y + t.y * 0.05, z + t.z * 0.05).sub(o), p2 = at(x + b.x * 0.05, y + b.y * 0.05, z + b.z * 0.05).sub(o);
+    a.crossVectors(p1, p2).normalize(); if (a.dot(o) < 0) a.negate();
+    P.setXYZ(i, o.x, o.y, o.z); N.setXYZ(i, a.x, a.y, a.z);
+  }
+  g.userData.at = at;
+  return g;
+}
 let GEO = null;
 function baseGeos() {
   if (GEO) return GEO;
@@ -148,7 +168,8 @@ function baseGeos() {
     wheel: ni(new THREE.TorusGeometry(1, 0.08, 3, 10)),
     tire: ni(new THREE.CylinderGeometry(1, 1, 1, 8, 1, false).rotateZ(Math.PI / 2)),
     kettle: ni(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)),
-    rock: ni(new THREE.IcosahedronGeometry(1, 0)),
+    rock: ni(blob(4, 0.35, 0.07, 1.7)),
+    bush: ni(blob(2, 0.6, 0.06, 4.2)),
     bulb: ni(new THREE.OctahedronGeometry(1, 0)),
   };
   return GEO;
@@ -694,6 +715,9 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   const roofTop = (t) => E + (t + oh) * tp; // main roof height at depth t behind the wall line
   if (S === 'colonial') {
     porchW = Math.min(14, Math.max(7, FL * 0.5)); porchD = 3.2;
+    // L-shaped houses: keep the portico out of the projecting wing beside it
+    const inWing = (w) => [-1, 1].some((sx) => [0.4, 1.4, 2.4, porchD + 0.3].some((z) => { const p = W3(Fd, sx * (w / 2 + 0.6), 0, z); return pointInPoly(P, p[0], p[2]); }));
+    while (porchW > 5 && inWing(porchW)) porchW -= 0.5;
     const n = porchW > 10 ? 6 : 4, ch = E - 0.8 - base;
     boxF(A.paint, Fd, 0, base / 2, porchD / 2, porchW + 0.6, base, porchD, STONE, 1);
     for (let k = 0; k < n; k++) {
@@ -884,7 +908,8 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   for (const sx of [-1, 1]) {
     const x1 = sx < 0 ? sDoor - 0.8 : FL - sDoor - 0.8; if (x1 - hx0 < 1.2) continue;
     const z = (S === 'tudor' ? 0.55 : 0) + 0.65; const L = x1 - hx0;
-    boxF(A.paint, Fd, sx * (hx0 + L / 2), 0.5, z, L, 1.0, 0.9, (pl.h >>> 9) & 1 ? HEDGE : HEDGE2, 3);
+    const hn = Math.max(1, Math.round(L / 1.15)), hw = L / hn; // a row of clipped shrubs grown together
+    for (let k = 0; k < hn; k++) geoF(A.paint, Fd, G.bush, sx * (hx0 + (k + 0.5) * hw), 0.46, z, (((pl.h >>> 9) + k) & 1 ? HEDGE : HEDGE2), hw * 0.6, 0.5 + 0.05 * ((pl.h >>> k) & 1), 0.5, 0);
   }
   const spot = (lx, lz, kind, y = 0, ry = 0, extra = null) => { const w = W3(Fd, lx, 0, lz); greekSpots.push({ house: b.n, letters: b.g, x: +w[0].toFixed(2), z: +w[2].toFixed(2), y: +y.toFixed(2), ry: +ry.toFixed(3), kind, ...extra }); };
   // ry convention (three.js rotation.y): an object facing local +z faces world (sin ry, cos ry)
@@ -919,8 +944,10 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
       geoF(A.paint, Fd, G.pole, fx, 0, fz, METAL, 0.05, 7.2, 0.05); boxF(A.paint, Fd, fx, 7.25, fz, 0.14, 0.1, 0.14, lin('#c9a54a'), 2);
       quadUV(A.decal, Fd, fx + 0.85, 6.4, fz, 1.6, 0.8, fuv, WHITE);
       const w = W3(Fd, fx, 0, fz); ctx.collide.addCircle(w[0], w[2], 0.12, 0, 7);
-    } else if (cols.length) {
-      const [x, z] = cols[0]; quadUV(A.decal, Fd, x - 0.7, Math.min(E - 1.4, base + 2.6), z + 0.25, 1.3, 0.65, fuv, WHITE);
+    } else if (cols.length) { // off an end column, on whichever side is clear of a wing wall
+      const free = (x, z) => [0.5, 1.6].every((o) => { const p = W3(Fd, x + Math.sign(x || -1) * o, 0, z + 0.25); return !pointInPoly(P, p[0], p[2]); });
+      const ends = [cols.reduce((a, c) => (c[0] < a[0] ? c : a)), cols.reduce((a, c) => (c[0] > a[0] ? c : a))], c = ends.find(([x, z]) => free(x, z));
+      if (c) quadUV(A.decal, Fd, c[0] + Math.sign(c[0] || -1) * 0.8, Math.min(E - 1.4, base + 2.6), c[1] + 0.25, 1.3, 0.65, fuv, WHITE);
     }
   }
   // chapter sign at the lawn edge: painted rock or wooden plank
@@ -928,8 +955,20 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
     const sx = -2.6, sz = lawnEnd - 0.9;
     if (okAt(sx, sz, 0.8)) {
       if (pl.sign < 0.35) {
-        geoF(A.paint, Fd, G.rock, sx, 0.35, sz, lin(cc[0]), 1.1, 0.55, 0.75, (pl.h % 7) * 0.4);
-        quadUV(A.decal, Fd, sx, 0.42, sz + 0.62, 1.2, 0.6, UV.LUV(pl.i), lin(cc[1]));
+        const RX = 1.0, RY = 0.62, RZ = 0.62, ra = ((pl.h % 5) - 2) * 0.05, rc = Math.cos(ra), rs = Math.sin(ra);
+        geoF(A.paint, Fd, G.rock, sx, 0.42, sz, lin(cc[0]), RX, RY, RZ, ra);
+        // the letters are painted on: a small grid that follows the rock face
+        const face = (u, v) => {
+          let x = u, y = v; for (let k = 0; k < 6; k++) { const o = G.rock.userData.at(x, y, 1); x += (u - o.x) * 1.2; y += (v - o.y) * 1.2; }
+          const o = G.rock.userData.at(x, y, 1), X = o.x * RX, Y = o.y * RY, Z = o.z * RZ + 0.012;
+          return W3(Fd, sx + X * rc + Z * rs, 0.42 + Y, sz - X * rs + Z * rc);
+        };
+        const LR = UV.LUV(pl.i), lc = lin(cc[1]), ln = N3(Fd, rs, 0, rc), NX = 10, NY = 5, uv = (i, j) => [LR[0] + (LR[2] - LR[0]) * i / NX, LR[1] + (LR[3] - LR[1]) * j / NY];
+        const gp = []; for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) gp.push(face((i / NX - 0.5) * 1.1, 0.08 + (j / NY - 0.5) * 0.88));
+        for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+          const a = gp[j * (NX + 1) + i], b2 = gp[j * (NX + 1) + i + 1], c2 = gp[(j + 1) * (NX + 1) + i + 1], d2 = gp[(j + 1) * (NX + 1) + i];
+          tri(A.decal, a, b2, c2, ln, uv(i, j), uv(i + 1, j), uv(i + 1, j + 1), lc); tri(A.decal, a, c2, d2, ln, uv(i, j), uv(i + 1, j + 1), uv(i, j + 1), lc);
+        }
       } else {
         for (const ox of [-0.85, 0.85]) boxF(A.paint, Fd, sx + ox, 0.55, sz, 0.12, 1.1, 0.12, WOOD, 2);
         boxF(A.paint, Fd, sx, 0.8, sz, 2.0, 0.55, 0.08, lin('#f1eee6'), 0);
@@ -943,7 +982,10 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
     const k = (pl.h >>> 13) % BANNERS.length; const bx = S === 'colonial' ? 0 : (sDoor > FL / 2 ? -1 : 1) * Math.min(FL / 2 - 2, porchW / 2 + 2.6);
     // hung across the brick between the ground-floor window heads and the first-floor sills, not over a window
     const by = S === 'colonial' ? base + 1.2 : (base + 0.85 + Math.min(fh - 1.15, 2.05) + base + fh + 0.8) / 2, bz = S === 'colonial' ? porchD - 0.3 : (gables.some(([g0, g1]) => bx > g0 - 1.6 && bx < g1 + 1.6) ? 0.7 : 0.13);
-    if (S === 'colonial' || Math.abs(bx) + 1.6 < FL / 2 + 2) quadUV(A.decal, Fd, bx, by, bz, 3.2, 0.8, UV.BUV(k), WHITE);
+    if (S === 'colonial') { // tied across the front of the two middle columns, above head height, clear of the door
+      const gap = (porchW - 0.9) / ((porchW > 10 ? 6 : 4) - 1), w = gap + 0.95;
+      quadUV(A.decal, Fd, 0, base + fh + 0.1, porchD - 0.08, w, w / 4, UV.BUV(k), WHITE);
+    } else if (Math.abs(bx) + 1.6 < FL / 2 + 2) quadUV(A.decal, Fd, bx, by, bz, 3.2, 0.8, UV.BUV(k), WHITE);
   }
   // string lights along the porch front
   if (pl.lights && porchW > 3) {

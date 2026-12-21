@@ -85,7 +85,7 @@ function bannerMat(ctx, mask, bg, fg, key) {
   const m = new THREE.MeshStandardMaterial({ map: mask, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   return patch(m, {
     key,
-    uniforms: { uTime: ctx.uniforms.uTime, uBg: { value: new THREE.Color(bg) }, uFg: { value: new THREE.Color(fg) } },
+    uniforms: { uTime: ctx.uniforms.uTime, uNight: ctx.uniforms.uNight, uBg: { value: new THREE.Color(bg) }, uFg: { value: new THREE.Color(fg) } },
     vertexPars: 'uniform float uTime;',
     vBegin: `
       #ifdef USE_INSTANCING
@@ -96,8 +96,8 @@ function bannerMat(ctx, mask, bg, fg, key) {
       float bu_ = clamp((abs(position.x) - 0.1) / 0.46, 0.0, 1.0);
       transformed.z += sin(uTime * 2.1 + bp_ + bu_ * 5.0) * 0.07 * bu_ + sin(uTime * 3.3 + bp_ * 2.0 + position.y * 4.0) * 0.015 * bu_;
     `,
-    fragmentPars: 'uniform vec3 uBg; uniform vec3 uFg;',
-    frag: { color_fragment: { after: 'vec2 bu2_ = vMapUv; if (!gl_FrontFacing) bu2_.x = 1.0 - bu2_.x; float bm_ = texture2D(map, bu2_).r; diffuseColor.rgb = mix(uBg, uFg, bm_);' } },
+    fragmentPars: 'uniform vec3 uBg; uniform vec3 uFg; uniform float uNight;',
+    frag: { emissivemap_fragment: { after: 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.8, 0.55) * uNight * (0.1 + 0.22 * vMapUv.y);' }, color_fragment: { after: 'vec2 bu2_ = vMapUv; if (!gl_FrontFacing) bu2_.x = 1.0 - bu2_.x; float bm_ = texture2D(map, bu2_).r; diffuseColor.rgb = mix(uBg, uFg, bm_);' } }, // lit by the globe above
   });
 }
 
@@ -248,20 +248,21 @@ export function buildProps(ctx, parent, helpers) {
   const uLampI = { value: 0.05 };
   const lampMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 });
   patch(lampMat, {
-    key: 'world-lamp-v1',
+    key: 'world-lamp-v2',
     uniforms: { uLampI },
-    vertexPars: 'attribute float aEm; varying float vEm;',
-    vBegin: 'vEm = aEm;',
-    fragmentPars: 'uniform float uLampI; varying float vEm;',
+    // aEm: 1 = glowing globe, -1 = acorn post (catches its own globe's light, strongest near the top), 0 = plain
+    vertexPars: 'attribute float aEm; varying float vEm; varying float vPost;',
+    vBegin: 'vEm = max(aEm, 0.0); vPost = aEm < -0.5 ? 0.25 + 0.75 * smoothstep(1.0, 4.1, position.y) : 0.0;',
+    fragmentPars: 'uniform float uLampI; varying float vEm; varying float vPost;',
     frag: {
       metalnessmap_fragment: { after: 'metalnessFactor = mix(metalnessFactor, 0.0, vEm); roughnessFactor = mix(roughnessFactor, 0.3, vEm);' },
-      emissivemap_fragment: { after: 'totalEmissiveRadiance += vEm * vec3(1.0, 0.76, 0.46) * uLampI;' },
+      emissivemap_fragment: { after: 'totalEmissiveRadiance += (vEm + vPost * 0.0036 * (0.35 + 0.65 * abs(normal.z) + 0.8 * max(normal.y, 0.0))) * vec3(1.0, 0.76, 0.46) * uLampI;' },
     },
   });
   const withEm = (g, e) => { g.setAttribute('aEm', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(e), 1)); return g; };
   const GLOW = lin('#f4efe4'), KK = lin('#17191a'), GG = lin('#8a8d8f');
-  const acornHi = mergeGeometries([withEm(acornGeo(), 0), withEm(colored(acornGlobe(), GLOW), 1)]);
-  const acornMd = mergeGeometries([withEm(acornMid(), 0), withEm(colored(acornGlobeMid(), GLOW), 1)]);
+  const acornHi = mergeGeometries([withEm(acornGeo(), -1), withEm(colored(acornGlobe(), GLOW), 1)]);
+  const acornMd = mergeGeometries([withEm(acornMid(), -1), withEm(colored(acornGlobeMid(), GLOW), 1)]);
   const oct = new THREE.OctahedronGeometry(0.3, 0); oct.scale(0.85, 1.3, 0.85); oct.translate(0, 4.33, 0);
   const acornLo = mergeGeometries([withEm(cyl(0.12, 0.07, 4.0, 5, 0, 0, 0, KK), 0), withEm(colored(oct, GLOW), 1)]);
   const cobraHi = mergeGeometries([withEm(cobraGeo(), 0), withEm(colored(cobraLens(), GLOW), 1)]);
