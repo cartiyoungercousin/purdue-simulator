@@ -5,6 +5,7 @@
 // appended to ctx.data (trees / benches / bins), so the existing systems give the additions collisions, mulch
 // rings, leaves, impostors and bench sitters for free.
 import { Grid, pointInPoly, segDist2, hash1, hash2, rng } from './util.js';
+import { greekFronts } from '../landmarks/greek.js';
 
 // spawn: on the main walk south of the Bell Tower, looking north at it (see main.js)
 export const SPAWN = { dx: -2.4, dz: 53, yaw: -0.02, pitch: 0.16 };
@@ -79,6 +80,24 @@ export function infillData(ctx, helpers) {
   // ---- existing trees (spacing)
   const tGrid = new Grid(12);
   const T = data.trees || [];
+  // no trunk on a Greek house porch or in the way of its front walk
+  let doors = []; try { doors = [...greekFronts(data).values()]; } catch (e) { console.warn('[infill] greek fronts', e); }
+  const dGrid = new Grid(40); for (const f of doors) dGrid.add(f.door[0], f.door[1], f);
+  let nMoved = 0;
+  const atDoor = (x, z, half, out) => dGrid.query(x, z, 20, (f) => {
+    const ex = x - f.door[0], ez = z - f.door[1], o = ex * f.n[0] + ez * f.n[1];
+    return o > -1 && o < out && Math.abs(ex * f.d[0] + ez * f.d[1]) < half;
+  });
+  for (let i = 0; i < T.length; i += 2) { // mapped trees are moved aside, never dropped: species and size go by index
+    if (!atDoor(T[i], T[i + 1], 6, 6.5)) continue;
+    const f = doors.reduce((a, b) => (Math.hypot(b.door[0] - T[i], b.door[1] - T[i + 1]) < Math.hypot(a.door[0] - T[i], a.door[1] - T[i + 1]) ? b : a));
+    const u = Math.sign((T[i] - f.door[0]) * f.d[0] + (T[i + 1] - f.door[1]) * f.d[1]) || 1;
+    for (const [lat, out] of [[u * 7.5, 7.5], [-u * 7.5, 7.5], [u * 9.5, 6], [-u * 9.5, 6], [u * 5, 9.5], [-u * 5, 9.5]]) {
+      const x = f.door[0] + f.d[0] * lat + f.n[0] * out, z = f.door[1] + f.d[1] * lat + f.n[1] * out;
+      if (bldDist(x, z).d < 3.5 || nearWay(x, z)) continue;
+      T[i] = x; T[i + 1] = z; nMoved++; break;
+    }
+  }
   for (let i = 0; i < T.length; i += 2) tGrid.add(T[i], T[i + 1], [T[i], T[i + 1]]);
   const crowded = (x, z, d) => tGrid.query(x, z, d, (p) => (p[0] - x) ** 2 + (p[1] - z) ** 2 < d * d);
 
@@ -97,7 +116,7 @@ export function infillData(ctx, helpers) {
       const { d, lm } = bldDist(x, z);
       if (!(d >= (lm ? 9 : 6) && d <= 62)) continue;
       if (r() > 1.2 - d / 75) continue;                                                            // thinner far from houses
-      if (crowded(x, z, 9)) continue;
+      if (crowded(x, z, 9) || atDoor(x, z, 5, 18)) continue;
       if (nearWay(x, z) || inOpenArea(x, z) || nearRail(x, z)) continue;
       tGrid.add(x, z, [x, z]);
       added.push(+x.toFixed(1), +z.toFixed(1));

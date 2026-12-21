@@ -164,6 +164,9 @@ function baseGeos() {
   const ni = (g) => (g.index ? g.toNonIndexed() : g);
   GEO = {
     col: ni(new THREE.CylinderGeometry(1, 1.12, 1, 10, 1, true).translate(0, 0.5, 0)), // column shaft, unit
+    shaft: ni(new THREE.LatheGeometry([[1, 0], [1, 0.33], [0.965, 0.6], [0.9, 0.85], [0.85, 1]].map(([x, y]) => new THREE.Vector2(x, y)), 20)), // slight entasis
+    ring: ni(new THREE.LatheGeometry([[0.86, -1], [0.97, -0.6], [1, 0], [0.97, 0.6], [0.86, 1]].map(([x, y]) => new THREE.Vector2(x, y)), 20)),
+    bell: ni(new THREE.LatheGeometry([[0.85, 0], [0.9, 0.35], [1.06, 0.75], [1.2, 1]].map(([x, y]) => new THREE.Vector2(x, y)), 20)),
     pole: ni(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0)),
     wheel: ni(new THREE.TorusGeometry(1, 0.08, 3, 10)),
     tire: ni(new THREE.CylinderGeometry(1, 1, 1, 8, 1, false).rotateZ(Math.PI / 2)),
@@ -614,7 +617,22 @@ function pickFront(P, E0, cx, cz, b, IDX) {
     if (alt) { fe = alt; feRoad = aRoad; }
   }
   if (!fe) fe = E0.reduce((a, e) => (e.len > a.len ? e : a), E0[0]);
+  if (fe.len < 7) { // a facade stepped into short pieces: the entrance is the piece at its middle that steps forward
+    const row = E0.map((e) => { const x = (p) => (p[0] - fe.a[0]) * fe.d[0] + (p[1] - fe.a[1]) * fe.d[1]; const s0 = x(e.a); return { e, s0, s1: s0 + e.len, off: (e.a[0] - fe.a[0]) * fe.n[0] + (e.a[1] - fe.a[1]) * fe.n[1] }; })
+      .filter((r) => r.e.n[0] * fe.n[0] + r.e.n[1] * fe.n[1] > 0.98 && Math.abs(r.off) < 1.6);
+    const mid = (Math.min(...row.map((r) => r.s0)) + Math.max(...row.map((r) => r.s1))) / 2;
+    const m = row.find((r) => r.s0 < mid && r.s1 > mid && r.off > 0.3 && r.e.len > 3); if (m) fe = m.e;
+  }
   return { road, fe, feRoad, dir };
+}
+const porticoW = (len) => Math.min(14, Math.max(8.5, len * 0.5));
+/** Where the door sits along the front edge: under the footprint's centre, or, when a wing steps forward at one end
+ *  (L-shaped houses), in the middle of the free wall so a full-width portico stands clear of it. */
+function doorOn(P, fe, sC) {
+  const L = fe.len; if (L < 5) return L / 2;
+  const wing = (s) => [0.8, 2.5].some((o) => pointInPoly(P, fe.a[0] + fe.d[0] * s + fe.n[0] * o, fe.a[1] + fe.d[1] * s + fe.n[1] * o));
+  const need = Math.min(L / 2, porticoW(L) / 2 + 1.2), s = Math.max(2.4, Math.min(L - 2.4, sC));
+  return (wing(-0.8) && s < need) || (wing(L + 0.8) && s > L - need) ? L / 2 : s;
 }
 /** Front edge + door position of every Greek house, for other modules (foundation planting keeps the porch clear). */
 export function greekFronts(data) {
@@ -626,7 +644,7 @@ export function greekFronts(data) {
     let cx = 0, cz = 0; for (const p of P) { cx += p[0]; cz += p[1]; } cx /= P.length; cz /= P.length;
     const E0 = edgesOf(P), { fe } = pickFront(P, E0, cx, cz, b, IDX);
     const sC = (cx - fe.a[0]) * fe.d[0] + (cz - fe.a[1]) * fe.d[1];
-    const sDoor = fe.len < 5 ? fe.len / 2 : Math.max(2.4, Math.min(fe.len - 2.4, sC));
+    const sDoor = doorOn(P, fe, sC);
     out.set(b, { a: fe.a, d: fe.d, n: fe.n, len: fe.len, door: [fe.a[0] + fe.d[0] * sDoor, fe.a[1] + fe.d[1] * sDoor] });
   }
   return out;
@@ -647,7 +665,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   const depthN = -minN, minSide = Math.min(maxU - minU, depthN);
   // door on the front edge, under the footprint's centre
   const sC = (cx - fe.a[0]) * fe.d[0] + (cz - fe.a[1]) * fe.d[1];
-  const sDoor = fe.len < 5 ? fe.len / 2 : Math.max(2.4, Math.min(fe.len - 2.4, sC));
+  const sDoor = doorOn(P, fe, sC);
   const Fd = frame(fe.a[0] + fe.d[0] * sDoor, fe.a[1] + fe.d[1] * sDoor, fe.d);
 
   // ---- heights & roof
@@ -711,21 +729,27 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
   let porchD = 0, porchH = base, porchW = 0, lettersY = 0, lettersW = 3.2, lettersZ = 0.07, lettersF = Fd;
   const skip = []; // [x0, x1, storeyFrom, storeyTo] on the front edge in Fd-local x
   const gables = []; // tudor projecting bays [x0, x1]
-  const cols = [];
+  const cols = []; let colGap = 0;
   const roofTop = (t) => E + (t + oh) * tp; // main roof height at depth t behind the wall line
   if (S === 'colonial') {
-    porchW = Math.min(14, Math.max(7, FL * 0.5)); porchD = 3.2;
+    const bk = FL < 9 ? 1.4 : 0; // short centre bay: carry the porch floor and entablature back to the walls either side
+    porchW = porticoW(FL); porchD = 3.6;
     // L-shaped houses: keep the portico out of the projecting wing beside it
     const inWing = (w) => [-1, 1].some((sx) => [0.4, 1.4, 2.4, porchD + 0.3].some((z) => { const p = W3(Fd, sx * (w / 2 + 0.6), 0, z); return pointInPoly(P, p[0], p[2]); }));
-    while (porchW > 5 && inWing(porchW)) porchW -= 0.5;
-    const n = porchW > 10 ? 6 : 4, ch = E - 0.8 - base;
-    boxF(A.paint, Fd, 0, base / 2, porchD / 2, porchW + 0.6, base, porchD, STONE, 1);
+    while (porchW > 7 && inWing(porchW)) porchW -= 0.5;
+    const n = porchW > 12.5 ? 6 : 4, ch = E - 0.8 - base, cr = Math.max(0.32, Math.min(0.5, ch / 19)), cz0 = porchD - 0.68; // shafts about nine diameters tall
+    colGap = (porchW - 2.6 * cr) / (n - 1);
+    boxF(A.paint, Fd, 0, base / 2, (porchD - bk) / 2, porchW + 0.6, base, porchD + bk, STONE, 1);
     for (let k = 0; k < n; k++) {
-      const x = -porchW / 2 + 0.45 + k * (porchW - 0.9) / (n - 1);
-      boxF(A.paint, Fd, x, base + 0.15, porchD - 0.5, 0.75, 0.3, 0.75, TRIM_W, 3); geoF(A.paint, Fd, G.col, x, base + 0.3, porchD - 0.5, TRIM_W, 0.3, ch - 0.6, 0.3);
-      boxF(A.paint, Fd, x, base + ch - 0.15, porchD - 0.5, 0.75, 0.3, 0.75, TRIM_W, 3); cols.push([x, porchD - 0.5, 0.35]);
+      const x = -porchW / 2 + 1.3 * cr + k * colGap;
+      // plinth, two base rings, tapered shaft, necking ring, flared capital, square abacus
+      boxF(A.paint, Fd, x, base + 0.1, cz0, 2.6 * cr, 0.2, 2.6 * cr, TRIM_W, 3);
+      geoF(A.paint, Fd, G.ring, x, base + 0.29, cz0, TRIM_W, 1.27 * cr, 0.1, 1.27 * cr); geoF(A.paint, Fd, G.ring, x, base + 0.44, cz0, TRIM_W, 1.17 * cr, 0.07, 1.17 * cr);
+      geoF(A.paint, Fd, G.shaft, x, base + 0.48, cz0, TRIM_W, cr, ch - 0.98, cr);
+      geoF(A.paint, Fd, G.ring, x, base + ch - 0.72, cz0, TRIM_W, 0.93 * cr, 0.04, 0.93 * cr); geoF(A.paint, Fd, G.bell, x, base + ch - 0.52, cz0, TRIM_W, cr, 0.32, cr);
+      boxF(A.paint, Fd, x, base + ch - 0.1, cz0, 2.5 * cr, 0.2, 2.5 * cr, TRIM_W, 3); cols.push([x, cz0, cr + 0.08]);
     }
-    boxF(A.paint, Fd, 0, E - 0.4, porchD / 2, porchW + 0.5, 0.8, porchD + 0.3, TRIM_W, 1);
+    boxF(A.paint, Fd, 0, E - 0.4, (porchD - bk) / 2, porchW + 0.5, 0.8, porchD + bk + 0.3, TRIM_W, 1);
     // pediment, roof running back into the main roof
     const ph = (porchW / 2 + 0.25) * Math.tan(22 * Math.PI / 180), z1 = porchD + 0.15, back = Math.max(0.5, (ph / tp) - oh + 0.6);
     quadF(A.paint, Fd, [[-porchW / 2 - 0.25, E, z1], [porchW / 2 + 0.25, E, z1], [0, E + ph, z1]], [0, 0, 1], TRIM_W);
@@ -834,7 +858,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
     const Fs2 = frame(...W3(Fd, lx - 0.1, 0, lz + 0.05).filter((_, k) => k !== 1), [Fd.nx, Fd.nz]); quadUV(A.win, Fs2, 0, base + 2.0, 0, 0.2, 0.32, GLOWR, WHITE);
     boxF(A.paint, Fd, lx, base + 2.2, lz + 0.05, 0.28, 0.06, 0.28, DARK, 2);
   }
-  const stepZ0 = S === 'tudor' ? porchD : porchD; const stW = S === 'colonial' ? Math.min(porchW, 5) : 2.4;
+  const stepZ0 = S === 'tudor' ? porchD : porchD; const stW = S === 'colonial' ? porchW * 0.62 : 2.4;
   for (let k = 0; k < 3; k++) {
     const sy = base - k * (base / 3), sz = stepZ0 + 0.17 + k * 0.34;
     boxF(A.paint, Fd, 0, sy / 2, sz, stW + 0.1 * k, sy, 0.34, S === 'modern' ? CONC : STONE, 1);
@@ -947,7 +971,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
     } else if (cols.length) { // off an end column, on whichever side is clear of a wing wall
       const free = (x, z) => [0.5, 1.6].every((o) => { const p = W3(Fd, x + Math.sign(x || -1) * o, 0, z + 0.25); return !pointInPoly(P, p[0], p[2]); });
       const ends = [cols.reduce((a, c) => (c[0] < a[0] ? c : a)), cols.reduce((a, c) => (c[0] > a[0] ? c : a))], c = ends.find(([x, z]) => free(x, z));
-      if (c) quadUV(A.decal, Fd, c[0] + Math.sign(c[0] || -1) * 0.8, Math.min(E - 1.4, base + 2.6), c[1] + 0.25, 1.3, 0.65, fuv, WHITE);
+      if (c) quadUV(A.decal, Fd, c[0] + Math.sign(c[0] || -1) * (0.58 + c[2]), Math.min(E - 1.4, base + 2.6), c[1] + 0.25, 1.3, 0.65, fuv, WHITE);
     }
   }
   // chapter sign at the lawn edge: painted rock or wooden plank
@@ -983,7 +1007,7 @@ function house(ctx, pl, A, FAR, IDX, G, UV, cluster) {
     // hung across the brick between the ground-floor window heads and the first-floor sills, not over a window
     const by = S === 'colonial' ? base + 1.2 : (base + 0.85 + Math.min(fh - 1.15, 2.05) + base + fh + 0.8) / 2, bz = S === 'colonial' ? porchD - 0.3 : (gables.some(([g0, g1]) => bx > g0 - 1.6 && bx < g1 + 1.6) ? 0.7 : 0.13);
     if (S === 'colonial') { // tied across the front of the two middle columns, above head height, clear of the door
-      const gap = (porchW - 0.9) / ((porchW > 10 ? 6 : 4) - 1), w = gap + 0.95;
+      const w = Math.min(colGap + 0.6, 4.2);
       quadUV(A.decal, Fd, 0, base + fh + 0.1, porchD - 0.08, w, w / 4, UV.BUV(k), WHITE);
     } else if (Math.abs(bx) + 1.6 < FL / 2 + 2) quadUV(A.decal, Fd, bx, by, bz, 3.2, 0.8, UV.BUV(k), WHITE);
   }
