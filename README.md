@@ -49,7 +49,7 @@ On touch screens, drag the left half to move and the right half to look. Double-
 
 ## Tech
 
-This is a static site with no build step. It uses ES modules, with [Three.js](https://threejs.org) r170 loaded from jsDelivr through an import map. Geometry is generated at runtime from `data/campus.json`: buildings, roads, trees and landmarks. Surfaces use a small set of photo-scanned CC0 textures in `assets/` (about 5 MB, loaded progressively; the procedural look is used until they arrive). There are no model files.
+This is a static site with no build step. It uses ES modules, with [Three.js](https://threejs.org) r170 loaded from jsDelivr through an import map. Geometry is generated at runtime from `data/campus.json`: buildings, roads, trees and landmarks. Surfaces use a small set of photo-scanned CC0 textures in `assets/` (about 5 MB, loaded progressively; the procedural look is used until they arrive). The only model files are the bronze statues in `assets/statues/`, baked offline by `tools/bake_statues.mjs` and fetched at idle moments.
 
 ```
 index.html            import map + entry
@@ -90,6 +90,7 @@ python tools/preprocess.py
 - Weather by [Open-Meteo](https://open-meteo.com).
 - Address search by [Nominatim](https://nominatim.org) (OpenStreetMap data). Greek-house locations were geocoded with the U.S. Census Bureau geocoder.
 - Photo-scanned textures from [ambientCG](https://ambientcg.com) (CC0). See `assets/LICENSES.md`.
+- The bronze statues' bodies are posed and dressed from the [MakeHuman](http://www.makehumancommunity.org) base mesh, skeleton and targets (CC0).
 - Landmarks were modelled by comparing against freely licensed photos on Wikimedia Commons; no photos are included in the project.
 - Inspired by the MIT campus simulator. This is an unofficial fan project and is not affiliated with Purdue University.
 

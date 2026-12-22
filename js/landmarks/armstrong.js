@@ -12,103 +12,10 @@ import {
   facadeWindows, frameM, boxGeo, cylGeo, xform, customTex, updateNight, label, polyFace, rng,
   weatherize, nightMat, windowTex, offsetPoly, beamGeo, lodify, geoFrom, rectFrameGeo,
 } from './_sharedB.js';
+import { statueLOD, sculptMaterial, BRONZE, nearLamps } from './sculpt.js';
 
-// ---- lofted tube through points with per-point radii ([rx, rz] = across / second axis); smooth normals, capped
-function tube(pts, rad, seg = 10, cap = true) {
-  const V = pts.map((p) => new THREE.Vector3(...p)); const n = V.length;
-  const pos = [], idx = [];
-  const T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), ref = new THREE.Vector3();
-  for (let i = 0; i < n; i++) {
-    T.subVectors(V[Math.min(n - 1, i + 1)], V[Math.max(0, i - 1)]).normalize();
-    ref.set(1, 0, 0); if (Math.abs(T.x) > 0.85) ref.set(0, 0, 1);
-    N.copy(ref).addScaledVector(T, -ref.dot(T)).normalize(); B.crossVectors(T, N).normalize();
-    const r = rad[i]; const rx = Array.isArray(r) ? r[0] : r, rz = Array.isArray(r) ? r[1] : r;
-    for (let k = 0; k < seg; k++) {
-      const a = (k / seg) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-      pos.push(V[i].x + N.x * rx * c + B.x * rz * s, V[i].y + N.y * rx * c + B.y * rz * s, V[i].z + N.z * rx * c + B.z * rz * s);
-    }
-  }
-  for (let i = 0; i < n - 1; i++) for (let k = 0; k < seg; k++) {
-    const a = i * seg + k, b = i * seg + ((k + 1) % seg), c = a + seg, d = b + seg;
-    idx.push(a, c, b, b, c, d);
-  }
-  if (cap) for (const [i, flip] of [[0, true], [n - 1, false]]) {
-    const ci = pos.length / 3; pos.push(V[i].x, V[i].y, V[i].z);
-    for (let k = 0; k < seg; k++) { const a = i * seg + k, b = i * seg + ((k + 1) % seg); if (flip) idx.push(ci, b, a); else idx.push(ci, a, b); }
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-  g.computeVertexNormals();
-  // tube winding depends on the frame handedness: make normals point away from the axis
-  const P = g.attributes.position, Nn = g.attributes.normal; let dotSum = 0;
-  for (let i = 0; i < Math.min(n * seg, 40); i++) { const ring = Math.floor(i / seg); dotSum += (P.getX(i) - V[ring].x) * Nn.getX(i) + (P.getY(i) - V[ring].y) * Nn.getY(i) + (P.getZ(i) - V[ring].z) * Nn.getZ(i); }
-  if (dotSum < 0) { for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } g.setIndex(idx); g.computeVertexNormals(); }
-  return g;
-}
-const ell = (rx, ry, rz, x, y, z, ry0 = 0, rx0 = 0, rz0 = 0, ws = 12, hs = 8) => xform(new THREE.SphereGeometry(1, ws, hs), x, y, z, ry0, rx0, rz0, rx, ry, rz);
 // quadratic / cubic Bezier helpers (2D)
 const bez = (P, t) => { const u = 1 - t; return [0, 1].map((k) => u * u * u * P[0][k] + 3 * u * u * t * P[1][k] + 3 * u * t * t * P[2][k] + t * t * t * P[3][k]); };
-
-// Chas Fagan's seated student, figure-local: origin on the seat (plinth top), facing +z, y up, real (100%) size;
-// the build scales it 1.25. Right side = -x. Right hand rests on the book stack beside him, left forearm on the left
-// thigh, head turned over the left shoulder.
-function statueGeos() {
-  const G = []; const S = (g) => G.push(g);
-  // ---- legs in cuffed khakis + penny loafers (right foot a little forward, left drawn back)
-  for (const [sx, kz, az] of [[-1, 0.46, 0.52], [1, 0.42, 0.4]]) {
-    const hip = [sx * 0.1, 0.1, 0.02], knee = [sx * 0.135, 0.11, kz], ankle = [sx * 0.17, -0.37, az];
-    S(tube([hip, [sx * 0.115, 0.11, 0.22], [sx * 0.128, 0.115, kz - 0.08], knee], [[0.105, 0.092], [0.098, 0.088], [0.08, 0.077], [0.075, 0.075]], 12));
-    S(ell(0.077, 0.08, 0.08, knee[0], knee[1], knee[2])); // knee under the cloth
-    const calf = [sx * 0.15, (knee[1] + ankle[1]) / 2 + 0.03, (knee[2] + ankle[2]) / 2 - 0.02];
-    S(tube([[knee[0], knee[1] - 0.02, knee[2] + 0.01], calf, [ankle[0], ankle[1] + 0.06, ankle[2]], [ankle[0], ankle[1] - 0.005, ankle[2]]], [0.074, 0.076, 0.07, 0.072], 12));
-    S(tube([[ankle[0], ankle[1] + 0.035, ankle[2]], [ankle[0], ankle[1] - 0.012, ankle[2]]], [0.078, 0.078], 12)); // turned-up cuff
-    // loafer: heel -> instep -> rounded toe, sole slab underneath
-    const fy = ankle[1] - 0.06;
-    S(tube([[ankle[0], fy + 0.01, ankle[2] - 0.07], [ankle[0], fy + 0.02, ankle[2] + 0.04], [ankle[0] + sx * 0.005, fy + 0.0, ankle[2] + 0.16], [ankle[0] + sx * 0.01, fy - 0.01, ankle[2] + 0.2]], [[0.04, 0.045], [0.048, 0.05], [0.045, 0.03], [0.02, 0.018]], 10));
-    S(xform(boxGeo(0.085, 0.018, 0.27), ankle[0] + sx * 0.005, fy - 0.03, ankle[2] + 0.06));
-    S(xform(boxGeo(0.06, 0.012, 0.025), ankle[0] + sx * 0.005, fy + 0.055, ankle[2] + 0.07)); // penny strap
-  }
-  // ---- pelvis, torso in a zip windbreaker (slight forward lean, shoulders turning toward the gaze)
-  S(ell(0.18, 0.11, 0.15, 0, 0.09, 0.0));
-  const sp = [[0, 0.07, -0.01], [0, 0.2, 0.0], [0, 0.34, 0.015], [0, 0.45, 0.03], [0, 0.52, 0.035], [0, 0.58, 0.03], [0, 0.61, 0.03]];
-  S(xform(tube(sp, [[0.18, 0.125], [0.178, 0.122], [0.195, 0.13], [0.21, 0.135], [0.215, 0.125], [0.16, 0.1], [0.07, 0.06]], 16), 0, 0, 0, 0.12));
-  S(xform(ell(0.225, 0.075, 0.125, 0, 0.525, 0.03), 0, 0, 0, 0.12)); // rounded shoulder yoke
-  S(xform(tube([[0, 0.12, 0], [0, 0.16, 0]], [[0.18, 0.13], [0.18, 0.13]], 16, false), 0, 0, 0, 0.12)); // jacket hem band
-  S(xform(boxGeo(0.012, 0.42, 0.01), 0.0, 0.36, 0.152, 0.12)); // zip line
-  S(xform(tube([[0, 0.56, 0.03], [0, 0.63, 0.02]], [[0.095, 0.085], [0.075, 0.068]], 12, false), 0, 0, 0, 0.12)); // stand collar
-  for (const sx of [-1, 1]) S(xform(new THREE.ConeGeometry(0.03, 0.06, 3), sx * 0.025, 0.6, 0.095, 0, 0.9, sx * 0.5, 1, 1, 0.25)); // Oxford shirt collar points
-  // ---- neck + head turned over the left shoulder (+x)
-  S(tube([[0, 0.58, 0.02], [0, 0.7, 0.025]], [0.05, 0.048], 10));
-  const head = new THREE.Matrix4().compose(new THREE.Vector3(0, 0.8, 0.03), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.05, 0.62, 0.04, 'YXZ')), new THREE.Vector3(1, 1, 1));
-  const H = (g) => S(g.applyMatrix4(head));
-  H(ell(0.092, 0.115, 0.105, 0, 0.0, 0.0, 0, 0, 0, 16, 12)); // skull
-  H(ell(0.07, 0.06, 0.07, 0, -0.06, 0.035)); // jaw / cheeks
-  H(ell(0.032, 0.025, 0.03, 0, -0.105, 0.065)); // chin
-  H(xform(new THREE.ConeGeometry(0.018, 0.05, 6), 0, -0.01, 0.103, 0, Math.PI / 2 - 0.25)); // nose
-  for (const sx of [-1, 1]) H(ell(0.012, 0.03, 0.02, sx * 0.088, -0.005, 0.0)); // ears
-  H(ell(0.097, 0.078, 0.104, 0, 0.042, -0.016, 0, -0.15)); // short 1950s cut, hugging the skull
-  // ---- arms: windbreaker sleeves with gathered cuffs, hands
-  const arms = [
-    { sh: [-0.2, 0.515, 0.02], el: [-0.3, 0.29, -0.05], wr: [-0.37, 0.215, 0.12], hand: [-0.385, 0.19, 0.17], hr: [0, 0.15, 0] }, // right: on the books
-    { sh: [0.2, 0.515, 0.04], el: [0.27, 0.3, 0.12], wr: [0.2, 0.2, 0.33], hand: [0.18, 0.205, 0.39], hr: [0.35, 0, 0] }, // left: on the left thigh
-  ];
-  for (const a of arms) {
-    S(ell(0.068, 0.066, 0.068, ...a.sh));
-    S(tube([a.sh, [(a.sh[0] + a.el[0]) / 2, (a.sh[1] + a.el[1]) / 2, (a.sh[2] + a.el[2]) / 2], a.el], [0.068, 0.063, 0.058], 10));
-    S(ell(0.058, 0.058, 0.058, ...a.el));
-    const cuff = a.wr.map((v, k) => a.el[k] + (v - a.el[k]) * 0.88);
-    S(tube([a.el, [(a.el[0] + a.wr[0]) / 2, (a.el[1] + a.wr[1]) / 2, (a.el[2] + a.wr[2]) / 2], cuff, a.wr], [0.056, 0.054, 0.05, 0.042], 10));
-    const hm = new THREE.Matrix4().compose(new THREE.Vector3(...a.hand), new THREE.Quaternion().setFromEuler(new THREE.Euler(a.hr[0], a.hr[1], a.hr[2])), new THREE.Vector3(1, 1, 1));
-    S(ell(0.042, 0.02, 0.05, 0, 0, 0).applyMatrix4(hm)); // palm, resting flat
-    S(ell(0.038, 0.016, 0.035, 0, -0.004, 0.055).applyMatrix4(hm)); // fingers
-    S(ell(0.012, 0.012, 0.03, -Math.sign(a.hand[0]) * 0.04, 0.0, 0.03, 0.5).applyMatrix4(hm)); // thumb
-  }
-  // ---- props on the plinth (bronze, cast with the figure): book stack under the right hand, slide rule + open case
-  let by = 0; for (const [w, h, d, r, x] of [[0.27, 0.06, 0.2, 0.05, -0.39], [0.25, 0.05, 0.19, -0.1, -0.4], [0.23, 0.055, 0.17, 0.2, -0.39]]) { S(xform(boxGeo(w, h, d), x, by + h / 2, 0.14, r)); by += h; }
-  S(xform(boxGeo(0.31, 0.016, 0.045), 0.44, 0.008, 0.12, -0.35)); // Pickett N4-ES slide rule
-  S(xform(boxGeo(0.032, 0.004, 0.047), 0.43, 0.018, 0.125, -0.35)); // cursor
-  S(xform(boxGeo(0.33, 0.028, 0.06), 0.5, 0.014, -0.08, -0.15)); // leather case beside it
-  return G;
-}
 
 function bootTexture() {
   return customTex('armstrongBoot', 128, 256, (g, w, h) => {
@@ -248,7 +155,7 @@ export function build(ctx, lm) {
   }
 
   // ---- NE corner: full-height glass atrium (Stadium Ave entrance) under the red wing roof
-  let SM = null, statueWorld = null, nem = null;
+  let SM = null, statueWorld = null, nem = null, figM = null;
   if (ne) {
     const mid = ne.mid; const L = ne.len;
     nem = frameM(mid[0], 0, mid[1], ne.n[0], ne.n[1]); const T = (x, y, z) => nem.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
@@ -334,21 +241,22 @@ export function build(ctx, lm) {
     S(xform(boxGeo(3.4, 0.15, 2.2), 0, 0.075, 0.05), 'granite');
     S(xform(boxGeo(2.5, 0.59, 1.0), 0, 0.15 + 0.295, 0), 'lime');
     S(xform(boxGeo(2.56, 0.05, 1.06), 0, 0.74 - 0.025, 0), 'limeSmooth'); // dressed top course
-    const pat = customTex('armstrongPatina', 256, 256, (g, w, h, r) => {
-      g.fillStyle = '#6b4a2a'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '84,56,30' : '120,86,48'},${0.25 * r()})`; g.beginPath(); g.arc(r() * w, r() * h, 4 + r() * 22, 0, Math.PI * 2); g.fill(); }
-      for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(78,128,108,${0.18 + 0.3 * r()})`; g.fillRect(r() * w, r() * h, 1.5 + r() * 4, 10 + r() * 60); }
-      for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(214,170,110,${0.25 * r()})`; g.beginPath(); g.arc(r() * w, r() * h, 3 + r() * 9, 0, Math.PI * 2); g.fill(); }
-    }, { size: [0.6, 0.6] });
-    M.bronzePatina = M.bronzePatina || weatherize(ctx, new THREE.MeshStandardMaterial({ map: pat, roughness: 0.48, metalness: 0.78 }));
-    const fig = SM.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(0.3, 0.74, 0.5 - 0.16 * 1.25), new THREE.Quaternion(), new THREE.Vector3(1.25, 1.25, 1.25)));
-    for (const g of statueGeos()) b.add('bronzePatina', g, fig);
-    const ntex = customTex('armstrongName', 512, 96, (g, w, h) => {
-      g.fillStyle = '#5e4124'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c9a25e'; g.lineWidth = 5; g.strokeRect(5, 5, w - 10, h - 10);
-      g.fillStyle = '#e6c88a'; g.font = 'bold 38px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('NEIL A. ARMSTRONG', w / 2, h / 2 + 2);
+    // the figure (baked from tools/bake_statues.mjs, 125% size): seat at the top of the plinth, knees over its front edge
+    figM = SM.clone().multiply(new THREE.Matrix4().makeTranslation(0.3, 0.74, 0.5 - 0.2));
+    // inscriptions cut into the limestone front of the plinth
+    const ntex = customTex('armstrongName', 1024, 320, (g, w, h) => {
+      g.clearRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle';
+      const cut = (t, y, px) => { g.font = `${px}px Georgia, "Times New Roman", serif`; try { g.letterSpacing = `${Math.round(px * 0.12)}px`; } catch { /* */ } g.fillStyle = 'rgba(255,252,240,0.55)'; g.fillText(t, w / 2, y + 2, w - 60); g.fillStyle = 'rgba(70,64,54,0.9)'; g.fillText(t, w / 2, y, w - 60); };
+      cut('NEIL ARMSTRONG', 80, 84); cut('BS AERONAUTICAL ENGINEERING 1955', 185, 40); cut('HONORARY DOCTORATE 1970', 255, 40);
     }, { clamp: true });
-    M.armstrongName = M.armstrongName || weatherize(ctx, new THREE.MeshStandardMaterial({ map: ntex, roughness: 0.35, metalness: 0.8 }));
-    S(xform(new THREE.PlaneGeometry(1.0, 0.19), -0.6, 0.45, 0.503), 'armstrongName');
+    M.armstrongName = M.armstrongName || new THREE.MeshStandardMaterial({ map: ntex, transparent: true, depthWrite: false, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    S(xform(new THREE.PlaneGeometry(1.1, 0.34), -0.62, 0.47, 0.502), 'armstrongName');
+    const stex = customTex('armstrongSculptor', 512, 64, (g, w, h) => {
+      g.clearRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '30px Georgia, "Times New Roman", serif';
+      g.fillStyle = 'rgba(255,252,240,0.5)'; g.fillText('SCULPTOR CHAS FAGAN 2007', w / 2, h / 2 + 1.5); g.fillStyle = 'rgba(70,64,54,0.85)'; g.fillText('SCULPTOR CHAS FAGAN 2007', w / 2, h / 2);
+    }, { clamp: true });
+    M.armstrongSculptor = M.armstrongSculptor || new THREE.MeshStandardMaterial({ map: stex, transparent: true, depthWrite: false, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    S(xform(new THREE.PlaneGeometry(0.48, 0.06), 0.88, 0.22, 0.502), 'armstrongSculptor');
     // elliptical stone arc set into the paving, inscribed with the first words spoken on the Moon
     const atex = customTex('armstrongArc', 2048, 64, (g, w, h) => {
       g.fillStyle = '#4a4744'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,0.06)'; for (let i = 0; i < 300; i++) g.fillRect((i * 37) % w, (i * 13) % h, 3, 2);
@@ -367,7 +275,7 @@ export function build(ctx, lm) {
     S(ag, 'armstrongArc');
   }
 
-  const meshes = b.build(group, M, { noCast: ['atriumGlass', 'atriumWall', 'curtainLit', 'curtainDim', 'lamp', 'paving', 'armstrongLetters', 'armstrongArc', 'armstrongName', 'storefrontLit'] });
+  const meshes = b.build(group, M, { noCast: ['atriumGlass', 'atriumWall', 'curtainLit', 'curtainDim', 'lamp', 'paving', 'armstrongLetters', 'armstrongArc', 'armstrongName', 'armstrongSculptor', 'storefrontLit'] });
 
   // ---- 20 lunar boot prints (InstancedMesh) leading on from the end of the arc, along the statue's gaze
   if (SM) {
@@ -393,6 +301,15 @@ export function build(ctx, lm) {
     const [x, z] = W2(statueWorld.x, statueWorld.z);
     ctx.collide.addBox(x, z, 2.5, 1.0, -a + Math.atan2(ne.n[0], ne.n[1]), 0, 0.74);
     label(ctx, 'Neil Armstrong Statue', x, z, 14);
+  }
+  if (figM) {
+    // night: the nearest lamp post plus a soft low fill from in front, toward where he is looking
+    const fl = new THREE.Vector3(0.9, 0.25, 2.6).applyMatrix4(figM), [fx, fz] = W2(fl.x, fl.z);
+    const sw = statueWorld ? W2(statueWorld.x, statueWorld.z) : [fx, fz];
+    const bronze = sculptMaterial(ctx, { ...BRONZE.armstrong, lamps: nearLamps(ctx, sw[0], sw[1], { extra: [{ p: [fx, fl.y, fz], c: 0xffdcb4, i: 3.2 }] }) });
+    const fig = statueLOD('armstrongFigure', 'armstrong', bronze, { dist: 26 });
+    figM.decompose(fig.position, fig.quaternion, fig.scale);
+    group.add(fig);
   }
   label(ctx, 'Neil Armstrong Hall of Engineering', lm.x, lm.z, 90);
   void rnd;

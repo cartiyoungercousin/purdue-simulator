@@ -13,6 +13,7 @@
 //  (Starbucks etc.) is signposted only: the engine's walkable ground cannot go below y = 0.
 import * as THREE from 'three';
 import { makeTextures, makeAtlas, FLAG_COUNT } from './memorialUnion_tex.js';
+import { statueLOD, sculptMaterial, BRONZE } from '../landmarks/sculpt.js';
 
 const PI = Math.PI;
 // plan lines (world metres)
@@ -315,13 +316,17 @@ export async function build(ctx, K) {
   function bench(x, z, a, L = 1.8) { lbox('oak', x, z, a, 0, 0.44, 0, L, 0.06, 0.42); lbox('oak', x, z, a, 0, 0.75, -0.19, L, 0.4, 0.05); for (const s of [-1, 1]) lbox('oak', x, z, a, s * (L / 2 - 0.08), 0.22, 0, 0.07, 0.44, 0.42); const [px, pz] = P(x, z, a, 0, 0); K.solid(px, pz, L, 0.45, { ry: a, y0: 0, y1: 0.8 }); const out = []; for (const u of [-L / 4, L / 4]) { const [sx, sz] = P(x, z, a, u, 0.02); out.push({ x: sx, z: sz, ry: a, y: 0.47 }); } seats.push(...out); return out; }
   function rug(x, z, w, d, a = 0) { K.plane('rug', x, 0.012, z, w, d, { rx: -PI / 2, ry: a }); }
   function frame(key, x, y, z, w, h, ry, m = 'art', fm = 'gold') { aq(m, key, x + sn(ry) * 0.035, y, z + cs(ry) * 0.035, w, h, ry); lbox(fm, x, z, ry, 0, y, 0, w + 0.12, h + 0.12, 0.05); }
-  function bust(x, z, a, m = 'bronze', ped = 'limeS', lincoln = false) {
+  // portrait busts on limestone pedestals: baked bronzes (tools/statues/figures.mjs, makeBust), fetched when the
+  // building is first entered; the gallery alternates two generic sitters, some mirrored (no likenesses claimed)
+  let bustMat = null, bustN = 0;
+  function bust(x, z, a, ped = 'limeS', lincoln = false) {
     K.box(ped, x, 0.55, z, 0.5, 1.1, 0.5, { ry: a }); K.box(ped, x, 1.12, z, 0.6, 0.06, 0.6, { solid: false, ry: a }); K.box(ped, x, 0.04, z, 0.6, 0.08, 0.6, { solid: false, ry: a });
-    K.add(m, new THREE.SphereGeometry(0.26, 10, 6, 0, PI * 2, 0, PI / 2), mtx(x, 1.15, z, a, 0, 0, [1, 0.75, 0.55]));
-    K.cyl(m, x, 1.38, z, 0.06, 0.07, 0.14, { solid: false, seg: 8 });
-    const [hx, hz] = P(x, z, a, 0, 0.02); K.add(m, new THREE.SphereGeometry(0.115, 10, 8), mtx(hx, 1.55, hz, a, 0, 0, [0.88, 1.12, 1]));
-    if (lincoln) { const [bx, bz] = P(x, z, a, 0, 0.06); K.add(m, new THREE.SphereGeometry(0.09, 8, 6), mtx(bx, 1.45, bz, a, 0, 0, [1, 0.8, 0.8])); const [nx2, nz2] = P(x, z, a, 0, 0.13); K.add('gold', new THREE.SphereGeometry(0.025, 6, 4), mtx(nx2, 1.56, nz2)); }
-    else { const [nx2, nz2] = P(x, z, a, 0, 0.12); K.add(m, new THREE.SphereGeometry(0.022, 6, 4), mtx(nx2, 1.55, nz2)); }
+    bustMat ||= sculptMaterial(ctx, { ...BRONZE.bust, lamps: [] });
+    const k = bustN++, file = lincoln ? 'bustLincoln' : (k % 2 ? 'bustB' : 'bustA');
+    const lod = statueLOD('pmuBust' + k, file, bustMat, { dist: 12 });
+    lod.position.set(x, 1.15, z); lod.rotation.y = a;
+    if (!lincoln && (k >> 1) % 2) lod.scale.x = -1;
+    K.extra.push(lod);
   }
   function laptop(x, z, ry, y) { // ry = user's facing; laptop in front of the user
     const [lx, lz] = P(x, z, ry, 0, 0.42); lbox('steel', lx, lz, ry, 0, y + 0.01, 0, 0.32, 0.015, 0.22);
@@ -544,7 +549,7 @@ export async function build(ctx, K) {
       stand(x - 1.25, z - 0.4, PI / 2, { pack: 0.8 }); stand(x - 1.3, z + 0.6, PI / 2 + 0.3, { phone: 0.5 });
     }
     // Lincoln bust (Class of 1904): students rub the nose for luck
-    bust(248.4, 296.9, face(248.4, 296.9, cx, 290), 'bronze', 'limeS', true); { const a = face(248.4, 296.9, cx, 290), [qx, qz] = P(248.4, 296.9, a, 0, 0.26); aq('art', 'lincolnPlq', qx, 0.8, qz, 0.42, 0.16, a); }
+    bust(248.4, 296.9, face(248.4, 296.9, cx, 290), 'limeS', true); { const a = face(248.4, 296.9, cx, 290), [qx, qz] = P(248.4, 296.9, a, 0, 0.26); aq('art', 'lincolnPlq', qx, 0.8, qz, 0.42, 0.16, a); }
     stand(249.0, 296.3, face(249.0, 296.3, 248.4, 296.9), { pack: 0.9 }); stand(249.3, 296.9, face(249.3, 296.9, 248.4, 296.9), { phone: 0 });
     // scale model of the Purdue campus in a glass case
     { const x = 255.9, z = 296.2; K.box('oak', x, 0.42, z, 2.4, 0.84, 1.6, { tile: 1.2 }); aq('art', 'campusModel', x, 0.861, z, 2.3, 1.5, 0, -PI / 2);
@@ -594,7 +599,7 @@ export async function build(ctx, K) {
     // Presidential Gallery
     aq('art', 'presGallery', X_WE + 0.17, 3.5, 286.6, 1.6, 0.4, PI / 2);
     const busts = [[X_WE + 0.6, 285.9, PI / 2], [X_WE + 0.6, 287.4, PI / 2], [X_WE + 0.6, 295.8, PI / 2], [X_WE + 0.6, 297.5, PI / 2], [X_GW - 0.6, 285.9, -PI / 2], [X_GW - 0.6, 295.6, -PI / 2], [X_GW - 0.6, 297.3, -PI / 2]];
-    for (const [x, z, a] of busts) bust(x, z, a, 'bronze', 'limeS');
+    for (const [x, z, a] of busts) bust(x, z, a, 'limeS');
     for (const z of [286.6, 296.5]) frame('portrait' + (z > 290 ? 2 : 3), X_GW - 0.16, 3.6, z, 1.0, 1.35, -PI / 2, 'art');
     stand(225.7, 287.2, -PI / 2, { pack: 0.7 }); stand(242.4, 296.5, PI / 2 + 0.3);
     for (const z of [288.2, 293.3]) chandelier(234.0, z, HL - 0.45, 1.9, 0.95, 12);
@@ -768,7 +773,7 @@ export async function build(ctx, K) {
       const x = 202.4 + k * 1.4; K.cyl('brass', x, 4.52, z, 0.015, 0.015, 1.3, { solid: false, seg: 4, rz: PI / 2 });
       aq('artD', 'flag' + (fi++ % FLAG_COUNT), x, 4.0, z, 1.1, 0.69, 0); K.cyl('brass', x, HWG - 0.33, z, 0.006, 0.006, 0.45, { solid: false, seg: 3 });
     }
-    bust(210.4, 241.9, face(210.4, 241.9, 206, 238), 'bronze', 'limeS'); { const a = face(210.4, 241.9, 206, 238), [qx, qz] = P(210.4, 241.9, a, 0, 0.26); aq('art', 'rossPlq', qx, 0.8, qz, 0.42, 0.16, a); }
+    bust(210.4, 241.9, face(210.4, 241.9, 206, 238), 'limeS'); { const a = face(210.4, 241.9, 206, 238), [qx, qz] = P(210.4, 241.9, a, 0, 0.26); aq('art', 'rossPlq', qx, 0.8, qz, 0.42, 0.16, a); }
     rug(206.2, 238.2, 5.6, 4.0, 0);
     sit(sofa(206.2, 236.6, 0, 2.6, 'leather'), 0.8); sit(sofa(206.2, 239.9, PI, 2.6, 'leather'), 0.8); coffeeTable(206.2, 238.25, 0, 1.4, 0.6);
     sit(armchair(203.0, 238.2, PI / 2, 'fabGold'), 0.8); sit(armchair(209.4, 238.2, -PI / 2, 'fabGold'), 0.6);

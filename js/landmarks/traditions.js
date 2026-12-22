@@ -5,9 +5,10 @@
 // Arboretum / Wikimedia pages. Plaques carry only wording seen there (or are left blank).
 import * as THREE from 'three';
 import {
-  Merger, mat, canvasTex, textTex, addWeather, addPhoto, makeNightList, lathe, bronzeMat, limestoneTex, concreteTex,
+  Merger, mat, canvasTex, textTex, addWeather, addPhoto, makeNightList, lathe, limestoneTex, concreteTex,
   graniteTex, paverTex, noiseBump, haloTex, rng, extrudePoly, WARM_LIGHT,
 } from './_sharedA.js';
+import { statueLOD, sculptMaterial, BRONZE, nearLamps } from './sculpt.js';
 
 const TAU = Math.PI * 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -68,53 +69,6 @@ function facade(p0, p1) {
     box: (M, key, s, y, off, w, h, d, uv = 1) => M.add(key, new THREE.BoxGeometry(w, h, d), m(s, y, off), uv),
     plane: (M, key, s, y, off, w, h) => M.add(key, new THREE.PlaneGeometry(w, h), m(s, y, off), 'keep'),
   };
-}
-
-/**
- * Posed statue figure from joint positions (metres, facing +z, figure's right = -x). J: pelvis, chest, neck, head,
- * and l/r + Sh, El, Wr, Hip, Kn, An. k = bulk. Tapered limbs, an oval-section trunk, simple head and boots.
- */
-function figure(M, key, J, s = 1, k = 1) {
-  const P = (n) => V(...J[n]).multiplyScalar(s);
-  const Y = V(0, 1, 0);
-  const limb = (a, b, r0, r1, mid = 1.08) => {
-    const A = P(a), B = P(b), d = B.clone().sub(A), L = d.length();
-    const pts = [];
-    for (let i = 0; i <= 6; i++) { const u = i / 6; pts.push(new THREE.Vector2((r0 + (r1 - r0) * u) * (1 + (mid - 1) * Math.sin(Math.PI * u * 0.9)) * s * k, u * L)); }
-    const q = new THREE.Quaternion().setFromUnitVectors(Y, d.normalize());
-    M.add(key, new THREE.LatheGeometry(pts, 12), new THREE.Matrix4().compose(A, q, V(1, 1, 1)), 0.7);
-    M.add(key, new THREE.SphereGeometry(r0 * s * k, 12, 8), mat(A.x, A.y, A.z), 0.7);
-    M.add(key, new THREE.SphereGeometry(r1 * s * k, 10, 8), mat(B.x, B.y, B.z), 0.7);
-  };
-  for (const n of ['l', 'r']) {
-    limb(n + 'Sh', n + 'El', 0.066, 0.047, 1.12);
-    limb(n + 'El', n + 'Wr', 0.048, 0.032, 1.1);
-    limb(n + 'Hip', n + 'Kn', 0.092, 0.062, 1.05);
-    limb(n + 'Kn', n + 'An', 0.064, 0.047, 1.05);
-    const w = P(n + 'Wr'), d = w.clone().sub(P(n + 'El')).normalize();
-    M.add(key, new THREE.SphereGeometry(0.043 * s * k, 10, 8), mat(w.x + d.x * 0.05 * s, w.y + d.y * 0.05 * s, w.z + d.z * 0.05 * s), 0.7);
-    const a = P(n + 'An');
-    M.add(key, new THREE.BoxGeometry(0.12 * s * k, 0.085 * s, 0.27 * s), mat(a.x, a.y - 0.02 * s, a.z + 0.065 * s), 0.7);
-  }
-  // trunk: waist -> chest -> shoulders, turned to the line of the shoulders
-  const pv = P('pelvis'), nk = P('neck'), up = nk.clone().sub(pv), H = up.length(); up.normalize();
-  const across = P('lSh').sub(P('rSh')).normalize();
-  const fwd = across.clone().cross(up).normalize(), side = up.clone().cross(fwd).normalize();
-  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, fwd));
-  const prof = [[0.001, -0.06], [0.14, -0.02], [0.152, 0.08], [0.135, 0.22], [0.16, 0.4], [0.19, 0.62], [0.2, 0.78], [0.165, 0.9], [0.07, 1.0], [0.001, 1.01]]
-    .map(([r, v]) => new THREE.Vector2(r * s * k, v * H));
-  M.add(key, new THREE.LatheGeometry(prof, 18), new THREE.Matrix4().compose(pv, q, V(1, 1, 0.66)), 0.7);
-  limb('lSh', 'rSh', 0.07, 0.07, 1);
-  limb('lHip', 'rHip', 0.095, 0.095, 1);
-  M.add(key, new THREE.TorusGeometry(0.15 * s * k, 0.018 * s, 6, 24).rotateX(Math.PI / 2), new THREE.Matrix4().compose(pv.clone().addScaledVector(up, 0.12 * H), q, V(1, 1, 0.68)), 0.7); // belt
-  // neck and head
-  limb('neck', 'head', 0.052, 0.05, 1);
-  const h = P('head');
-  M.add(key, new THREE.SphereGeometry(0.108 * s, 18, 14), mat(h.x, h.y + 0.015 * s, h.z, 0, 0, 0, 0.9, 1.1, 1), 0.7);
-  M.add(key, new THREE.SphereGeometry(0.062 * s, 12, 8), mat(h.x, h.y - 0.055 * s, h.z + 0.035 * s, 0, 0, 0, 1.15, 0.85, 1), 0.7);
-  M.add(key, new THREE.BoxGeometry(0.026 * s, 0.055 * s, 0.035 * s), mat(h.x, h.y + 0.005 * s, h.z + 0.108 * s, 0.3, 0, 0), 0.7);
-  M.add(key, new THREE.SphereGeometry(1, 10, 6), mat(h.x, h.y + 0.045 * s, h.z + 0.082 * s, 0, 0, 0, 0.075 * s, 0.014 * s, 0.022 * s), 0.7); // brow
-  return { at: P };
 }
 
 // ---------------------------------------------------------------- textures
@@ -359,43 +313,13 @@ function buildEarhart(ctx, night, site) {
   M.add('lime', lathe([0.001, 0, 0.68, 0, 0.68, 0.06, 0.74, 0.08, 0.74, 0.66, 0.72, 0.67, 0.72, 0.69, 0.74, 0.7, 0.74, 0.98, 0.71, 1.07, 0.62, 1.12, 0.001, 1.13], 40), null, 1.6);
   const PY = 1.13;
   M.add('bronzeD', new THREE.BoxGeometry(1.05, 0.2, 0.8), mat(0, PY + 0.09, 0, 0, 0.06, 0), 1);
-  const SC = 1.3, Y0 = PY + 0.19, FX = 0.14;
-  const J = {
-    pelvis: [0, 0.94, 0], chest: [0.01, 1.26, 0.0], neck: [0.015, 1.47, 0], head: [0.02, 1.6, 0.012],
-    rSh: [-0.17, 1.4, 0], rEl: [-0.37, 1.2, 0.04], rWr: [-0.47, 1.43, 0.07],
-    lSh: [0.2, 1.4, 0], lEl: [0.27, 1.11, -0.02], lWr: [0.27, 0.85, 0.03],
-    rHip: [-0.085, 0.9, 0], rKn: [-0.09, 0.49, 0.01], rAn: [-0.085, 0.07, 0],
-    lHip: [0.085, 0.9, 0], lKn: [0.02, 0.5, 0.075], lAn: [-0.035, 0.07, 0.1],
-  };
-  const body = new Merger();
-  figure(body, 'bronze', J, SC, 1.02);
-  for (const [k2, list] of body.parts) for (const g of list) M.add(k2, g, mat(FX, Y0, 0));
-  const hd = V(...J.head).multiplyScalar(SC).add(V(FX, Y0, 0));
-  const r = rng(5);
-  for (let i = 0; i < 60; i++) { // short tousled hair
-    const a = r() * TAU, el = -0.1 + r() * 1.6, dz = Math.sin(a) * Math.cos(el);
-    if (dz > 0.4 && el < 0.75) continue;
-    M.add('bronze', new THREE.IcosahedronGeometry(0.034 + r() * 0.022, 0), mat(hd.x + Math.cos(a) * Math.cos(el) * 0.135, hd.y + 0.02 + Math.sin(el) * 0.145, hd.z + dz * 0.14 - 0.015), 0.7);
-  }
-  // flight jacket: blouson over the waist, open collar, flap pockets
-  M.add('bronze', new THREE.CylinderGeometry(0.2, 0.175, 0.19, 16, 1, true), mat(FX, Y0 + 1.06 * SC, 0, 0, 0, 0, SC, SC, SC * 0.7), 0.7);
-  for (const sx of [-1, 1]) {
-    M.add('bronze', new THREE.BoxGeometry(0.075, 0.19, 0.03), mat(FX + sx * 0.065 * SC, Y0 + 1.38 * SC, 0.128 * SC, -0.12, 0, sx * 0.5), 0.7);
-    M.add('bronze', new THREE.BoxGeometry(0.12, 0.085, 0.035), mat(FX + sx * 0.085 * SC, Y0 + 1.12 * SC, 0.138 * SC), 0.7);
-  }
-  // propeller, stood on end beside her: two twisted blades and a bored hub
-  const hx = FX + J.rWr[0] * SC - 0.08, hz = J.rWr[2] * SC - 0.02;
-  const blade = (sign) => {
-    const g = extrudePoly([-0.05, 0.1, 0.05, 0.1, 0.085, 0.45, 0.14, 0.85, 0.12, 1.15, 0.02, 1.36, -0.07, 1.15, -0.09, 0.8, -0.075, 0.4], 0.055, { bevel: 0.015 });
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const y = p.getY(i), a = 0.45 * (y / 1.36), x = p.getX(i), z = p.getZ(i); p.setXYZ(i, x * Math.cos(a) - z * Math.sin(a), y * sign, x * Math.sin(a) + z * Math.cos(a)); }
-    if (sign < 0) { const gg = g.index ? g.toNonIndexed() : g, q = gg.attributes.position.array; for (let i = 0; i < q.length; i += 9) for (let k = 0; k < 3; k++) { const t = q[i + 3 + k]; q[i + 3 + k] = q[i + 6 + k]; q[i + 6 + k] = t; } gg.computeVertexNormals(); return gg; }
-    g.computeVertexNormals(); return g;
-  };
-  const HY = PY + 1.36 + 0.02;
-  M.add('bronzeD', blade(1), mat(hx, HY, hz), 0.7);
-  M.add('bronzeD', blade(-1), mat(hx, HY, hz), 0.7);
-  M.add('bronzeD', new THREE.TorusGeometry(0.1, 0.045, 8, 20), mat(hx, HY, hz), 0.7);
+  // the figure (with her propeller) is a baked sculpture, see tools/statues/figures.mjs (earhart): 130% scale, feet
+  // on the bronze base; a low flood in front keeps the face readable at night
+  const Y0 = PY + 0.19, FX = 0.14;
+  const bronze = sculptMaterial(ctx, { ...BRONZE.earhart, lamps: nearLamps(ctx, X, Z, { extra: [{ p: [X + FX, 1.0, Z + 2.4], c: 0xffd9b0, i: 5 }] }) });
+  const fig = statueLOD('earhartFigure', 'earhart', bronze, { dist: 26 });
+  fig.position.set(FX, Y0, 0);
+  G.far.add(fig);
   // engraving on the front of the drum
   const eng = textTex(1024, 512, (g, w) => {
     g.clearRect(0, 0, w, 512); g.fillStyle = '#35322d'; g.textAlign = 'center';
@@ -428,7 +352,6 @@ function buildEarhart(ctx, night, site) {
     pave: wx(ctx, { map: paverTex('concrete'), color: 0xd9b7a4, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 }, 0.5, 0.45),
     band: wx(ctx, { map: concreteTex(), roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -7 }, 0.45),
     lime: addPhoto(wx(ctx, { map: limestoneTex(false), color: 0xf4efe6, roughness: 0.7 }, 0.35), ctx, 'limestone', { tile: 1.6, color: [0.6, 0.56, 0.48] }),
-    bronze: lit(wx(ctx, { color: 0x6d4f36, metalness: 0.62, roughness: 0.36, bumpMap: noiseBump('bronze'), bumpScale: 1.4 }, 0.15)),
     bronzeD: lit(wx(ctx, { color: 0x564030, metalness: 0.62, roughness: 0.44, bumpMap: noiseBump('bronze'), bumpScale: 1.6 }, 0.15)),
     engr: new THREE.MeshStandardMaterial({ map: eng, transparent: true, alphaTest: 0.25, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     canopy: wx(ctx, { color: 0xc9b9ae, roughness: 0.6 }, 0.25),
@@ -503,37 +426,14 @@ function buildBoilermaker(ctx, night, site) {
   };
   M.add('granite', frustum(4.3, 3.9, 3.7, 3.3, 0, PH - 0.22), null, 2);
   M.add('granite', frustum(3.95, 3.55, 3.95, 3.55, PH - 0.22, PH), null, 2);
-  const SC = 2.55, FZ = -0.35, Y0 = PH;
-  const J = {
-    pelvis: [0, 0.83, 0], chest: [0.01, 1.13, 0.09], neck: [0.0, 1.35, 0.17], head: [-0.02, 1.45, 0.24],
-    rSh: [-0.21, 1.29, 0.13], rEl: [-0.45, 1.46, 0.08], rWr: [-0.38, 1.73, 0.14],
-    lSh: [0.22, 1.29, 0.16], lEl: [0.36, 1.06, 0.3], lWr: [0.27, 0.93, 0.52],
-    rHip: [-0.1, 0.8, 0], rKn: [-0.34, 0.45, -0.07], rAn: [-0.54, 0.08, -0.14],
-    lHip: [0.1, 0.8, 0.02], lKn: [0.3, 0.5, 0.26], lAn: [0.33, 0.08, 0.16],
-  };
-  const body = new Merger();
-  figure(body, 'bronze', J, SC, 1.2);
-  for (const [k2, list] of body.parts) for (const g of list) M.add(k2, g, mat(0, Y0, FZ));
-  const at3 = (n) => V(...J[n]).multiplyScalar(SC).add(V(0, Y0, FZ));
-  const hd = at3('head');
-  M.add('bronze', new THREE.SphereGeometry(0.135 * SC, 22, 10, 0, TAU, 0, Math.PI * 0.5), mat(hd.x, hd.y + 0.05 * SC, hd.z, 0.2, 0, 0), 1);
-  M.add('bronze', new THREE.CylinderGeometry(0.18 * SC, 0.185 * SC, 0.018 * SC, 26), mat(hd.x, hd.y + 0.052 * SC, hd.z, 0.2, 0, 0), 1);
-  // hammer in the raised hand, head square to the swing
-  const rh = at3('rWr').add(V(0, 0.14, 0));
-  rod(M, 'bronze', rh.clone().add(V(-0.3, -0.05, 0)), rh.clone().add(V(0.55, 0.12, 0)), 0.055, 8);
-  M.add('bronze', new THREE.CylinderGeometry(0.15, 0.15, 0.55, 8), mat(rh.x + 0.55, rh.y + 0.12, rh.z, Math.PI / 2, 0, 0), 1);
-  // anvil on its block with the boiler plate being riveted
-  const lh = at3('lWr');
-  const AY = lh.y - 0.24, AZ = Math.max(0.75, lh.z - 0.1), BH = AY - PH - 0.52;
-  M.box('bronze', 0.82, BH, 0.82, 0, PH + BH / 2, AZ);
-  M.box('bronze', 0.7, 0.14, 0.55, 0, PH + BH + 0.07, AZ);
-  M.box('bronze', 0.34, 0.26, 0.32, 0, PH + BH + 0.26, AZ);
-  M.box('bronze', 0.95, 0.18, 0.46, -0.05, AY - 0.04, AZ);
-  M.add('bronze', new THREE.ConeGeometry(0.17, 0.55, 10), mat(0.69, AY - 0.04, AZ, 0, 0, -Math.PI / 2), 1);
-  M.add('bronze', new THREE.CylinderGeometry(0.85, 0.85, 0.66, 20, 1, true, -0.9, 1.8), mat(0.05, AY + 0.1 - 0.85 * Math.cos(0), AZ, 0, 0, 0), 1);
-  rod(M, 'bronze', lh, V(lh.x + 0.12, AY + 0.14, AZ), 0.035, 6);
-  rod(M, 'bronze', V(-1.15, PH + 0.1, 0.85), V(-0.45, PH + 1.25, 0.2), 0.05, 6); // sledge leaning at his feet
-  M.add('bronze', new THREE.CylinderGeometry(0.14, 0.14, 0.34, 8), mat(-1.18, PH + 0.14, 0.9, 0, 0, Math.PI / 2), 1);
+  // the worker, hammer, anvil and plate are one baked sculpture (tools/statues/figures.mjs, boilermaker), feet on the
+  // granite; the two ground floods in front of the base are its night lights
+  const FZ = -0.35;
+  const flood = (sx) => ({ p: [X + 3.05, 0.4, Z - sx], c: 0xffd49a, i: 6 }); // local (sx, 3.05) turned by the site's quarter turn
+  const bronze = sculptMaterial(ctx, { ...BRONZE.boiler, lamps: nearLamps(ctx, X, Z, { extra: [flood(-1.4), flood(1.4)] }) });
+  const fig = statueLOD('boilermakerFigure', 'boilermaker', bronze, { dist: 34 });
+  fig.position.set(0, PH, FZ);
+  G.far.add(fig);
   // planting round the base
   const r = rng(77);
   for (let i = 0; i < 150; i++) {
@@ -543,11 +443,8 @@ function buildBoilermaker(ctx, night, site) {
   }
   for (const sx of [-1.4, 1.4]) { M.box('fixture', 0.34, 0.16, 0.34, sx, 0.08, 3.05); M.add('lens', new THREE.CircleGeometry(0.12, 10).rotateX(-Math.PI / 2), mat(sx, 0.17, 3.05), 'keep'); }
   glowPlane(M, 'pool', 0, 0.06, 1.0, 10, 9);
-  const br = wx(ctx, { color: 0x33231a, metalness: 0.82, roughness: 0.34, bumpMap: noiseBump('bronze'), bumpScale: 0.6 }, 0.15);
-  night.add(br, 0, 1); br.emissive.set(0x1c1006); // floodlit after dark
   G.mats = {
     granite: wx(ctx, { map: graniteTex(true), color: 0x1c1d21, metalness: 0.2, roughness: 0.12 }, 0.1),
-    bronze: br,
     shrub: wx(ctx, { map: leafTex(), color: 0xc8d8a0, roughness: 0.95, flatShading: true }, 0.3, 0.8),
     fixture: wx(ctx, { color: 0x18181a, roughness: 0.5, metalness: 0.6 }, 0.1),
     lens: lamp(night, 0x333330, WARM_LIGHT, 3.5),
@@ -703,34 +600,31 @@ function buildWooden(ctx, night, site) {
   const M = G.M;
   G.far.rotation.y = G.near.rotation.y = -Math.PI * 0.62; // out from the arena, toward the west
   M.box('granite', 1.5, 0.6, 1.3, 0, 0.3, 0, 0, 2);
-  const SC = 1.28, Y0 = 0.6;
-  const J = {
-    pelvis: [0, 0.84, -0.05], chest: [-0.03, 1.13, 0.04], neck: [-0.04, 1.34, 0.1], head: [-0.02, 1.47, 0.15],
-    rSh: [-0.23, 1.29, 0.04], rEl: [-0.43, 1.05, 0.04], rWr: [-0.45, 1.3, 0.14],
-    lSh: [0.16, 1.3, 0.11], lEl: [0.07, 1.11, 0.36], lWr: [-0.24, 1.3, 0.3],
-    rHip: [-0.1, 0.81, -0.05], rKn: [-0.27, 0.47, 0.02], rAn: [-0.37, 0.08, -0.06],
-    lHip: [0.1, 0.81, -0.03], lKn: [0.22, 0.51, 0.2], lAn: [0.24, 0.08, 0.1],
-  };
-  const body = new Merger();
-  figure(body, 'bronze', J, SC, 1.08);
-  for (const [k2, list] of body.parts) for (const g of list) M.add(k2, g, mat(0, Y0, 0));
-  for (const n of ['l', 'r']) { // basketball trunks over the thighs
-    const a = V(...J[n + 'Hip']), b = V(...J[n + 'Kn']), c = a.clone().lerp(b, 0.3).multiplyScalar(SC).add(V(0, Y0, 0));
-    const q = new THREE.Quaternion().setFromUnitVectors(UP, a.clone().sub(b).normalize());
-    M.add('bronze', new THREE.CylinderGeometry(0.11 * SC, 0.105 * SC, 0.3 * SC, 14, 1, true), new THREE.Matrix4().compose(c, q, V(1, 1, 1)), 0.7);
-  }
-  M.add('bronze', new THREE.SphereGeometry(0.165, 20, 14), mat(-0.42 * SC, Y0 + 1.37 * SC, 0.25 * SC), 0.4);
+  // the figure is a baked sculpture (tools/statues/figures.mjs, wooden) standing on the granite; a low flood in
+  // front lights the face after dark
+  const Y0 = 0.6, ry = G.far.rotation.y;
+  const bronze = sculptMaterial(ctx, { ...BRONZE.wooden, lamps: nearLamps(ctx, X, Z, { extra: [{ p: [X + 2.4 * Math.sin(ry), 0.5, Z + 2.4 * Math.cos(ry)], c: 0xffd9b0, i: 4 }] }) });
+  const fig = statueLOD('woodenFigure', 'wooden', bronze, { dist: 26 });
+  fig.position.set(0, Y0, 0);
+  G.far.add(fig);
+  // his name cut into the front of the granite
+  const name = textTex(1024, 160, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 104px Georgia, serif';
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillText('JOHN WOODEN', w / 2 + 2, h / 2 + 3);
+    g.fillStyle = '#16161a'; g.fillText('JOHN WOODEN', w / 2, h / 2);
+  });
+  M.add('name', new THREE.PlaneGeometry(1.2, 0.19), mat(0, 0.36, 0.652), 'keep');
   // the stepped steel panel behind him (its lettering is left off)
   M.add('panel', extrudePoly([-1.7, 0, 1.7, 0, 0.25, 2.6, -0.25, 2.6], 0.1, { bevel: 0.01 }), mat(0, 0, -1.25), 1.5);
   for (let i = 1; i < 5; i++) M.box('granite', 3.4 - i * 0.6, 0.02, 0.02, 0, i * 0.52, -1.19);
   glowPlane(M, 'pool', 0, 0.05, 0.3, 5, 5);
   G.mats = {
     granite: wx(ctx, { map: graniteTex(true), color: 0x6a6a70, roughness: 0.3, metalness: 0.1 }, 0.2),
-    bronze: wx(ctx, { map: bronzeMat().map, color: 0xe0b088, metalness: 0.62, roughness: 0.36 }, 0.15),
+    name: new THREE.MeshStandardMaterial({ map: name, transparent: true, alphaTest: 0.2, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     panel: wx(ctx, { color: 0xb9bec2, metalness: 0.75, roughness: 0.34 }, 0.1, 0.5),
     pool: glowMat(night, 0xffd9a0, 0.5),
   };
-  G.noCast = ['pool'];
+  G.noCast = ['pool', 'name'];
   ctx.collide.addBox(X, Z, 1.6, 1.6, 0, 0, 2.6);
   ctx.labels.add({ name: 'John Wooden Statue', x: X, z: Z, r: 10 });
 }
