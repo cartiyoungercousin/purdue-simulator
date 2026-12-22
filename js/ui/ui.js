@@ -53,7 +53,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
   condShell.el.addEventListener('change', (e) => { if (e.target.matches('input[type=radio], input[type=checkbox]')) sfx('toggle'); });
   condShell.el.addEventListener('click', (e) => { if (e.target.closest('.pu-chip')) sfx('toggle'); });
 
-  const keysCard = createControlsCard({ onToggle: () => settings.set('showControls', !(settings.get('showControls') ?? true)) });
+  const keysCard = createControlsCard({ onToggle: () => settings.set('cheatSheet', !(settings.get('cheatSheet') ?? false)) });
   hud.el.append(keysCard.el);
   const hints = createHintStrip();
   root.append(hud.el, hints.el, fullMap.el, destShell.el, condShell.el, menu.el);
@@ -98,7 +98,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
     hud.setLabelsVisible(settings.get('showLabels') !== false);
     hud.setFpsVisible(!!settings.get('showFps'));
     hud.setCrosshair(firstPerson);
-    keysCard.setShown(settings.get('showControls') ?? true);
+    keysCard.setShown(settings.get('cheatSheet') ?? false);
   };
   settings.onChange?.((k, v) => {
     if (k === 'camera') firstPerson = v === 'first';
@@ -179,7 +179,7 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       const t = e.target, tag = (t && t.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || t?.isContentEditable) return;
       if (menuOpen) return;
-      if (e.code === 'KeyH') { settings.set('showControls', !(settings.get('showControls') ?? true)); sfx('toggle'); return; }
+      if (e.code === 'KeyH') { settings.set('cheatSheet', !(settings.get('cheatSheet') ?? false)); sfx('toggle'); return; }
       toggle(name);
     });
   }
@@ -215,8 +215,8 @@ export function createUI({ settings, data = null, mapKey = true } = {}) {
       requestAnimationFrame(() => minimap.resize());
       if (firstPlay) {
         firstPlay = false;
-        hints.intro(20000);
-        setTimeout(() => { if (settings.get('showControls') ?? true) keysCard.pulse(); }, 700);
+        hints.intro(9000);
+        setTimeout(() => keysCard.pulse(), 700);
       }
     },
     isMenuOpen: () => menuOpen,

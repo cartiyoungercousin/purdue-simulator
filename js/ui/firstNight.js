@@ -29,7 +29,7 @@ export function createFirstNight(root, { touch = false, sfx = null } = {}) {
   const paint = () => { const s = STEPS[cur]; text.textContent = s.text; sub.textContent = s.sub; count.textContent = `${cur + 1} of ${STEPS.length}`; };
   const finish = (msg) => {
     over = true; api.active = false; remember();
-    if (msg) { text.textContent = msg; sub.textContent = 'The cheat sheet has the rest.'; count.textContent = ''; skipB.remove(); }
+    if (msg) { text.textContent = msg; sub.textContent = 'Press H for the rest of the keys.'; count.textContent = ''; skipB.remove(); }
     setTimeout(() => { el.classList.remove('is-on'); setTimeout(() => el.remove(), 700); }, msg ? 4200 : 0);
   };
   const advance = () => {

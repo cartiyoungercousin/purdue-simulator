@@ -94,7 +94,7 @@ export function createHUD(minimapEl) {
     label, prompt, crosshair, bottom);
 
   // ---------------------------------------------------------------- state
-  let lastBearing = NaN, lastClock = '', lastWx = '', lastFpsT = 0, lastFps = '', curLabel = null, labelTimer = 0, curPrompt = null;
+  let lastBearing = NaN, lastClock = '', lastWx = '', lastFpsT = 0, lastFps = '', curLabel = null, labelTimer = 0, labelHide = 0, curPrompt = null;
 
   function setHeading(heading) {
     let b = (-heading * 180) / Math.PI;
@@ -143,6 +143,7 @@ export function createHUD(minimapEl) {
     if (n === curLabel) return;
     curLabel = n;
     clearTimeout(labelTimer);
+    clearTimeout(labelHide);
     const apply = () => {
       if (!n) return;
       let { name: nm, code } = splitName(n);
@@ -152,12 +153,14 @@ export function createHUD(minimapEl) {
       labelIco.innerHTML = icon(info.icon); labelNote.textContent = info.note;
       labelCode.textContent = code; labelCode.hidden = !code;
       label.classList.add('is-on');
+      labelHide = setTimeout(() => label.classList.remove('is-on'), 5000); // say where you are, then get out of the way
     };
     if (label.classList.contains('is-on')) {
       label.classList.remove('is-on');
       if (n) labelTimer = setTimeout(apply, 260);
     } else apply();
   }
+  let lastFound = null, spotHide = 0;
 
   function setPrompt(text) {
     const t = text || null;
@@ -186,6 +189,11 @@ export function createHUD(minimapEl) {
 
   function setCollectibles(found, total) {
     spot.set(found, total);
+    if (lastFound != null && found > lastFound) {
+      counter.classList.add('is-on'); clearTimeout(spotHide);
+      spotHide = setTimeout(() => counter.classList.remove('is-on'), 7000);
+    }
+    lastFound = found;
     counter.classList.toggle('is-complete', total > 0 && found >= total);
     counter.classList.remove('is-bump');
     void counter.offsetWidth;

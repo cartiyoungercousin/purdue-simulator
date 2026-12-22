@@ -148,9 +148,3 @@ export function createHintStrip() {
   };
 }
 
-// ------------------------------------------------------------------------ landing key strip
-export function landingKeyStrip() {
-  const touch = isCoarsePointer();
-  const items = touch ? TOUCH_LINE : [['W A S D', 'walk'], ['Mouse', 'look'], ['1 – 7', 'rides'], ['M', 'map'], ['J', 'postcards'], ['O', 'weather']];
-  return h('div', { class: 'pu-keystrip', 'aria-label': 'Key controls' }, chips(items));
-}

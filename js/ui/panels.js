@@ -98,7 +98,7 @@ export function buildSettingsPanel(settings, QUALITY, DEFAULTS) {
         add(toggle('Pocket map', 'The round one, bottom left', () => g('showMinimap'), st('showMinimap'))),
         add(toggle('Building signs', 'Pop up when you walk by', () => g('showLabels'), st('showLabels'))),
         add(toggle('Frame rate', 'For the curious. F also works', () => g('showFps'), st('showFps'))),
-        add(toggle('Cheat sheet', 'The key list, bottom right. H also works', () => g('showControls') ?? true, st('showControls')))),
+        add(toggle('Cheat sheet', 'The key list, bottom right. H also works', () => g('cheatSheet') ?? false, st('cheatSheet')))),
       section('Sound',
         add(slider('Campus: bells, crowds, squirrels', { min: 0, max: 1, step: 0.01, get: () => g('volume') ?? 0.6, set: st('volume'), fmt: (v) => `${Math.round(v * 100)}%` })),
         add(slider('Music', { min: 0, max: 1, step: 0.01, get: () => g('music') ?? 0.35, set: st('music'), fmt: (v) => `${Math.round(v * 100)}%` })))),
