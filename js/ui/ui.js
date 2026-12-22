@@ -1,5 +1,6 @@
 // PURDUE SIMULATOR — UI entry. See ARCHITECTURE.md "UI API".
 import { QUALITY, DEFAULTS } from '../core/settings.js';
+import { donateTag } from './donate.js';
 import { h } from './dom.js';
 import { createMenu, sfx, sfxHover, DEST_SHEET } from './menu.js';
 import { createHUD } from './hud.js';
@@ -29,6 +30,7 @@ function overlayShell({ cls, icon, tone, title, sub, body, onClose }) {
 export function createUI({ settings, data = null, mapKey = true } = {}) {
   const root = document.getElementById('ui') || document.body.appendChild(h('div', { id: 'ui' }));
   root.classList.add('pu-root');
+  document.body.append(donateTag());
   installTextures();
 
   const menu = createMenu({ settings, QUALITY, DEFAULTS });

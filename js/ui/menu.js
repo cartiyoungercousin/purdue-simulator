@@ -5,7 +5,6 @@ import { TRAIN_ICON, ICONS, weatherIcon, weatherKind } from './icons.js';
 import { buildSettingsPanel, buildControlsPanel } from './panels.js';
 import { buildCharacterPanel } from './character.js';
 import { buildDestinationsBoard } from './destinations.js';
-import { donateButton } from './donate.js';
 import { sheet, spotterCard, felt } from './sheet.js';
 import { NOTES } from './lore.js';
 
@@ -83,7 +82,7 @@ export function createMenu({ settings, QUALITY, DEFAULTS }) {
   const loco = h('span', { class: 'pu-loco' }, h('i', { class: 'pu-puff a' }), h('i', { class: 'pu-puff b' }), h('i', { class: 'pu-puff c' }), h('span', { html: TRAIN_ICON }));
   const footTxt = h('span', { class: 'pu-foot-txt', 'aria-live': 'polite', text: 'Unrolling the map' });
   const rail = h('div', { class: 'pu-rail', 'aria-hidden': 'true' }, h('div', { class: 'pu-rail-bed' }), h('div', { class: 'pu-rail-run' }, loco));
-  const foot = h('footer', { class: 'pu-foot' }, h('div', { class: 'pu-foot-line' }, footTxt, donateButton()), rail);
+  const foot = h('footer', { class: 'pu-foot' }, h('div', { class: 'pu-foot-line' }, footTxt), rail);
 
   // ---------------------------------------------------------------- right side: sticky note, punch card, ticket
   const tkPlace = h('div', { class: 'pu-tk-place', text: 'Out there tonight' });
